@@ -1,10 +1,8 @@
-# 1.4.0 发布准备
+# 1.4.0 主程序正式发布
 
-2026-11-30，用户确认 v1.3.9 发布后讨论的改动已通过试用。主程序版本号已升至 1.4.0。[版本记录](docs/versions/1.4.0.md) · [发布说明草案](docs/releases/1.4.0.md)
-
-当前等待用户提交 Git 并另行通知发布。正式发布时，按用户指定的提交构建 Windows x64 附件，核对内嵌版本、大小与 SHA-256，再登记标签和远端附件信息。
-
-1.4.0 已通过 `cargo check --locked --offline --all-targets`。已核对关于窗口七语言摘要、最近两版的顺序和默认折叠配置，以及版本索引和本地文档链接。本轮仅检查源码和文档，正式附件待构建。
+- 已于北京时间 2026-11-30 14:54:56 正式发布。[v1.4.0](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.0) 为主程序正式最新版。Release ID 为 463009037，标题与标签一致，标签指向用户提交 `9d5f386bec3a63f94a98e591effbc687c8179445`。[版本记录](docs/versions/1.4.0.md) · [发布说明](docs/releases/1.4.0.md)
+- Windows x64 附件 `UnityYAMLViewer-v1.4.0-windows-x64.exe` 的文件版本和产品版本均为 1.4.0，大小为 38,896,640 字节，SHA-256 为 `99098e4b40268b8910b5376b6dc490a7d461cd42ff1a9604eb7f568f5b1ea40b`。GitHub 返回的附件大小和哈希与本地构建一致。
+- 已复核 EXE 架构为 AMD64。构建日志位于 `target/v1.4.0-release-build.log`，本地校验单和远端核验记录位于 `target/releases/v1.4.0/`。
 
 ## 1.4.0 开发期间的测试构建
 
