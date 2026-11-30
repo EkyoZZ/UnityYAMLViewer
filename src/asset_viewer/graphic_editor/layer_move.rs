@@ -211,6 +211,17 @@ impl Editor {
         };
         for &index in members {
             let source = &before.layers[index];
+            if let Some(smart) = &source.settings.smart {
+                if !mask_only && smart.movable() {
+                    let [x, y] = source.settings.smart_offset;
+                    let offset = [x.saturating_add(delta.x.round() as i32), y.saturating_add(delta.y.round() as i32)];
+                    let layer = &mut self.layers[index];
+                    layer.settings.smart_offset = offset;
+                    layer.tiles[0] = smart.render(offset);
+                    layer.settings.mask = smart.mask_at(offset, source.settings.mask_linked);
+                }
+                continue;
+            }
             let mut rendered_text = None;
             if let Some(text) = source
                 .settings

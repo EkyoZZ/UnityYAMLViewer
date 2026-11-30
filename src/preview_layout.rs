@@ -33,8 +33,12 @@ mod tests {
     use super::*;
     #[test]
     fn resize_preserves_user_split_until_minimum_is_reached() {
-        assert_eq!(width_for(1600., Some((600., 1000.))).0, 960.);
-        assert_eq!(width_for(1000., Some((960., 1600.))).0, 600.);
+        for (available, previous, expected) in [
+            (1600., (600., 1000.), 960.), (1000., (960., 1600.), 600.),
+        ] {
+            let width = width_for(available, Some(previous)).0;
+            assert!((width - expected).abs() <= expected * f32::EPSILON, "{width} vs {expected}");
+        }
         let (width, minimum, maximum) = width_for(250., Some((600., 1000.)));
         assert!(width >= minimum && width <= maximum);
         assert!(250. - width >= 100.);

@@ -117,6 +117,10 @@ fn decode_legacy(bytes: &[u8]) -> Result<String, String> { Ok(encoding_rs::WINDO
 fn relative(base: &Path, target: &Path) -> PathBuf {
     let base = std::fs::canonicalize(base).unwrap_or_else(|_| base.to_owned());
     let target = std::fs::canonicalize(target).unwrap_or_else(|_| target.to_owned());
+    relative_path(&base,&target)
+}
+
+pub(crate) fn relative_path(base: &Path, target: &Path) -> PathBuf {
     let a: Vec<_> = base.components().collect(); let b: Vec<_> = target.components().collect();
     let common = a.iter().zip(&b).take_while(|(x,y)|x==y).count();
     if common == 0 {
@@ -125,7 +129,7 @@ fn relative(base: &Path, target: &Path) -> PathBuf {
             if let Some(unc)=value.strip_prefix(r"\\?\UNC\"){return PathBuf::from(format!(r"\\{unc}"));}
             if let Some(value)=value.strip_prefix(r"\\?\"){return PathBuf::from(value);}
         }
-        return target;
+        return target.to_owned();
     }
     let mut result = PathBuf::new();
     for _ in common..a.len() { result.push(".."); }

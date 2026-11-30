@@ -37,17 +37,13 @@ pub fn show_editable(ui: &mut egui::Ui, name: &str, rgba: [f64; 4]) -> Option<[f
     show_impl(ui, name, rgba, true, None, true, false, false)
 }
 
-/// Drawing-toolbar swatch that updates the active foreground color as it is edited.
-pub(crate) fn edit_rgba_live(ui: &mut egui::Ui, name: &str, color: &mut [u8; 4]) {
+/// Live drawing palette. The owner may handle canvas commands received by this window.
+pub(crate) fn edit_rgba_live(ui: &mut egui::Ui, name: &str, color: &mut [u8; 4], size: Option<egui::Vec2>, on_input: &mut dyn FnMut(&egui::Context)) {
     let rgba = color.map(|value| f64::from(value) / 255.0);
-    if let Some(value) = show_impl(ui, name, rgba, true, None, true, false, true) {
+    if let Some(value) = show_on(ui, name, rgba, true, size, true, false, true, None, Some(on_input)) {
         *color = value.map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8);
         ui.ctx().request_repaint();
     }
-}
-
-pub(crate) fn show_live_swatch(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], size: egui::Vec2) -> Option<[f64; 4]> {
-    show_impl(ui, name, rgba, true, Some(size), true, false, true)
 }
 
 /// Editable RGB palette. A mixed value displays a question mark and requires confirmation.
@@ -68,7 +64,7 @@ pub fn show_editable_rgb(
 }
 pub(crate) fn edit_rgb_live(ui: &mut egui::Ui, name: &str, color: &mut [u8; 3], trigger: Option<&egui::Response>) -> bool {
     let [r, g, b] = color.map(|value| f64::from(value) / 255.);
-    if let Some(value) = show_on(ui, name, [r, g, b, 1.], true, None, false, false, true, trigger) {
+    if let Some(value) = show_on(ui, name, [r, g, b, 1.], true, None, false, false, true, trigger, None) {
         *color = [value[0], value[1], value[2]].map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
         ui.ctx().request_repaint();
         true
@@ -113,10 +109,10 @@ pub fn edit_rgb_float(ui: &mut egui::Ui, name: &str, color: &mut [f32; 3]) -> bo
 }
 
 fn show_impl(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: Option<egui::Vec2>, alpha_enabled: bool, mixed: bool, live: bool) -> Option<[f64; 4]> {
-    show_on(ui, name, rgba, drawing, size, alpha_enabled, mixed, live, None)
+    show_on(ui, name, rgba, drawing, size, alpha_enabled, mixed, live, None, None)
 }
 
-fn show_on(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: Option<egui::Vec2>, alpha_enabled: bool, mixed: bool, live: bool, trigger: Option<&egui::Response>) -> Option<[f64; 4]> {
+fn show_on(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: Option<egui::Vec2>, alpha_enabled: bool, mixed: bool, live: bool, trigger: Option<&egui::Response>, on_input: Option<&mut dyn FnMut(&egui::Context)>) -> Option<[f64; 4]> {
     let id = trigger.map_or(ui.id(), |response| response.id).with(("color_preview", name, alpha_enabled));
     let id = if live { id.with("live") } else { id };
     let mut state = ui.ctx().data_mut(|data| data.get_temp::<Preview>(id))
@@ -168,6 +164,7 @@ fn show_on(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: O
         let window = if drawing { window.always_on_top() } else { window };
         let mut cancel = false;
         window.show(ui.ctx(), |ui| {
+                if let Some(on_input) = on_input { on_input(ui.ctx()); }
                 ui.set_width(220.0);
                 if !drawing { ui.small(if crate::editing::active(ui) { crate::localization::tr("编辑颜色，保存编辑后写入文件。") } else { crate::localization::tr("仅预览，不修改属性或资源文件。") }); }
                 palette(ui, &mut state.rgba, &mut state.hue);

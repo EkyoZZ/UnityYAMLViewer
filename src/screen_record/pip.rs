@@ -283,7 +283,7 @@ impl Picture {
                 }
             }
             None if finished => {
-                ui.label(tr("摄像头预览已中断"));
+                ui.label(tr("画中画预览已中断"));
                 return None;
             }
             None => {}
@@ -478,16 +478,12 @@ impl Output {
 
 struct PreviewProcess {
     child: Child,
+    errors: super::diagnostics::PreviewErrors,
     camera: Option<super::camera::Preview>,
-    camera_failed: bool,
     picture: Picture,
-    area: Area,
-    device: String,
     last_update: Instant,
     position: Position,
     size: u32,
-    ratio: super::camera::Ratio,
-    portrait: bool,
     mirrored: bool,
 }
 
@@ -495,6 +491,7 @@ impl PreviewProcess {
     fn open(ctx: &egui::Context, area: Area, settings: &Settings) -> Result<Self, String> {
         let ffmpeg = find_tool("ffmpeg").ok_or("FFmpeg")?;
         let gpu = crate::render_system::available();
+        let queues = super::InputQueues::detect(&ffmpeg);
         let size = preview_size(area);
         let camera = if gpu {
             let mut settings = settings.clone();
@@ -509,8 +506,9 @@ impl PreviewProcess {
                 "-hide_banner",
                 "-loglevel",
                 "error",
-                "-thread_queue_size",
-                "4",
+            ])
+            .args(queues.args("4"))
+            .args([
                 "-f",
                 "gdigrab",
                 "-framerate",
@@ -529,7 +527,8 @@ impl PreviewProcess {
             capture.args(["-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2"]);
         } else {
             capture
-                .args(["-thread_queue_size", "4", "-f", "dshow", "-i"])
+                .args(queues.args("4"))
+                .args(["-f", "dshow", "-i"])
                 .arg(format!("video={}", settings.device))
                 .arg("-filter_complex")
                 .arg(settings.filter(area))
@@ -539,27 +538,24 @@ impl PreviewProcess {
             .args(output_args(gpu))
             .args(["-f", "rawvideo", "pipe:1"])
             .stdin(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|e| e.to_string())?;
         let input = child.stdout.take().unwrap();
+        let errors=super::diagnostics::PreviewErrors::read(child.stderr.take().unwrap());
         let frames = Arc::new(Mutex::new(LatestFrame::default()));
         let producer = frames.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || Picture::read(input, producer, ctx, size, gpu));
         Ok(Self {
             child,
+            errors,
             camera,
-            camera_failed: false,
             picture: Picture::new(frames, size, gpu),
-            area,
-            device: settings.device.clone(),
             last_update: Instant::now(),
             position: position(settings),
             size: settings.size,
-            ratio: settings.ratio,
-            portrait: settings.portrait,
             mirrored: settings.mirrored,
         })
     }
@@ -614,6 +610,7 @@ pub(super) struct View {
     retained: Option<(Picture, Option<egui::TextureHandle>)>,
     process: Option<PreviewProcess>,
     error: Option<String>,
+    source: Option<(Area,String,super::camera::Ratio,bool)>,
     camera_hidden: bool,
 }
 
@@ -625,6 +622,8 @@ impl View {
     pub fn release(&mut self) {
         self.process = None;
         self.retained = None;
+        self.error=None;
+        self.source=None;
     }
 
     pub fn handoff(&mut self) {
@@ -681,13 +680,9 @@ impl View {
         if !recording {
             self.camera_hidden = false;
         }
-        if self.process.as_ref().is_some_and(|process| {
-            process.area != area
-                || process.device != settings.device
-                || process.ratio != settings.ratio
-                || process.portrait != settings.portrait
-        }) {
+        if !recording && self.source.as_ref().is_none_or(|(a,d,r,p)|*a!=area || d!=&settings.device || *r!=settings.ratio || *p!=settings.portrait) {
             self.release();
+            self.source=Some((area,settings.device.clone(),settings.ratio,settings.portrait));
         }
         if matches!(excluded, Ok(true))
             && !recording
@@ -699,10 +694,18 @@ impl View {
                 Err(error) => self.error = Some(error),
             }
         }
-        if let Some(process) = &mut self.process
-            && let Some(camera) = &mut process.camera
-        {
-            process.camera_failed = camera.update_texture(ctx);
+        if let Some(process)=&mut self.process {
+            let failure=if let Some(camera)=&mut process.camera && camera.update_texture(ctx) {
+                Some(camera.errors.message(tr("摄像头预览已中断")))
+            } else if process.picture.frames.lock().unwrap().finished {
+                let title=if process.camera.is_some() {"屏幕预览已中断"} else {"画中画预览已中断"};
+                Some(process.errors.message(tr(title)))
+            } else {None};
+            if let Some(reason)=failure {
+                let _=crate::error_log::write("ERROR","screen_record/pip.preview",&reason);
+                self.process=None;
+                self.error=Some(reason);
+            }
         }
         let window = crate::native_window::Window::new(title).id(Self::id());
         let window = window.open(&mut open).block_close_request(matches!(
@@ -721,7 +724,7 @@ impl View {
                             super::camera::source_menu(ui, super::camera::Source::Combined, switch, selection);
                             *settings_requested |= ui.add_enabled_ui(switch, crate::theme::settings_button).inner.clicked();
                         }, |ui| {
-                            toggle = control.button(ui, matches!(excluded, Ok(true)) && self.process.as_ref().is_some_and(|process| !process.camera_failed && process.camera.as_ref().is_none_or(|camera| camera.texture().is_some())));
+                            toggle = control.button(ui, matches!(excluded, Ok(true)) && self.process.as_ref().is_some_and(|process| process.picture.frames.lock().unwrap().received && process.camera.as_ref().is_none_or(|camera| camera.texture().is_some())));
                             if recording && live.is_some()
                                 && camera_button(ui, self.camera_hidden, matches!(control, RecordControl::Stop)).clicked()
                             {
@@ -768,13 +771,7 @@ impl View {
                 } else if let Some(process) = &mut self.process {
                     self.retained = None;
                     if let Some(camera) = &process.camera {
-                        if process.camera_failed {
-                            ui.colored_label(ui.visuals().error_fg_color, tr("摄像头预览已中断"));
-                            if ui.button(tr("重试")).clicked() {
-                                self.release();
-                                ctx.request_repaint_of(egui::ViewportId::ROOT);
-                            }
-                        } else if let Some(frame) = process.picture.draw_frame(ui)
+                        if let Some(frame) = process.picture.draw_frame(ui)
                             && let Some(texture) = camera.texture()
                         {
                             let size = texture.size_vec2();
@@ -813,7 +810,7 @@ impl View {
                     }
                 } else if let Some(error) = &self.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
-                    if ui.button(tr("重试")).clicked() { self.error = None; }
+                    if ui.button(tr("重试")).clicked() { self.release(); ctx.request_repaint(); }
                 } else {
                     ui.spinner();
                     ctx.request_repaint_after_for(Duration::from_millis(50), egui::ViewportId::ROOT);

@@ -3,6 +3,7 @@ use sha2::{Digest, Sha256};
 use std::io::{BufWriter, Cursor, Read, Seek, Write};
 use std::sync::mpsc;
 mod psd;
+pub(super) use psd::SmartObject;
 
 #[derive(PartialEq)]
 pub(super) struct FileVersion([u8; 32]);
@@ -41,6 +42,7 @@ struct OpenedImage {
     resources: Vec<u8>,
     patterns: Vec<u8>,
     restriction: Option<String>,
+    smart_composite_only: bool,
 }
 
 fn open_image(path: &Path, max_side: u32) -> Result<OpenedImage, String> {
@@ -94,6 +96,10 @@ fn open_image(path: &Path, max_side: u32) -> Result<OpenedImage, String> {
                 )),
             ),
         };
+        let smart_composite_only = layers.is_empty() && psd::may_contain_smart_objects(&bytes);
+        let restriction = if smart_composite_only {
+            Some(format!("{}\n{}", tr("无法完整保留智能对象，已停止写入 PSD。"), restriction.unwrap_or_default()))
+        } else { restriction };
         let pixels = if let Some(layer) = layers.last() {
             layer.tiles[0].clone()
         } else {
@@ -109,6 +115,7 @@ fn open_image(path: &Path, max_side: u32) -> Result<OpenedImage, String> {
             resources,
             patterns,
             restriction,
+            smart_composite_only,
         });
     }
     let pixels = {
@@ -136,6 +143,7 @@ fn open_image(path: &Path, max_side: u32) -> Result<OpenedImage, String> {
         resources,
         patterns: vec![],
         restriction,
+        smart_composite_only: false,
     })
 }
 
@@ -205,6 +213,9 @@ impl Workspace {
                         self.image.psd_patterns = doc.patterns;
                         self.image.image_readonly = doc.restriction.is_some();
                         self.image.image_source_protected = self.image.image_readonly;
+                        self.image.smart_composite_only = doc.smart_composite_only;
+                        self.image.psd_smart_sources = doc.layers.iter().filter_map(|l| l.settings.smart.as_ref())
+                            .map(|s| s.source_id().map(<[u8]>::to_vec)).collect();
                         self.image.message = doc.restriction.unwrap_or_default();
                         if let Some(i) = doc.layers.len().checked_sub(1) {
                             self.image.tiles = doc.layers[i].tiles.clone();
@@ -273,9 +284,36 @@ impl Workspace {
 }
 
 impl Editor {
+    pub(super) fn smart_rasterize_confirmation(&mut self, ui: &egui::Ui) {
+        let Some(index) = self.pending_smart_rasterize else { return; };
+        let Some(layer) = self.layers.get(index) else { self.pending_smart_rasterize = None; return; };
+        let (answer, dismissed) = editor_confirmation_response(
+            ui, egui::Modal::new(ui.id().with("smart_rasterize")), tr("栅格化智能对象"), &layer.name,
+            tr("取消"), tr("栅格化"), layer.settings.smart.is_some() && !layer.locked && !self.ancestor_locked(index),
+            |ui| { ui.label(tr("将以当前画布内的像素替换此智能对象。保存后，该图层将失去与源内容的关联。此操作可撤销。")); },
+        );
+        if dismissed || answer.is_some() { self.pending_smart_rasterize = None; }
+        if !dismissed && answer == Some(true) { self.rasterize_smart(index); }
+    }
+
+    fn rasterize_smart(&mut self, index: usize) {
+        if !self.layers.get(index).is_some_and(|l| l.settings.smart.is_some() && !l.locked) || self.ancestor_locked(index) {
+            return;
+        }
+        self.record_layer_change();
+        let p = &mut self.layers[index].settings;
+        p.smart = None;
+        p.smart_offset = [0; 2];
+        // Layer source (lnsr) identifies a placed layer; emit standard raster metadata.
+        p.psd_metadata.clear();
+    }
+
     pub(super) fn init_image(&mut self, im: &RgbaImage) {
         self.path_tool.clear_selection();
         self.psd_patterns.clear();
+        self.psd_smart_sources.clear();
+        self.smart_composite_only = false;
+        self.pending_smart_rasterize = None;
         self.guides.clear();
         self.inline_text = None;
         self.plain_image = true;
@@ -349,7 +387,9 @@ impl Editor {
         let current = self.image_target.as_deref().unwrap_or(source);
         let dest = if choose_path {
             let name = current.file_stem().unwrap_or_default().to_string_lossy();
-            let psd_label = if psd::needs_merged(self) {
+            let psd_label = if self.layers.iter().any(|layer| layer.settings.smart.is_some()) {
+                tr("PSD（保留智能对象）")
+            } else if psd::needs_merged(self) {
                 tr("PSD（合成图）")
             } else {
                 tr("PSD（像素图层）")

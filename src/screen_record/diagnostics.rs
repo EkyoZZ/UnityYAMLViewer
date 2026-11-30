@@ -1,5 +1,37 @@
 use std::sync::{Arc, Mutex};
 
+#[derive(Clone, Default)]
+pub(super) struct PreviewErrors(Arc<Mutex<String>>);
+
+impl PreviewErrors {
+    pub(super) fn read(stderr: std::process::ChildStderr) -> Self {
+        use std::io::BufRead;
+        let errors=Self::default();
+        let output=errors.clone();
+        std::thread::spawn(move||{
+            let mut reader=std::io::BufReader::new(stderr);
+            let mut line=Vec::new();
+            while let Ok(n)=reader.read_until(b'\n',&mut line) {
+                if n==0 {break;}
+                let message=String::from_utf8_lossy(&line);
+                let mut tail=output.0.lock().unwrap_or_else(|p|p.into_inner());
+                tail.push_str(&message);
+                if tail.len()>4096 {
+                    let start=tail.ceil_char_boundary(tail.len()-4096);
+                    tail.drain(..start);
+                }
+                line.clear();
+            }
+        });
+        errors
+    }
+    pub(super) fn message(&self, title:&str) -> String {
+        let tail=self.0.lock().unwrap_or_else(|p|p.into_inner());
+        let detail=tail.trim();
+        if detail.is_empty() {title.to_owned()} else {format!("{title}\n{detail}")}
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Trace {
     id: u128,

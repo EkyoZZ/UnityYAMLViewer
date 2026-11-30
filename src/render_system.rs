@@ -12,7 +12,8 @@ pub(crate) mod mesh;
 static GPU: std::sync::Mutex<Option<gpu::Gpu>> = std::sync::Mutex::new(None);
 static STARTED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
-pub(crate) fn initialize(gl: Option<&std::sync::Arc<eframe::glow::Context>>) {
+pub(crate) fn initialize(ctx: &eframe::egui::Context, gl: Option<&std::sync::Arc<eframe::glow::Context>>) {
+    image_preview::install_cleanup(ctx);
     if let Some(gl) = gl { *GPU.lock().unwrap() = Some(gpu::Gpu::new(gl.clone())); STARTED.get_or_init(std::time::Instant::now); }
 }
 pub(crate) fn available() -> bool { GPU.lock().unwrap().is_some() }

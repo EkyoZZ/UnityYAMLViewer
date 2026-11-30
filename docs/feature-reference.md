@@ -9,7 +9,7 @@ The README lists the main features; detailed behavior and limitations are docume
 
 ### 功能详情
 
-- **预览显示与背景**：普通图片使用最近邻缩放；图片、九宫格、连续图、SVG、场景 / Prefab、模型和 Spine 共用背景模式与颜色，修改后保存并在重启恢复，自定义初始色为黑色。图片和连续图高倍棋盘格对齐源像素，低倍固定大小；连续图小图不插值放大，超限才等比最近邻缩小。背景仅用于显示，不影响导出。九宫格另存覆盖遇到同名 meta 需额外确认，保留原 GUID / Border，不自动同步 Border。
+- **预览显示与背景**：图片预览与编辑画布按实际显示倍率自动选择采样。图片、九宫格、连续图、SVG、场景 / Prefab、模型和 Spine 共用背景模式与颜色，修改后保存并在重启恢复，自定义初始色为黑色。图片和连续图高倍棋盘格对齐源像素，低倍固定大小。四方连续的预览底图在 2048 像素以内保留原尺寸，超限才等比缩小。背景仅用于显示，不影响导出。九宫格另存覆盖遇到同名 meta 需额外确认，保留原 GUID / Border，不自动同步 Border。
 
 - **自动字幕**：在本地视频播放页选择普通话或英语，通过 SenseVoice 在后台识别当前音轨，生成 UTF-8 .zh.srt 或 .en.srt，保留已有同名文件。旧的 .sensevoice.zh.srt 或 .sensevoice.en.srt 可在字幕菜单加载。字幕以视频主文件名加对应后缀保存到同目录，当前音轨生成完成后自动挂载。播放器自动查找同目录的影片.srt 和影片.任意后缀.srt，优先加载影片.srt。没有精确同名字幕时，唯一候选直接加载，多份候选优先匹配唯一的音轨语言。视频详细信息旁的字幕菜单及右键菜单均可切换候选。视频编辑中的“添加字幕”优先打开视频目录，并可识别 SRT 文件名的语言后缀。缺少所选识别组件时从播放页进入第三方支持安装，需 PATH 中的 Python 和 pip，首次使用对应模型时需要联网。
 
@@ -59,7 +59,7 @@ The README lists the main features; detailed behavior and limitations are docume
 
 ### Feature details
 
-- **Preview display and backgrounds**: Images use nearest-neighbor scaling. Images, nine-slice, repeats, SVG, scenes/prefabs, models and Spine share persistent background settings; the initial custom color is black. Image/repeat checkerboards align to source pixels at high zoom and keep fixed square sizes at lower zoom. Small repeat previews preserve source pixels; oversized previews are downsampled proportionally with nearest-neighbor sampling. Preview backgrounds do not change exports. Overwriting a nine-slice PNG with a matching meta requires extra confirmation and preserves its GUID/Border without updating Border.
+- **Preview display and backgrounds**: Image previews and editing canvases choose their sampling method from the actual display scale. Images, nine-slice, repeats, SVG, scenes/prefabs, models and Spine share persistent background settings; the initial custom color is black. Image/repeat checkerboards align to source pixels at high zoom and keep fixed square sizes at lower zoom. Seamless preview textures keep their source dimensions up to 2048 pixels on the longest side. Larger textures are reduced proportionally before display. Preview backgrounds do not change exports. Overwriting a nine-slice PNG with a matching meta requires extra confirmation and preserves its GUID/Border without updating Border.
 
 - **Player information and display**: Video/audio headers offer basic summaries and direct access to grouped file, video, audio-track and subtitle metadata. Music tags appear only when supplied by the source. Subtitle styles can search installed Windows fonts; matching depends on FFmpeg/libass. Transparent GIF/video frames retain a fixed checkerboard backdrop only when decoding preserves alpha; it is independent of shared preview settings and never exported. Recent files scroll within the window with the clear action fixed below the list.
 

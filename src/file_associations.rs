@@ -14,7 +14,7 @@ pub const FORMAT_GROUPS: &[(&str, &str)] = &[
     ("视频", ".mp4 .m4v .mkv .webm .mov .avi .wmv .flv .mpeg .mpg .ts .mts .m2ts .3gp"),
     ("文本 / 代码", ".cs .txt .md .json .xml .shader .hlsl .cginc .compute .glsl .uxml .uss .asmdef .asmref .meta .csv .tsv .psv .log .ini .toml .js .ts .lua .py .pyw .c .cpp .h .hpp .rs .java .html .css .sh .ps1 .bat .cmd"),
     ("播放列表", ".m3u8 .m3u"),
-    ("编辑工程", ".uyap .uyvp .uytile"),
+    ("编辑工程", ".uyap .uyvp .uytile .uyatlas"),
 ];
 
 fn extensions(group: usize) -> Vec<String> {
@@ -393,9 +393,15 @@ fn open_settings() -> Result<(), String> { Err(tr("文件关联设置仅支持 W
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn group_extensions(name: &str) -> Vec<String> {
+        let index = FORMAT_GROUPS.iter().position(|(group, _)| *group == name)
+            .unwrap_or_else(|| panic!("Missing file association group {name}"));
+        extensions(index)
+    }
+
     #[test]
     fn compound_suffixes_use_windows_final_extension() {
-        let spine = extensions(3);
+        let spine = group_extensions("Spine 3.8");
         assert!(spine.contains(&".bytes".into()));
         assert!(spine.contains(&".txt".into()));
         assert!(!spine.contains(&".skel.bytes".into()));
@@ -408,9 +414,10 @@ mod tests {
             assert_eq!(values.len(), values.iter().collect::<BTreeSet<_>>().len());
             assert!(values.iter().all(|ext| ext.starts_with('.') && !ext[1..].contains('.')));
         }
-        assert!(extensions(5).contains(&".ts".into()));
-        assert!(extensions(6).contains(&".ts".into()));
-        assert!(extensions(3).contains(&".json".into()));
-        assert!(extensions(6).contains(&".json".into()));
+        let code = group_extensions("文本 / 代码");
+        assert!(group_extensions("视频").contains(&".ts".into()));
+        assert!(code.contains(&".ts".into()));
+        assert!(group_extensions("Spine 3.8").contains(&".json".into()));
+        assert!(code.contains(&".json".into()));
     }
 }

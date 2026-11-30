@@ -179,6 +179,7 @@ impl Editor {
     pub(super) fn transform_allowed(&self) -> bool {
         let i = self.active_layer;
         self.transform_tool_available()
+            && self.layers[i].settings.smart.is_none()
             && !self.elevated
             && self.position_editable(i)
             && self.ancestors_visible(i)

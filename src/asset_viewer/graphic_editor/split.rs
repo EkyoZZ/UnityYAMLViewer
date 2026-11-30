@@ -269,12 +269,7 @@ impl Editor {
         }
         let rect = Rect::from_center_size(area.center(), source * scale);
         self.paint_background(ui.painter(), rect, rect.min, Vec2::splat(scale));
-        ui.painter().image(
-            texture.id(),
-            rect,
-            Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
-            Color32::WHITE,
-        );
+        texture.paint(ui.painter(), rect);
         if self.split_grid == [1, 1] || self.split_cell_size().is_err() {
             return;
         }

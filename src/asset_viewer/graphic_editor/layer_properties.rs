@@ -361,6 +361,10 @@ pub(super) struct Properties {
     #[serde(skip)]
     pub(super) psd_metadata:Vec<u8>,
     #[serde(skip)]
+    pub(super) smart: Option<std::sync::Arc<super::bitmap_workspace::SmartObject>>,
+    #[serde(skip)]
+    pub(super) smart_offset: [i32; 2],
+    #[serde(skip)]
     pub(super) psd_native_text: bool,
     #[serde(skip)]
     pub(super) psd_tysh: Option<std::sync::Arc<[u8]>>,
@@ -396,6 +400,7 @@ impl Default for Properties {
     fn default() -> Self {
         Self {
             psd_layer_id:None, psd_metadata:Vec::new(), psd_native_text: false,
+            smart: None, smart_offset: [0; 2],
             psd_tysh: None, psd_text_count: 0,
             clipped: false,
             link_id: 0,
@@ -526,7 +531,7 @@ impl Properties {
 impl Editor {
     pub(super) fn style_context_menu(&mut self, ui: &mut egui::Ui, index: usize, fx: bool) {
         let eligible=!self.layers[index].material && self.layers[index].settings.adjustment.is_none();
-        let editable=eligible && !self.layers[index].locked && !self.ancestor_locked(index);
+        let editable=eligible && self.layers[index].settings.smart.is_none() && !self.layers[index].locked && !self.ancestor_locked(index);
         if fx && ui.button(tr("复制图层样式")).clicked() { self.style_clipboard=Some(self.layers[index].settings.effects.clone()); ui.close_menu(); }
         if ui.add_enabled(editable && self.style_clipboard.is_some(),egui::Button::new(tr("粘贴图层样式"))).clicked() {
             let source=self.style_clipboard.clone().unwrap();
@@ -545,6 +550,7 @@ impl Editor {
     pub(super) fn position_editable(&self, index: usize) -> bool {
         self.layers.get(index).is_some_and(|l| {
             !l.material
+                && l.settings.smart.as_ref().is_none_or(|smart| smart.movable())
                 && !l.locked
                 && !self.ancestor_locked(index)
                 && !self.ancestor_move_locked(index)
@@ -686,7 +692,7 @@ impl Editor {
                 queue_panel(ui, if linked { 2 } else { 1 }, 0);
             }
             ui.add_enabled_ui(!locked && !material, |ui| {
-                ui.add_enabled_ui(p.adjustment.is_none(), |ui| {
+                ui.add_enabled_ui(p.adjustment.is_none() && p.smart.is_none(), |ui| {
                     let expanded = self
                         .layer_detail
                         .as_ref()
@@ -697,7 +703,7 @@ impl Editor {
                     }
                 });
                 if ui
-                    .add_enabled_ui(p.mask.is_none(), |ui| {
+                    .add_enabled_ui(p.mask.is_none() && p.smart.is_none(), |ui| {
                         panel_button(ui, PanelIcon::Mask, false, "添加白色蒙版")
                     })
                     .inner
@@ -1421,6 +1427,10 @@ impl Editor {
         if index >= self.layers.len() || self.layers[index].settings.mask.is_none() {
             return;
         }
+        if self.layers[index].settings.smart.is_some() && !matches!(action, 0 | 3..=6) {
+            self.message = tr("此操作需要先栅格化智能对象。").into();
+            return;
+        }
         if !(3..=6).contains(&action)
             && (self.layers[index].locked
                 || self.layers[index].material
@@ -1668,6 +1678,7 @@ impl Editor {
         anchor: Rect,
         screen: Rect,
     ) {
+        if fx && self.layers[index].settings.smart.is_some() { return; }
         let same = self.active_layer == index
             && self
                 .layer_detail

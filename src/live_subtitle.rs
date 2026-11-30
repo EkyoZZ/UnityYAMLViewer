@@ -572,17 +572,8 @@ impl Live {
             self.reset();
         }
     }
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, has_audio: bool) {
-        let before = (
-            self.enabled,
-            self.engine,
-            self.language,
-            self.manual_language,
-            self.disable_lookahead,
-        );
-        let translation_before=(self.translation.enabled,self.translation.target);
-        ui.label(tr("实时字幕"));
-        ui.menu_button("⚙", |ui| {
+    fn settings_menu(&mut self, ui: &mut egui::Ui) {
+        let contents = |ui: &mut egui::Ui| {
             egui::ComboBox::from_id_salt("live_subtitle_engine")
                 .selected_text(if self.engine == 0 {
                     "SenseVoice"
@@ -670,20 +661,70 @@ impl Live {
             if let Some(error) = &self.error {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
-        });
-        ui.add_enabled_ui(has_audio||self.enabled,|ui|{crate::theme::small_toggle_switch(ui,"",&mut self.enabled).on_hover_text(tr("启用实时字幕"));});
-        if self.enabled {
-            ui.label(tr("翻译:"));
-            let font=egui::TextStyle::Button.resolve(ui.style());
-            let language_width=auto_subtitle::LANGUAGES.iter().take(4).map(|(_,label)|ui.painter().layout_no_wrap(tr(label).to_owned(),font.clone(),ui.visuals().text_color()).size().x).fold(0.0_f32,f32::max);
-            let selector_width=(language_width+ui.spacing().icon_width+ui.spacing().button_padding.x*2.0+4.0).max(44.0);
-            egui::ComboBox::from_id_salt("live_translation_target").width(selector_width).selected_text(tr(auto_subtitle::LANGUAGES[self.translation.target].1)).show_ui(ui,|ui|{
-                for (index,(_,label)) in auto_subtitle::LANGUAGES.iter().take(4).enumerate(){ui.selectable_value(&mut self.translation.target,index,tr(label));}
-            });
-            crate::theme::small_toggle_switch(ui,"",&mut self.translation.enabled).on_hover_text(tr("翻译:"));
-            if self.translation.enabled&&!self.translation.backend.is_empty(){
-                ui.small(if self.translation.backend.starts_with("GPU"){"GPU"}else{"CPU"}).on_hover_text(&self.translation.backend);
+        };
+        if !ui.stack().contained_in(egui::UiKind::Menu) {
+            ui.menu_button("⚙", contents);
+            return;
+        }
+
+        // Justify only the submenu button in the space left by the independent switch.
+        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
+            let parent = ui.memory(|m| m.area_rect(ui.layer_id().id)).unwrap_or(ui.max_rect());
+            let screen = ui.ctx().screen_rect();
+            let margin = egui::Frame::menu(ui.style()).total_margin().sum();
+            let gap = ui.spacing().menu_spacing;
+            let right = screen.right() - parent.right() - gap;
+            let left = parent.left() - screen.left() - gap;
+            let preferred = 280.0 + margin.x;
+            let open_left = right < preferred && left > right;
+            let outer_width = (if open_left { left } else { right }).min(preferred);
+            let content_width = (outer_width - margin.x).max(1.0);
+            if open_left {
+                // egui 0.31 anchors native submenus to parent.right() + menu_spacing.
+                ui.spacing_mut().menu_spacing = -parent.width() - gap - outer_width;
             }
+            ui.menu_button("⚙", |ui| {
+                ui.set_width(content_width);
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                ui.spacing_mut().combo_width = ui.spacing().combo_width.min(content_width);
+                egui::ScrollArea::vertical()
+                    .max_height((screen.height() - margin.y).max(1.0))
+                    .auto_shrink([false, true])
+                    .show(ui, contents);
+            });
+        });
+    }
+
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, has_audio: bool) {
+        let before = (
+            self.enabled,
+            self.engine,
+            self.language,
+            self.manual_language,
+            self.disable_lookahead,
+        );
+        let translation_before=(self.translation.enabled,self.translation.target);
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(has_audio || self.enabled, |ui| {
+                crate::theme::small_toggle_switch(ui, tr("实时字幕"), &mut self.enabled)
+                    .on_hover_text(tr("启用实时字幕"));
+            });
+            self.settings_menu(ui);
+        });
+        if self.enabled {
+            ui.horizontal(|ui| {
+                ui.label(tr("翻译:"));
+                let font=egui::TextStyle::Button.resolve(ui.style());
+                let language_width=auto_subtitle::LANGUAGES.iter().take(4).map(|(_,label)|ui.painter().layout_no_wrap(tr(label).to_owned(),font.clone(),ui.visuals().text_color()).size().x).fold(0.0_f32,f32::max);
+                let selector_width=(language_width+ui.spacing().icon_width+ui.spacing().button_padding.x*2.0+4.0).max(44.0);
+                egui::ComboBox::from_id_salt("live_translation_target").width(selector_width).selected_text(tr(auto_subtitle::LANGUAGES[self.translation.target].1)).show_ui(ui,|ui|{
+                    for (index,(_,label)) in auto_subtitle::LANGUAGES.iter().take(4).enumerate(){ui.selectable_value(&mut self.translation.target,index,tr(label));}
+                });
+                crate::theme::small_toggle_switch(ui,"",&mut self.translation.enabled).on_hover_text(tr("翻译:"));
+                if self.translation.enabled&&!self.translation.backend.is_empty(){
+                    ui.small(if self.translation.backend.starts_with("GPU"){"GPU"}else{"CPU"}).on_hover_text(&self.translation.backend);
+                }
+            });
             let mut show_source=!self.translation.hide_source;
             if crate::theme::small_toggle_switch(ui,tr("显示源字幕"),&mut show_source).changed(){self.translation.hide_source=!show_source;}
         }else{self.translation.enabled=false;}
@@ -843,6 +884,115 @@ fn subtitle_box(canvas: egui::Rect, margin_x: f32, margin_y: f32, top: bool) -> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn settings_submenu_aligns_with_mirror_and_opens_beside_the_parent() {
+        let ctx = egui::Context::default();
+        let mut live = Live { enabled: true, ..Default::default() };
+        for (screen_width, click_x, expect_left) in [(800., 40., false), (800., 740., true), (560., 195., false)] {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(screen_width, 340.));
+            let mut frame = |events: Vec<egui::Event>| {
+                let mut parent = egui::Rect::NOTHING;
+                let out = ctx.run(egui::RawInput { events, screen_rect: Some(screen), ..Default::default() }, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        let response = ui.allocate_response(ui.available_size(), egui::Sense::click());
+                        if let Some(menu) = response.context_menu(|ui| {
+                            crate::theme::menu_no_wrap(ui);
+                            ui.menu_button(tr("镜像"), |ui| { ui.label(tr("左右镜像")); });
+                            live.show(ui, true);
+                        }) {
+                            parent = menu.response.rect;
+                        }
+                    });
+                });
+                let labels = out.shapes.into_iter().filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some((t.galley.job.text.clone(), t.pos + t.galley.size() * 0.5)),
+                    _ => None,
+                }).collect::<Vec<_>>();
+                (parent, labels)
+            };
+            let pos = egui::pos2(click_x, 75.);
+            frame(vec![]);
+            for pressed in [true, false] {
+                frame(vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                    pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default(),
+                }]);
+            }
+            frame(vec![]);
+            let (_, labels) = frame(vec![]);
+            let mut arrows = labels.iter().filter(|(text, _)| text == "⏵").map(|(_, p)| *p).collect::<Vec<_>>();
+            arrows.sort_by(|a, b| a.y.total_cmp(&b.y));
+            assert_eq!(arrows.len(), 2);
+            assert!((arrows[0].x - arrows[1].x).abs() < 1., "menu arrows: {arrows:?}");
+            frame(vec![egui::Event::PointerMoved(arrows[1])]);
+            frame(vec![]);
+            let (parent, labels) = frame(vec![]);
+            let engine = labels.iter().find(|(s, _)| s == "SenseVoice").expect("settings opened on hover").1;
+            let layer = ctx.layer_id_at(engine).unwrap();
+            let child = ctx.memory(|m| m.area_rect(layer.id).unwrap());
+            assert!(if expect_left { child.right() <= parent.left() + 1. } else { child.left() >= parent.right() - 1. },
+                "overlap at {click_x}: {parent:?}, {child:?}");
+            assert!(screen.expand(1.).contains_rect(child), "{child:?}");
+            frame(vec![egui::Event::PointerMoved(engine)]);
+            assert!(frame(vec![]).1.iter().any(|(s, _)| s == "SenseVoice"));
+            for pressed in [true, false] {
+                frame(vec![egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Default::default() }]);
+            }
+        }
+    }
+
+    #[test]
+    fn live_and_translation_controls_stay_grouped_in_toolbar_and_context_menu() {
+        let ctx = egui::Context::default();
+        let mut live = Live { enabled: true, ..Default::default() };
+        let target = tr(auto_subtitle::LANGUAGES[live.translation.target].1);
+        let mut draw = |menu: bool, events: Vec<egui::Event>| {
+            let out = ctx.run(egui::RawInput {
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.))),
+                ..Default::default()
+            }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    if menu {
+                        ui.allocate_response(egui::vec2(500., 300.), egui::Sense::click()).context_menu(|ui| {
+                            crate::theme::menu_no_wrap(ui);
+                            live.show(ui, true);
+                        });
+                    } else {
+                        ui.horizontal_wrapped(|ui| live.show(ui, true));
+                    }
+                });
+            });
+            out.shapes.into_iter().filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some((t.galley.job.text.clone(), t.pos + t.galley.size() * 0.5)),
+                _ => None,
+            }).collect::<std::collections::HashMap<_, _>>()
+        };
+        for menu in [false, true] {
+            if menu {
+                let pos = egui::pos2(50., 60.);
+                draw(true, vec![]);
+                for pressed in [true, false] {
+                    draw(true, vec![egui::Event::PointerMoved(pos), egui::Event::PointerButton {
+                        pos, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default(),
+                    }]);
+                }
+            }
+            draw(menu, vec![]);
+            let labels = draw(menu, vec![]);
+            let live = labels[tr("实时字幕")];
+            let gear = labels["⚙"];
+            let translation = labels[tr("翻译:")];
+            let language = labels[target];
+            assert!(gear.x > live.x && (gear.y - live.y).abs() < 3.);
+            assert!(language.x > translation.x && (language.y - translation.y).abs() < 3.);
+            if menu {
+                assert!(translation.y > live.y + 5.);
+            } else {
+                assert!((translation.y - live.y).abs() < 3.);
+            }
+        }
+    }
+
     #[test]
     fn vod_prefetch_translates_future_cues_without_displaying_them_early(){
         let mut live=Live::default();live.enabled=true;live.translation.enabled=true;live.translation.target=0;live.scheduled=true;live.reusable=true;live.media_position=1.0;

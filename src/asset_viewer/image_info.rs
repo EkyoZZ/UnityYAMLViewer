@@ -1,4 +1,5 @@
-//! Source image facts and reversible PNG-only cleanup. Never infer source depth from RGBA preview pixels.
+//! Source image facts and reversible image operations.
+mod bleed;
 use std::{path::{Path,PathBuf},sync::{Arc,mpsc},io::{Cursor,Read,Write},time::SystemTime};
 use eframe::egui;
 use image::ImageDecoder;
@@ -6,7 +7,7 @@ use crate::localization::tr;
 const LIMIT:usize=128*1024*1024;
 const SIGNATURE:&[u8]=b"\x89PNG\r\n\x1a\n";
 #[derive(Clone)]struct Info{bytes:Arc<Vec<u8>>,format:String,width:u32,height:u32,bits:u16,alpha:bool,opaque:bool,dpi:Option<(f64,f64)>,system_dpi:bool,itxt:usize,has_itxt:bool,indexed:bool,animated:bool}
-#[derive(Clone,Copy)]enum Action{Load,Alpha,Text,Optimize,Undo,Redo}
+#[derive(Clone,Copy)]enum Action{Load,Alpha,Text,Optimize,Bleed,Undo,Redo}
 struct ResultData{info:Info,before:Option<Arc<Vec<u8>>>,action:Action}
 #[derive(Default)]pub(super) struct State{path:PathBuf,stamp:Option<(u64,SystemTime)>,info:Option<Info>,pending:Option<mpsc::Receiver<Result<ResultData,String>>>,history:super::image_history::History<Arc<Vec<u8>>>,error:Option<String>}
 fn crc(bytes:&[u8])->u32{let mut value=0xffffffffu32;for byte in bytes{value^=*byte as u32;for _ in 0..8{value=(value>>1)^if value&1!=0{0xedb88320}else{0};}}!value}
@@ -21,14 +22,22 @@ fn chunks(bytes:&[u8])->Result<Vec<(usize,usize,[u8;4])>,String>{
     if !ended||offset!=bytes.len(){return Err("Invalid PNG end".into());}Ok(result)
 }
 fn inspect(bytes:Arc<Vec<u8>>)->Result<Info,String>{
+    inspect_format(bytes, None)
+}
+
+fn inspect_format(bytes:Arc<Vec<u8>>, fallback:Option<image::ImageFormat>)->Result<Info,String>{
     if bytes.len()>=26&&bytes.starts_with(b"8BPS"){
         let channels=u16::from_be_bytes(bytes[12..14].try_into().unwrap());let depth=u16::from_be_bytes(bytes[22..24].try_into().unwrap());
         return Ok(Info{bytes:bytes.clone(),format:"PSD".into(),width:u32::from_be_bytes(bytes[18..22].try_into().unwrap()),height:u32::from_be_bytes(bytes[14..18].try_into().unwrap()),bits:channels.saturating_mul(depth),alpha:false,opaque:false,dpi:None,system_dpi:false,itxt:0,has_itxt:false,indexed:false,animated:false});
     }
-    let reader=image::ImageReader::new(Cursor::new(bytes.as_slice())).with_guessed_format().map_err(|e|e.to_string())?;
+    let mut reader=image::ImageReader::new(Cursor::new(bytes.as_slice())).with_guessed_format().map_err(|e|e.to_string())?;
+    if reader.format().is_none() && let Some(format) = fallback { reader.set_format(format); }
     let format=reader.format().map(|f|format!("{f:?}")).unwrap_or_default();let decoder=reader.into_decoder().map_err(|e|e.to_string())?;
     let (width,height)=decoder.dimensions();let color=decoder.original_color_type();
     let mut info=Info{bytes:bytes.clone(),format,width,height,bits:color.bits_per_pixel(),alpha:decoder.color_type().has_alpha(),opaque:false,dpi:None,system_dpi:false,itxt:0,has_itxt:false,indexed:false,animated:false};
+    if info.format == "Tga" {
+        info.alpha = bleed::tga_has_alpha(&bytes);
+    }
     if bytes.starts_with(SIGNATURE){
         for (start,end,kind) in chunks(&bytes)?{let data=&bytes[start+8..end-4];match &kind{
             b"IHDR" if data.len()==13=>{let channels=match data[9]{0|3=>1,2=>3,4=>2,6=>4,_=>return Err("Invalid PNG color type".into())};info.bits=data[8] as u16*channels;info.indexed=data[9]==3;info.alpha=matches!(data[9],4|6);},
@@ -144,14 +153,21 @@ impl State{
         if self.pending.is_some(){return;}self.error=None;let previous=self.info.clone();let restore=match action{Action::Undo=>self.history.undo.back().cloned(),Action::Redo=>self.history.redo.last().cloned(),_=>None};
         let path=path.to_owned();let ctx=ctx.clone();let (tx,rx)=mpsc::channel();self.pending=Some(rx);
         std::thread::spawn(move||{let result=(||{
+            let fallback = (super::extension(&path) == "tga").then_some(image::ImageFormat::Tga);
             if std::fs::metadata(&path).map_err(|e|e.to_string())?.len()>LIMIT as u64{return Err(tr("图片信息读取超过 128 MiB 限制。").into());}
-            if matches!(action,Action::Load){return Ok(ResultData{info:inspect(Arc::new(std::fs::read(&path).map_err(|e|e.to_string())?))?,before:None,action});}
-            let previous=previous.ok_or("Image not loaded")?;let after=if let Some(restore)=restore{restore}else{Arc::new(transform(&previous,action)?)};
+            if matches!(action,Action::Load){return Ok(ResultData{info:inspect_format(Arc::new(std::fs::read(&path).map_err(|e|e.to_string())?),fallback)?,before:None,action});}
+            let previous=previous.ok_or("Image not loaded")?;
+            let after=if let Some(restore)=restore { restore } else if matches!(action,Action::Bleed) {
+                let Some(bytes) = bleed::process(&previous, &path)? else {
+                    return Ok(ResultData { info:previous, before:None, action });
+                };
+                Arc::new(bytes)
+            } else { Arc::new(transform(&previous,action)?) };
             if after.len()>LIMIT{return Err(tr("图片信息读取超过 128 MiB 限制。").into());}
-            let info=inspect(after.clone())?;replace(&path,&previous.bytes,&after)?;Ok(ResultData{info,before:Some(previous.bytes),action})
+            let info=inspect_format(after.clone(),fallback)?;replace(&path,&previous.bytes,&after)?;Ok(ResultData{info,before:Some(previous.bytes),action})
         })();let _=tx.send(result);ctx.request_repaint();});
     }
-    pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,enabled:bool)->bool{
+    pub(super) fn show(&mut self,ui:&mut egui::Ui,path:&Path,channel:Option<super::Channel>,enabled:bool)->bool{
         let stamp=std::fs::metadata(path).ok().and_then(|m|m.modified().ok().map(|time|(m.len(),time)));let mut changed=false;
         if self.path!=path{*self=Self::default();self.path=path.to_owned();}
         if let Some(result)=self.pending.as_ref().and_then(|rx|rx.try_recv().ok()){
@@ -172,6 +188,10 @@ impl State{
                 if info.alpha&&info.opaque&&info.bits!=24&&!info.animated&&ui.add_enabled(enabled&&self.pending.is_none(),egui::Button::new(tr("去除 Alpha"))).on_hover_text(tr("已确认所有像素完全不透明，移除多余 Alpha 通道；可撤销。")).clicked(){action=Some(Action::Alpha);}
                 if info.itxt>0&&ui.add_enabled(enabled&&self.pending.is_none(),egui::Button::new(tr("去除 iTXt 元信息"))).clicked(){action=Some(Action::Text);}
             }
+            if matches!(channel, Some(super::Channel::Rgb)) && bleed::available(info, path)
+                && ui.add_enabled(enabled && self.pending.is_none(), crate::theme::green_outline_button(ui, "Alpha Bleed"))
+                    .on_hover_text(tr("填充透明像素的颜色并原位保存，可撤销。")).clicked()
+            { action = Some(Action::Bleed); }
             if !self.history.undo.is_empty()&&ui.add_enabled(enabled&&self.pending.is_none(),egui::Button::new(tr("撤销"))).clicked(){action=Some(Action::Undo);}
             if !self.history.redo.is_empty()&&ui.add_enabled(enabled&&self.pending.is_none(),egui::Button::new(tr("重做"))).clicked(){action=Some(Action::Redo);}
         });}

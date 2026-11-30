@@ -1,7 +1,34 @@
-use std::{path::{Path, PathBuf}, sync::{Arc, mpsc}};
+use std::{collections::BTreeMap, path::{Path, PathBuf}, sync::{Arc, mpsc}};
 use eframe::egui;
 use image::RgbaImage;
 use crate::localization::tr;
+
+mod atlas;
+mod export;
+mod folder_import;
+mod item_list;
+pub(super) mod project;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode { Split, Compose, Atlas }
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Sprite {
+    pub rect: [u32; 4],
+    pub source_size: (u32, u32),
+    pub pivot: [f64; 2],
+    pub vertices: Vec<[u32; 2]>, // Local pixel edges, top-left origin. Empty for rectangles.
+    pub crop_origin: [u32;2],
+}
+
+fn sprite_outline(painter: &egui::Painter, cell: egui::Rect, scale: f32, vertices: &[[u32;2]], stroke: egui::Stroke) {
+    if vertices.is_empty() {
+        painter.rect_stroke(cell, 0., stroke, egui::StrokeKind::Inside);
+    } else {
+        let points = vertices.iter().map(|&[x,y]| cell.min + egui::vec2(x as f32,y as f32)*scale).collect();
+        painter.add(egui::Shape::closed_line(points, stroke));
+    }
+}
 
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub(super) struct ColorKey {pub(super) enabled:bool,pub(super) color:[u8;3],pub(super) tolerance:u8,pub(super) softness:u8,pub(super) unmix:bool}
@@ -24,7 +51,10 @@ impl ColorKey {
 struct Snapshot {
     skip_empty:bool,
     selected_cell:usize,
-    compose:bool,
+    mode: Mode,
+    atlas: atlas::Options,
+    atlas_vertex_limits: BTreeMap<PathBuf, usize>,
+    atlas_tpsheet: bool,
     color_key:ColorKey,
     key_mask:bool,
     columns:u32,
@@ -50,19 +80,27 @@ struct Snapshot {
     files:Vec<PathBuf>,
     loop_playback:bool,
     playback_fps:u32,
-    background:super::ImageBackground,
-    background_color:Option<[u8;3]>,
 }
 
-impl PartialEq for Snapshot{fn eq(&self,other:&Self)->bool{self.skip_empty==other.skip_empty&&self.compose==other.compose&&self.color_key==other.color_key&&self.key_mask==other.key_mask&&self.columns==other.columns&&self.rows==other.rows&&self.width==other.width&&self.height==other.height&&self.auto_grid==other.auto_grid&&self.rectangle_first==other.rectangle_first&&self.files_initialized==other.files_initialized&&self.split_align4==other.split_align4&&self.use_meta==other.use_meta&&self.trim_top==other.trim_top&&self.trim_left==other.trim_left&&self.trim_right==other.trim_right&&self.trim_bottom==other.trim_bottom&&self.crop_minimum==other.crop_minimum&&self.crop_scale==other.crop_scale&&self.export_tpsheet==other.export_tpsheet&&self.padding_x==other.padding_x&&self.padding_y==other.padding_y&&self.show_image_bounds==other.show_image_bounds&&self.naming==other.naming&&self.files==other.files&&self.loop_playback==other.loop_playback&&self.playback_fps==other.playback_fps&&self.background==other.background&&self.background_color==other.background_color}}
+impl PartialEq for Snapshot{fn eq(&self,other:&Self)->bool{self.skip_empty==other.skip_empty&&self.mode==other.mode&&self.atlas==other.atlas&&self.atlas_vertex_limits==other.atlas_vertex_limits&&self.atlas_tpsheet==other.atlas_tpsheet&&self.color_key==other.color_key&&self.key_mask==other.key_mask&&self.columns==other.columns&&self.rows==other.rows&&self.width==other.width&&self.height==other.height&&self.auto_grid==other.auto_grid&&self.rectangle_first==other.rectangle_first&&self.files_initialized==other.files_initialized&&self.split_align4==other.split_align4&&self.use_meta==other.use_meta&&self.trim_top==other.trim_top&&self.trim_left==other.trim_left&&self.trim_right==other.trim_right&&self.trim_bottom==other.trim_bottom&&self.crop_minimum==other.crop_minimum&&self.crop_scale==other.crop_scale&&self.export_tpsheet==other.export_tpsheet&&self.padding_x==other.padding_x&&self.padding_y==other.padding_y&&self.show_image_bounds==other.show_image_bounds&&self.naming==other.naming&&self.files==other.files&&self.loop_playback==other.loop_playback&&self.playback_fps==other.playback_fps}}
 
 pub struct Editor {
+    project: project::FileState,
+    atlas_alpha: bool,
     skip_empty:bool,
     frame_indices:Vec<usize>,
     history:super::image_history::History<Snapshot>,
     gesture:Option<Snapshot>,
     pub open: bool,
-    compose: bool,
+    atlas_inspector: atlas::Inspector,
+    lists_open: [bool; 3],
+    folder_files: bool,
+    include_subdirectories: bool,
+    folder_scan: Option<folder_import::Scan>,
+    mode: Mode,
+    atlas: atlas::Options,
+    atlas_vertex_limits: BTreeMap<PathBuf, usize>,
+    atlas_tpsheet: bool,
     color_key:ColorKey,
     key_mask:bool,
     picking_key:bool,
@@ -90,15 +128,15 @@ pub struct Editor {
     padding_x:u32,
     padding_y:u32,
     show_image_bounds: bool,
-    image_bounds: Vec<[u32;6]>,
+    image_bounds: Vec<Sprite>,
     naming: Option<Naming>,
     files: Vec<PathBuf>,
-    pending: Option<mpsc::Receiver<Result<String,String>>>,
+    export_state: export::State,
     detecting: Option<(usize,mpsc::Receiver<Option<(u32,u32,u32,u32)>>)>,
     message: String,
     preview_key: String,
-    preview_pending: Option<(String,mpsc::Receiver<Result<(RgbaImage,(u32,u32),Vec<[u32;6]>,Option<Arc<RgbaImage>>,Vec<usize>),String>>)>,
-    preview: Option<egui::TextureHandle>,
+    preview_pending: Option<(String,mpsc::Receiver<Result<(RgbaImage,(u32,u32),Vec<Sprite>,Option<Arc<RgbaImage>>,Vec<usize>),String>>)>,
+    preview: Option<super::CanvasTexture>,
     preview_size: (u32,u32),
     preview_error: String,
     selected_cell: usize,
@@ -112,7 +150,7 @@ pub struct Editor {
     background_color: Option<[u8;3]>,
 }
 impl Default for Editor {
-    fn default() -> Self { Self {skip_empty:false,frame_indices:Vec::new(),history:Default::default(),gesture:None,open:false,compose:false,color_key:Default::default(),key_mask:false,picking_key:false,pick_pixels:None,animation_pending:None,columns:4,rows:4,width:1,height:1,auto_grid:true,rectangle_first:true,files_initialized:false,scroll_to_selected:false,split_align4:false,use_meta:false,meta_source:0,meta_rects:Vec::new(),trim_top:0,trim_left:0,trim_right:0,trim_bottom:0,crop_minimum:false,crop_scale:1.0,export_tpsheet:false,padding_x:0,padding_y:0,show_image_bounds:true,image_bounds:Vec::new(),naming:None,files:Vec::new(),pending:None,detecting:None,message:String::new(),preview_key:String::new(),preview_pending:None,preview:None,preview_size:(0,0),preview_error:String::new(),selected_cell:0,grid_zoom:1.,grid_pan:egui::Vec2::ZERO,playing:false,loop_playback:true,playback_fps:10,playback_time:None,background:Default::default(),background_color:None} }
+    fn default() -> Self { Self {project:Default::default(),atlas_alpha:false,skip_empty:false,frame_indices:Vec::new(),history:Default::default(),gesture:None,open:false,atlas_inspector:Default::default(),lists_open:[true;3],folder_files:false,include_subdirectories:false,folder_scan:None,mode:Mode::Split,atlas:Default::default(),atlas_vertex_limits:Default::default(),atlas_tpsheet:true,color_key:Default::default(),key_mask:false,picking_key:false,pick_pixels:None,animation_pending:None,columns:4,rows:4,width:1,height:1,auto_grid:true,rectangle_first:true,files_initialized:false,scroll_to_selected:false,split_align4:false,use_meta:false,meta_source:0,meta_rects:Vec::new(),trim_top:0,trim_left:0,trim_right:0,trim_bottom:0,crop_minimum:false,crop_scale:1.0,export_tpsheet:false,padding_x:0,padding_y:0,show_image_bounds:true,image_bounds:Vec::new(),naming:None,files:Vec::new(),export_state:Default::default(),detecting:None,message:String::new(),preview_key:String::new(),preview_pending:None,preview:None,preview_size:(0,0),preview_error:String::new(),selected_cell:0,grid_zoom:1.,grid_pan:egui::Vec2::ZERO,playing:false,loop_playback:true,playback_fps:10,playback_time:None,background:Default::default(),background_color:None} }
 }
 #[derive(Clone,PartialEq)]
 struct Naming { prefix:String, separator:String, digits:usize, start:u32 }
@@ -336,7 +374,7 @@ fn save(image:&RgbaImage,path:&Path)->Result<(),String> {
     image.write_to(&mut bytes,image::ImageFormat::Png).map_err(|e|e.to_string())?;
     std::fs::write(path,bytes.into_inner()).map_err(|e|e.to_string())
 }
-fn compose_sheet(files:&[PathBuf],mut cell_width:u32,mut cell_height:u32,crop_minimum:bool,crop_scale:f64,px:u32,py:u32,columns:u32,rows:u32,key:ColorKey)->Result<(RgbaImage,Vec<[u32;6]>),String> {
+fn compose_sheet(files:&[PathBuf],mut cell_width:u32,mut cell_height:u32,crop_minimum:bool,crop_scale:f64,px:u32,py:u32,columns:u32,rows:u32,key:ColorKey)->Result<(RgbaImage,Vec<Sprite>),String> {
     if files.is_empty()||files.len()>(columns*rows) as usize {return Err(tr("请添加图片，且数量不能超过格子数。").into());}
     // Decode one frame at a time, including the minimum-size scan, to bound memory.
     if crop_minimum {
@@ -366,25 +404,44 @@ fn compose_sheet(files:&[PathBuf],mut cell_width:u32,mut cell_height:u32,crop_mi
         };
         let x=i as u32%columns*stride_x+(stride_x-frame.width())/2;
         let y=i as u32/columns*stride_y+(stride_y-frame.height())/2;
-        image_bounds.push([x,y,frame.width(),frame.height(),original_size.0,original_size.1]);
+        image_bounds.push(Sprite { rect: [x,y,frame.width(),frame.height()], source_size: original_size, pivot: [0.5;2], ..Default::default() });
         image::imageops::replace(&mut output,&frame,i64::from(x),i64::from(y));
     }
     Ok((output,image_bounds))
 }
 impl Editor {
-    fn snapshot(&self)->Snapshot{Snapshot{skip_empty:self.skip_empty,selected_cell:self.selected_cell,compose:self.compose.clone(),color_key:self.color_key.clone(),key_mask:self.key_mask.clone(),columns:self.columns.clone(),rows:self.rows.clone(),width:self.width.clone(),height:self.height.clone(),auto_grid:self.auto_grid.clone(),rectangle_first:self.rectangle_first.clone(),files_initialized:self.files_initialized.clone(),split_align4:self.split_align4.clone(),use_meta:self.use_meta.clone(),trim_top:self.trim_top.clone(),trim_left:self.trim_left.clone(),trim_right:self.trim_right.clone(),trim_bottom:self.trim_bottom.clone(),crop_minimum:self.crop_minimum.clone(),crop_scale:self.crop_scale.clone(),export_tpsheet:self.export_tpsheet.clone(),padding_x:self.padding_x.clone(),padding_y:self.padding_y.clone(),show_image_bounds:self.show_image_bounds.clone(),naming:self.naming.clone(),files:self.files.clone(),loop_playback:self.loop_playback.clone(),playback_fps:self.playback_fps.clone(),background:self.background.clone(),background_color:self.background_color.clone()}}
-    fn restore(&mut self,state:Snapshot){self.skip_empty=state.skip_empty;self.selected_cell=state.selected_cell;self.compose=state.compose;self.color_key=state.color_key;self.key_mask=state.key_mask;self.columns=state.columns;self.rows=state.rows;self.width=state.width;self.height=state.height;self.auto_grid=state.auto_grid;self.rectangle_first=state.rectangle_first;self.files_initialized=state.files_initialized;self.split_align4=state.split_align4;self.use_meta=state.use_meta;self.trim_top=state.trim_top;self.trim_left=state.trim_left;self.trim_right=state.trim_right;self.trim_bottom=state.trim_bottom;self.crop_minimum=state.crop_minimum;self.crop_scale=state.crop_scale;self.export_tpsheet=state.export_tpsheet;self.padding_x=state.padding_x;self.padding_y=state.padding_y;self.show_image_bounds=state.show_image_bounds;self.naming=state.naming;self.files=state.files;self.loop_playback=state.loop_playback;self.playback_fps=state.playback_fps;self.background=state.background;self.background_color=state.background_color;self.picking_key=false;self.playing=false;self.playback_time=None;self.preview_key.clear();}
-    pub fn active(&self)->bool {self.open||self.animation_pending.is_some()||self.pending.is_some()||self.preview_pending.is_some()||self.detecting.is_some()}
+    fn snapshot(&self)->Snapshot{Snapshot{skip_empty:self.skip_empty,selected_cell:self.selected_cell,mode:self.mode,atlas:self.atlas,atlas_vertex_limits:self.atlas_vertex_limits.clone(),atlas_tpsheet:self.atlas_tpsheet,color_key:self.color_key.clone(),key_mask:self.key_mask.clone(),columns:self.columns.clone(),rows:self.rows.clone(),width:self.width.clone(),height:self.height.clone(),auto_grid:self.auto_grid.clone(),rectangle_first:self.rectangle_first.clone(),files_initialized:self.files_initialized.clone(),split_align4:self.split_align4.clone(),use_meta:self.use_meta.clone(),trim_top:self.trim_top.clone(),trim_left:self.trim_left.clone(),trim_right:self.trim_right.clone(),trim_bottom:self.trim_bottom.clone(),crop_minimum:self.crop_minimum.clone(),crop_scale:self.crop_scale.clone(),export_tpsheet:self.export_tpsheet.clone(),padding_x:self.padding_x.clone(),padding_y:self.padding_y.clone(),show_image_bounds:self.show_image_bounds.clone(),naming:self.naming.clone(),files:self.files.clone(),loop_playback:self.loop_playback.clone(),playback_fps:self.playback_fps.clone()}}
+    fn restore(&mut self,state:Snapshot){self.skip_empty=state.skip_empty;self.selected_cell=state.selected_cell;self.mode=state.mode;self.atlas=state.atlas;self.atlas_vertex_limits=state.atlas_vertex_limits;self.atlas_tpsheet=state.atlas_tpsheet;self.color_key=state.color_key;self.key_mask=state.key_mask;self.columns=state.columns;self.rows=state.rows;self.width=state.width;self.height=state.height;self.auto_grid=state.auto_grid;self.rectangle_first=state.rectangle_first;self.files_initialized=state.files_initialized;self.split_align4=state.split_align4;self.use_meta=state.use_meta;self.trim_top=state.trim_top;self.trim_left=state.trim_left;self.trim_right=state.trim_right;self.trim_bottom=state.trim_bottom;self.crop_minimum=state.crop_minimum;self.crop_scale=state.crop_scale;self.export_tpsheet=state.export_tpsheet;self.padding_x=state.padding_x;self.padding_y=state.padding_y;self.show_image_bounds=state.show_image_bounds;self.naming=state.naming;self.files=state.files;self.loop_playback=state.loop_playback;self.playback_fps=state.playback_fps;self.picking_key=false;self.playing=false;self.playback_time=None;self.preview_key.clear();}
+    fn busy(&self)->bool {self.animation_pending.is_some()||self.export_state.running()||self.detecting.is_some()||self.folder_scan.is_some()}
+    pub fn active(&self)->bool {self.open||self.busy()||self.preview_pending.is_some()||self.export_state.has_dialog()}
     fn arrangements(&self)->Vec<(u32,u32)> {if self.rectangle_first {rectangle_options(self.files.len())}else{grid_options(self.files.len())}}
-    fn meta_active(&self)->bool {!self.compose&&self.use_meta&&!self.meta_rects.is_empty()}
-    fn split_rects(&self,width:u32,height:u32)->Vec<[u32;4]> {
+    fn meta_active(&self)->bool {self.mode == Mode::Split &&self.use_meta&&!self.meta_rects.is_empty()}
+    fn frame_rects(&self,width:u32,height:u32)->Vec<[u32;4]> {
+        if self.mode == Mode::Atlas {return self.image_bounds.iter().map(|s| s.rect).collect();}
         if self.meta_active(){return self.meta_rects.clone()}
         (0..self.rows).flat_map(|row|(0..self.columns).map(move |column|{
             let (x,w)=bounds(width,column,self.columns);let (y,h)=bounds(height,row,self.rows);[x,y,w,h]
         })).collect()
     }
-    fn preview_ui(&mut self,ui:&mut egui::Ui,original:&Arc<RgbaImage>) {
-        let key=format!("{:?}",(self.compose,self.columns,self.rows,self.width,self.height,self.crop_minimum,(self.trim_top,self.trim_left,self.trim_right,self.trim_bottom),(self.meta_active(),self.color_key,self.key_mask,self.picking_key,self.skip_empty),(self.padding_x,self.padding_y,self.crop_scale.to_bits()),&self.files,Arc::as_ptr(original)));
+    fn color_key_controls(&mut self, ui: &mut egui::Ui) {
+        ui.checkbox(&mut self.color_key.enabled,tr("去底色"));
+        ui.add_enabled_ui(self.color_key.enabled,|ui|{
+            ui.horizontal_wrapped(|ui|{crate::color_property::edit_rgb(ui, tr("底色"), &mut self.color_key.color);let label=if self.picking_key{"取消吸色"}else{"吸取底色"};ui.toggle_value(&mut self.picking_key,tr(label));});
+            if self.picking_key {ui.colored_label(egui::Color32::from_rgb(80,180,255),tr("吸色中：移到左侧格子预览，单击底色；Esc 或再次点击按钮取消。"));}
+            ui.horizontal_wrapped(|ui|{ui.label(tr("容差"));ui.add(egui::DragValue::new(&mut self.color_key.tolerance).range(0..=255));ui.label(tr("边缘柔化"));ui.add(egui::DragValue::new(&mut self.color_key.softness).range(0..=255));});
+            ui.checkbox(&mut self.color_key.unmix,tr("去除边缘底色混合"));
+            ui.checkbox(&mut self.key_mask,tr("容差遮罩预览"));
+            ui.small(tr("在格子预览点击吸色；黑色移除，白色保留，灰色为半透明。遮罩不导出。"));
+            ui.small(tr("去色边按纯底色反算边缘；同色主体也会被移除，复杂背景无法精确恢复。"));
+        });
+    }
+    fn current_preview_key(&self, original:Option<&Arc<RgbaImage>>) -> String {
+        format!("{:?}",((self.mode,self.atlas.for_preview(),&self.atlas_vertex_limits),self.columns,self.rows,self.width,self.height,self.crop_minimum,
+            (self.trim_top,self.trim_left,self.trim_right,self.trim_bottom),(self.meta_active(),self.color_key,self.key_mask,self.picking_key,self.skip_empty),
+            (self.padding_x,self.padding_y,self.crop_scale.to_bits()),&self.files,original.map(Arc::as_ptr)))
+    }
+    fn preview_ui(&mut self,ui:&mut egui::Ui,original:Option<&Arc<RgbaImage>>) {
+        let key=self.current_preview_key(original);
         if let Some((pending_key,result))=self.preview_pending.as_ref().and_then(|(k,r)|match r.try_recv(){
             Ok(v)=>Some((k.clone(),v)),Err(mpsc::TryRecvError::Disconnected)=>Some((k.clone(),Err(tr("图片处理任务中断，请重试。").into()))),Err(_)=>None
         }) {
@@ -399,48 +456,57 @@ impl Editor {
                         if self.preview_size!=size {self.grid_zoom=1.;self.grid_pan=egui::Vec2::ZERO;}
                         self.preview_size=size;
                         let pixels=image.pixels().map(|p|super::preview_color(p.0)).collect();
-                        self.preview=Some(ui.ctx().load_texture("sequence_preview",egui::ColorImage{size:[image.width() as usize,image.height() as usize],pixels},egui::TextureOptions::NEAREST));
+                        self.preview=Some(super::CanvasTexture::new(egui::ColorImage{size:[image.width() as usize,image.height() as usize],pixels}));
                     },Err(error)=>self.preview_error=error,
                 }
             }
         }
         if self.preview_key!=key && self.preview_pending.is_none() {
             self.preview=None;self.preview_error.clear();
-            let files=self.files.clone();let original=original.clone();
-            let (compose,w,h,crop,columns,rows)=(self.compose,self.width,self.height,self.crop_minimum,self.columns,self.rows);
+            let files=self.files.clone();let original=original.cloned();
+            let mode = self.mode;
+            let atlas = self.atlas.for_preview();
+            let vertex_limits = self.atlas_vertex_limits.clone();
+            let (w,h,crop,columns,rows)=(self.width,self.height,self.crop_minimum,self.columns,self.rows);
             let (px,py)=(self.padding_x,self.padding_y);let crop_scale=self.crop_scale;
-            let use_meta=self.meta_active();let color_key=self.color_key;let key_mask=self.key_mask;let picking_key=self.picking_key;
+            let use_meta=self.meta_active();let color_key=self.color_key;let key_mask=mode != Mode::Atlas && self.key_mask;let picking_key=mode != Mode::Atlas && self.picking_key;
             let (trim_left,trim_top,trim_right,trim_bottom)=if use_meta{(0,0,0,0)}else{(self.trim_left,self.trim_top,self.trim_right,self.trim_bottom)};
-            let preview_rects=self.split_rects(original.width().saturating_sub(trim_left).saturating_sub(trim_right),original.height().saturating_sub(trim_top).saturating_sub(trim_bottom));let skip_empty=self.skip_empty;
+            let preview_rects=if let Some(original)=original.as_ref().filter(|_|mode==Mode::Split) {self.frame_rects(original.width().saturating_sub(trim_left).saturating_sub(trim_right),original.height().saturating_sub(trim_top).saturating_sub(trim_bottom))} else {Vec::new()};let skip_empty=self.skip_empty;
             let (tx,rx)=mpsc::channel();self.preview_pending=Some((key.clone(),rx));let ctx=ui.ctx().clone();
             std::thread::spawn(move || {
                 let result=(|| {
-                    let (pixels,image_bounds)=if compose {let (pixels,bounds)=compose_sheet(&files,w,h,crop,crop_scale,px,py,columns,rows,color_key)?;(Arc::new(pixels),bounds)} else {
+                    let render = |raw_colors| {
+                        if mode == Mode::Atlas { atlas::render(&files, atlas, &vertex_limits) }
+                        else { compose_sheet(&files,w,h,crop,crop_scale,px,py,columns,rows,if raw_colors {ColorKey::default()} else {color_key}) }
+                    };
+                    let (pixels,image_bounds)=if mode != Mode::Split {let (pixels,bounds)=render(false)?;(Arc::new(pixels),bounds)} else {
+                        let original=original.ok_or_else(||tr("请先添加图片。").to_owned())?;
                         let width=original.width().saturating_sub(trim_left).saturating_sub(trim_right);let height=original.height().saturating_sub(trim_top).saturating_sub(trim_bottom);
                         if !use_meta&&(columns>width||rows>height){return Err(tr("行列数不能超过原图像素尺寸。").into());}
                         (if trim_left==0&&trim_top==0&&trim_right==0&&trim_bottom==0 {original}else{Arc::new(image::imageops::crop_imm(original.as_ref(),trim_left,trim_top,width,height).to_image())},Vec::new())
                     };
-                    let pick_pixels=if picking_key{Some(if compose{Arc::new(compose_sheet(&files,w,h,crop,crop_scale,px,py,columns,rows,ColorKey::default())?.0)}else{pixels.clone()})}else{None};
-                    let pixels=if !compose&&color_key.enabled {let mut pixels=pixels.as_ref().clone();color_key.apply(&mut pixels,false);Arc::new(pixels)}else{pixels};
-                    let frame_indices=preview_rects.iter().enumerate().filter_map(|(i,&rect)|if compose||!skip_empty||rect_has_pixels(&pixels,rect){Some(i)}else{None}).collect();
+                    let pick_pixels=if picking_key{Some(if mode != Mode::Split {Arc::new(render(true)?.0)}else{pixels.clone()})}else{None};
+                    let pixels=if mode == Mode::Split && color_key.enabled {let mut pixels=pixels.as_ref().clone();color_key.apply(&mut pixels,false);Arc::new(pixels)}else{pixels};
+                    let frame_indices=preview_rects.iter().enumerate().filter_map(|(i,&rect)|if !skip_empty||rect_has_pixels(&pixels,rect){Some(i)}else{None}).collect();
                     let pixels=if color_key.enabled&&key_mask{let mut pixels=pixels.as_ref().clone();for p in pixels.pixels_mut(){let a=p[3];*p=image::Rgba([a,a,a,255]);}Arc::new(pixels)}else{pixels};
                     let size=pixels.dimensions();
-                    let display=if size.0>2048||size.1>2048 {image::imageops::thumbnail(pixels.as_ref(),2048,2048)}else{pixels.as_ref().clone()};
+                    let display=super::bounded_preview(&pixels,2048).into_owned();
                     Ok((display,size,image_bounds,pick_pixels,frame_indices))
                 })();let _=tx.send(result);ctx.request_repaint();
             });
         }
         ui.horizontal(|ui| {
-            ui.heading(tr("格子预览"));
+            ui.heading(tr(if self.mode == Mode::Atlas {"图集预览"} else {"格子预览"}));
             if ui.button(tr("适应窗口")).clicked(){self.grid_zoom=1.;self.grid_pan=egui::Vec2::ZERO;}
+            if self.mode==Mode::Atlas {atlas::channel_button(ui,&mut self.atlas_alpha);}
         });
-        ui.small(tr("点击格子查看单帧；预览最长边 2048 像素，导出保留实际尺寸。"));
+        ui.small(tr(if self.mode == Mode::Atlas {"点击图集中的图片可查看单图。"} else {"点击格子查看单帧；预览最长边 2048 像素，导出保留实际尺寸。"}));
         ui.small(tr("滚轮缩放，拖动平移，点击适应窗口恢复视图。"));
         if self.preview_key!=key||self.preview_pending.is_some(){ui.spinner();ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));return}
         if !self.preview_error.is_empty(){ui.label(&self.preview_error);return}
         let Some(texture)=&self.preview else{return};
         let (width,height)=self.preview_size;
-        if self.meta_active(){ui.label(format!("{width} × {height} px · {}: {}",tr("按 meta 信息拆分"),self.meta_rects.len()));}else{ui.label(format!("{width} × {height} px · {} × {}",self.columns,self.rows));}
+        if self.mode == Mode::Atlas {ui.label(format!("{width} × {height} px · {}: {}",tr("图片数量"),self.image_bounds.len()));} else if self.meta_active(){ui.label(format!("{width} × {height} px · {}: {}",tr("按 meta 信息拆分"),self.meta_rects.len()));}else{ui.label(format!("{width} × {height} px · {} × {}",self.columns,self.rows));}
         let canvas_height=ui.available_height().max(60.);
         let (canvas,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),canvas_height),egui::Sense::click_and_drag());
         if response.dragged(){self.grid_pan+=response.drag_delta();}
@@ -472,17 +538,26 @@ impl Editor {
         // Checkerboard stays clipped to the sheet and shows alpha in both modes.
         let painter=ui.painter().with_clip_rect(canvas.intersect(ui.clip_rect()));
         super::seamless::checker_background(&painter,rect.intersect(canvas),rect.min,egui::Vec2::splat(scale),&self.background,self.background_color);
-        painter.image(texture.id(),rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),egui::Color32::WHITE);
-        let rects=self.split_rects(width,height);
+        let texture=if self.mode==Mode::Atlas && self.atlas_alpha {texture.alpha_view()} else {texture};
+        texture.paint(&painter,rect);
+        let rects=self.frame_rects(width,height);
         let total=rects.len();
         self.selected_cell=self.selected_cell.min(total.saturating_sub(1));
         for (index,&[x,y,w,h]) in rects.iter().enumerate() {
             let cell=egui::Rect::from_min_size(rect.min+egui::vec2(x as f32,y as f32)*scale,egui::vec2(w as f32,h as f32)*scale);
-            if !was_picking&&response.clicked()&&response.interact_pointer_pos().is_some_and(|position|cell.contains(position)){self.selected_cell=index;self.scroll_to_selected=true;self.playing=false;self.playback_time=None;}
-            painter.rect_stroke(cell,0.,egui::Stroke::new(1.0_f32,if index==self.selected_cell {egui::Color32::YELLOW}else{egui::Color32::from_rgb(90,180,240)}),egui::StrokeKind::Inside);
+            let outline=self.image_bounds.get(index).filter(|_|self.mode==Mode::Atlas).map_or(&[][..],|s|s.vertices.as_slice());
+            if !was_picking && response.clicked() && response.interact_pointer_pos().is_some_and(|position|{
+                let p=(position-cell.min)/scale;
+                cell.contains(position) && (outline.is_empty() || atlas::polygon::contains(outline,[p.x,p.y]))
+            }) {self.selected_cell=index;self.scroll_to_selected=true;self.playing=false;self.playback_time=None;}
+            if self.mode != Mode::Atlas || self.show_image_bounds || index == self.selected_cell {
+                let stroke=egui::Stroke::new(1.0_f32,if index==self.selected_cell {egui::Color32::YELLOW}else{egui::Color32::from_rgb(90,180,240)});
+                sprite_outline(&painter, cell, scale, outline, stroke);
+            }
         }
-        if self.compose&&self.show_image_bounds {
-            for &[x,y,w,h,_,_] in &self.image_bounds {
+        if self.mode == Mode::Compose && self.show_image_bounds {
+            for sprite in &self.image_bounds {
+                let [x,y,w,h] = sprite.rect;
                 let bounds=egui::Rect::from_min_size(rect.min+egui::vec2(x as f32,y as f32)*scale,egui::vec2(w as f32,h as f32)*scale);
                 painter.rect_stroke(bounds,0.,egui::Stroke::new(1.0_f32,egui::Color32::from_rgb(255,145,60)),egui::StrokeKind::Inside);
             }
@@ -505,17 +580,23 @@ impl Editor {
             overlay.galley(text_pos,galley,egui::Color32::WHITE);
         }
     }
-    fn frame_preview_ui(&mut self,ui:&mut egui::Ui,original:&Arc<RgbaImage>) {
-        let key=format!("{:?}",(self.compose,self.columns,self.rows,self.width,self.height,self.crop_minimum,(self.trim_top,self.trim_left,self.trim_right,self.trim_bottom),(self.meta_active(),self.color_key,self.key_mask,self.picking_key,self.skip_empty),(self.padding_x,self.padding_y,self.crop_scale.to_bits()),&self.files,Arc::as_ptr(original)));
+    fn frame_preview_ui(&mut self,ui:&mut egui::Ui,original:Option<&Arc<RgbaImage>>) {
+        let key=self.current_preview_key(original);
         if self.preview_key!=key||self.preview_pending.is_some(){self.playback_time=None;return}
         let Some(texture)=&self.preview else{return};
+        if self.mode == Mode::Atlas {
+            if let (Some(file),Some(sprite))=(self.files.get(self.selected_cell),self.image_bounds.get(self.selected_cell)) {
+                self.atlas_inspector.show(ui,&key,self.selected_cell,file,sprite,self.atlas_alpha,&self.background,self.background_color);
+            }
+            return;
+        }
         let (width,height)=self.preview_size;
-        let rects=self.split_rects(width,height);
-        let map:Vec<usize>=if self.compose{(0..rects.len().min(self.files.len())).collect()}else if self.skip_empty{self.frame_indices.clone()}else{(0..rects.len()).collect()};
+        let rects=self.frame_rects(width,height);
+        let map:Vec<usize>=if self.mode != Mode::Split {(0..rects.len().min(self.files.len())).collect()}else if self.skip_empty{self.frame_indices.clone()}else{(0..rects.len()).collect()};
         let total=map.len();let count=total;
         if count==0{self.playing=false;ui.label(tr("全部帧为空，请调整去底色或关闭跳过空帧。"));return}
         let mut cursor=map.iter().position(|&i|i==self.selected_cell).unwrap_or(0);
-        if !self.compose&&self.skip_empty{ui.label(format!("{}: {count} / {}",tr("有效帧"),rects.len()));}
+        if self.mode == Mode::Split &&self.skip_empty{ui.label(format!("{}: {count} / {}",tr("有效帧"),rects.len()));}
         let now=ui.input(|input|input.time);
         ui.separator();
         ui.scope(|ui| {
@@ -554,17 +635,19 @@ impl Editor {
         self.selected_cell=map[cursor];
         let [x,y,w,h]=rects[self.selected_cell];
         ui.label(format!("{} / {} · {w} × {h} px",cursor+1,total));
-        if self.compose {
+        if self.mode != Mode::Split {
             ui.horizontal_wrapped(|ui| {
                 if let Some(file)=self.files.get(self.selected_cell){ui.label(file.file_name().unwrap_or_default().to_string_lossy()).on_hover_text(file.display().to_string());}
-                if let Some(&[_,_,image_w,image_h,original_w,original_h])=self.image_bounds.get(self.selected_cell){
+                if let Some(sprite)=self.image_bounds.get(self.selected_cell).filter(|_| self.mode == Mode::Compose) {
+                    let [_,_,image_w,image_h] = sprite.rect;
+                    let (original_w,original_h) = sprite.source_size;
                     let scale=if self.crop_minimum {self.crop_scale}else{(self.width as f64/original_w as f64).min(self.height as f64/original_h as f64)};
                     let percent=format!("{:.1}",scale*100.);
                     ui.label(format!("· {image_w} × {image_h} px · {}: {}%",tr("缩放"),percent.trim_end_matches('0').trim_end_matches('.')));
                 }
             });
         }
-        let (output_w,output_h)=if !self.compose&&self.split_align4 {
+        let (output_w,output_h)=if self.mode == Mode::Split &&self.split_align4 {
             match aligned_size(w,h){Ok(size)=>{ui.label(format!("{}: {} × {} px",tr("补齐后尺寸"),size.0,size.1));size},Err(error)=>{ui.colored_label(ui.visuals().error_fg_color,error);return}}
         }else{(w,h)};
         let uv=egui::Rect::from_min_max(egui::pos2(x as f32/width as f32,y as f32/height as f32),egui::pos2((x+w) as f32/width as f32,(y+h) as f32/height as f32));
@@ -574,10 +657,15 @@ impl Editor {
         super::seamless::checker_background(ui.painter(),target,target.min,egui::Vec2::splat(scale),&self.background,self.background_color);
         let frame=egui::Rect::from_min_size(target.min+egui::vec2(((output_w-w)/2) as f32,((output_h-h)/2) as f32)*scale,egui::vec2(w as f32,h as f32)*scale);
         // Painting the cropped UV directly avoids Image sizing using the full sheet aspect ratio.
-        ui.painter().image(texture.id(),frame,uv,egui::Color32::WHITE);
+        texture.paint_region(ui.painter(),frame,uv,egui::Color32::WHITE);
     }
 
     pub fn show(&mut self,ctx:&egui::Context,path:&Path,original:&Arc<RgbaImage>) {
+        self.show_window(ctx, Some((path, original)), egui::Id::new(("sequence",path)));
+    }
+
+    fn show_window(&mut self, ctx:&egui::Context, source_image:Option<(&Path,&Arc<RgbaImage>)>, window_id:egui::Id) {
+        let original=source_image.map(|(_,image)|image);
         if self.picking_key&&ctx.input(|input|input.key_pressed(egui::Key::Escape)){self.picking_key=false;}
         if !self.color_key.enabled{self.picking_key=false;}
         if let Some(result)=self.animation_pending.as_ref().and_then(|rx|match rx.try_recv(){Ok(v)=>Some(v),Err(mpsc::TryRecvError::Disconnected)=>Some(Err(tr("图片处理任务中断，请重试。").into())),Err(_)=>None}){
@@ -586,84 +674,119 @@ impl Editor {
         }
         if self.animation_pending.is_some(){ctx.request_repaint_after(std::time::Duration::from_millis(100));}
 
-        if let Some(result)=self.pending.as_ref().and_then(|r|match r.try_recv(){Ok(v)=>Some(v),Err(mpsc::TryRecvError::Disconnected)=>Some(Err(tr("图片处理任务中断，请重试。").into())),Err(_)=>None}) {
-            self.pending=None;
-            if let Ok(message)=&result {
-                let title=tr("序列导出完成").to_owned();let description=message.clone();
-                // Consume the result once, and keep the UI thread free while the native dialog is open.
-                std::thread::spawn(move || {
-                    rfd::MessageDialog::new().set_title(title).set_description(description)
-                        .set_level(rfd::MessageLevel::Info).set_buttons(rfd::MessageButtons::Ok).show();
-                });
-            }
-            self.message=result.unwrap_or_else(|e|e);
+        self.export_state.poll(&mut self.message);
+        if !self.open {
+            self.export_state.show_completion(ctx, window_id);
         }
         if let Some((source,result))=self.detecting.as_ref().and_then(|(source,rx)|match rx.try_recv(){
             Ok(result)=>Some((*source,result)),Err(mpsc::TryRecvError::Disconnected)=>Some((*source,None)),Err(_)=>None
         }) {
             self.detecting=None;
-            if source==Arc::as_ptr(original) as usize {
+            if original.is_some_and(|image| source==Arc::as_ptr(image) as usize) {
                 if let Some((columns,rows,right,bottom))=result {
                     self.columns=columns;self.rows=rows;self.trim_left=0;self.trim_top=0;self.trim_right=right;self.trim_bottom=bottom;self.selected_cell=0;
                     self.message=tr("已推荐行列，请检查预览，可继续手动调整。").into();
                 } else {self.message=tr("未找到可靠的透明分隔，请手动设置行列。").into();}
             }
         }
-        if !self.open {self.playing=false;self.playback_time=None;self.preview_pending=None;self.preview=None;self.preview_key.clear();self.meta_source=0;return}
+        if !self.open {self.folder_scan=None;self.atlas_inspector=Default::default();self.playing=false;self.playback_time=None;self.preview_pending=None;self.preview=None;self.preview_key.clear();self.meta_source=0;return}
+        if let Some((path,original))=source_image {
         let source=Arc::as_ptr(original) as usize;
         if self.meta_source!=source {
             self.meta_source=source;self.meta_rects=read_meta(path,original.width(),original.height()).unwrap_or_default();
             self.use_meta=!self.meta_rects.is_empty();self.selected_cell=0;
         }
         if self.naming.is_none(){self.naming=Some(Naming{prefix:path.file_stem().unwrap_or_default().to_string_lossy().into_owned(),separator:"_".into(),digits:4,start:1});}
+        }
+        let title=if let Some((path,_))=source_image {
+            format!("{} · {}",tr("序列图集"),path.file_name().unwrap_or_default().to_string_lossy())
+        } else { self.project.title() };
         let mut open=self.open;let mut history_before=None;let mut history_held=false;let mut history_action=0;
-        crate::native_window::Window::new(format!("{} · {}",tr("序列"),path.file_name().unwrap_or_default().to_string_lossy()))
-            .id(egui::Id::new(("sequence",path))).open(&mut open).default_width(1050.).default_height(720.).min_width(640.).scrollable(false).show(ctx,|ui| {
+        let standalone = source_image.is_none();
+        let confirming = self.project.confirm_discard;
+        let export_dialog = self.export_state.has_dialog();
+        let modal_open = confirming || export_dialog;
+        let mut native_close = false;
+        let mut discard = None;
+        let window = crate::native_window::Window::new(title)
+            .id(window_id).open(&mut open).default_width(1050.).default_height(720.).min_width(640.).scrollable(false);
+        let window = if standalone || export_dialog { window.retain_on_close_request().block_close_request(true) } else { window };
+        window.show(ctx,|ui| {
+            native_close = standalone && ui.ctx().viewport_id() == egui::ViewportId(window_id)
+                && ui.input(|input| input.viewport().close_requested());
             history_before=Some(self.snapshot());
-            if self.pending.is_none()&&self.detecting.is_none()&&self.animation_pending.is_none(){history_action=super::image_history::shortcut(ui);}
+            if !modal_open && !self.busy(){history_action=super::image_history::shortcut(ui);}
+            if let Some(result) = self.folder_scan.as_ref().and_then(folder_import::Scan::poll) {
+                self.folder_scan = None;
+                match result {
+                    Ok(additions) => {
+                        self.message = format!("{}: {}",tr("已自动加入"),additions.len());
+                        self.files.extend(additions);
+                    }
+                    Err(error) => self.message = error,
+                }
+            }
             history_held=ui.input(|i|i.pointer.any_down())||ui.ctx().wants_keyboard_input();
             {
                 // Native viewports own their drops; embedded windows require a pointer hit.
                 let owns_drop=ui.ctx().viewport_id()!=egui::ViewportId::ROOT || ui.input(|input|
                     input.pointer.latest_pos().is_some_and(|position|ui.clip_rect().contains(position)));
-                if owns_drop {
+                if owns_drop && !modal_open {
                     let dropped=ui.input_mut(|input|std::mem::take(&mut input.raw.dropped_files));
                     if !dropped.is_empty() {
-                        if self.pending.is_some()||self.detecting.is_some()||self.animation_pending.is_some(){self.message=tr("处理中，请完成后再拖入图片。").into();}
+                        if self.busy(){self.message=tr("处理中，请完成后再拖入图片。").into();}
                         else {
                             let mut skipped=false;
                             let mut accepted=Vec::new();
+                            let mut has_directory=false;
                             for file in dropped {
-                                if let Some(path)=file.path.filter(|path|path.is_file()&&super::is_bitmap(path)) {accepted.push(path);}
-                                else {skipped=true;}
+                                match file.path {
+                                    Some(path) if path.is_dir() && self.mode == Mode::Atlas => {has_directory=true;accepted.push(path);}
+                                    Some(path) if path.is_file() && super::is_bitmap(&path) => accepted.push(path),
+                                    _ => skipped=true,
+                                }
                             }
-                            if !accepted.is_empty(){self.compose=true;self.files.extend(accepted);}
-                            self.message=if skipped {tr("已跳过不支持的项目，仅接受本地 PNG、JPG、JPEG、TGA、BMP、WebP 图片。").into()}else{String::new()};
+                            if has_directory {
+                                self.folder_scan=Some(folder_import::Scan::start(accepted,self.include_subdirectories,self.files.clone(),ui.ctx()));
+                            } else if !accepted.is_empty() {
+                                if self.mode == Mode::Split {self.mode=Mode::Compose;}
+                                self.files.extend(accepted);
+                            }
+                            self.message=if skipped && self.mode == Mode::Atlas {tr("已跳过不支持的项目。").into()}
+                                else if skipped {tr("已跳过不支持的项目，仅接受本地 PNG、JPG、JPEG、TGA、BMP、WebP 图片。").into()}else{String::new()};
                         }
                     }
                 }
             }
             let mut export=false;let mut animate=false;
-            ui.add_enabled_ui(self.pending.is_none()&&self.detecting.is_none()&&self.animation_pending.is_none(),|ui| {
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.history.undo.is_empty()||self.gesture.is_some(),egui::Button::new(tr("撤销"))).on_hover_text("Ctrl+Z").clicked(){history_action=-1;}
-                    if ui.add_enabled(!self.history.redo.is_empty(),egui::Button::new(tr("重做"))).on_hover_text("Ctrl+Y / Ctrl+Shift+Z").clicked(){history_action=1;}
-                    ui.small(format!("{} / {}",self.history.undo.len(),super::image_history::limit()));
-                    let mut mode=if self.compose {"compose"}else{"split"}.to_owned();
-                    crate::theme::compact_selector(ui,&mut mode,[("split","拆分序列"),("compose","制作序列")]);
-                    self.compose=mode=="compose";
-                    if self.compose&&!self.files_initialized {
+            ui.add_enabled_ui(!self.busy() && !modal_open,|ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if source_image.is_some() {
+                    let mut mode=match self.mode {Mode::Split=>"split",Mode::Compose=>"compose",Mode::Atlas=>"atlas"}.to_owned();
+                    crate::theme::compact_selector(ui,&mut mode,[("split","拆分序列"),("compose","制作序列"),("atlas","制作图集")]);
+                    self.mode=match mode.as_str() {"atlas"=>Mode::Atlas,"compose"=>Mode::Compose,_=>Mode::Split};
+                    }
+                    if self.mode == Mode::Atlas { self.picking_key=false; }
+                    if let Some((path,original))=source_image.filter(|_|self.mode != Mode::Split && !self.files_initialized) {
                         self.files.insert(0,path.to_owned());self.files_initialized=true;self.selected_cell=0;
                         self.width=original.width();self.height=original.height();self.crop_scale=1.0;
                     }
                     self.background.controls(ui,&mut self.background_color);
+                    if ui.add_enabled(!self.history.undo.is_empty()||self.gesture.is_some(),egui::Button::new(tr("撤销"))).on_hover_text("Ctrl+Z").clicked(){history_action=-1;}
+                    if ui.add_enabled(!self.history.redo.is_empty(),egui::Button::new(tr("重做"))).on_hover_text("Ctrl+Y / Ctrl+Shift+Z").clicked(){history_action=1;}
+                    ui.small(format!("{} / {}",self.history.undo.len(),super::image_history::limit()));
+                    if ui.available_width()<340.0 {ui.end_row();}
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui| {
                         let green=egui::Color32::from_rgb(30,150,85);
-                        let button=crate::theme::toolbar_button(ui,tr(if self.compose {"导出合成 PNG"}else{"导出拆分 PNG"}),false)
+                        let button=crate::theme::toolbar_button(ui,tr(match self.mode {Mode::Split=>"导出拆分 PNG",Mode::Compose=>"导出合成 PNG",Mode::Atlas=>"导出图集 PNG"}),false)
                             .fill(green).stroke(egui::Stroke::new(1.0_f32,green));
                         export=ui.add(button).clicked();
-                        animate=ui.button(tr("转 GIF / 视频")).clicked();
-                        if self.compose {ui.checkbox(&mut self.export_tpsheet,tr("同时导出 tpsheet"));}
+                        if self.mode != Mode::Atlas {animate=ui.button(tr("转 GIF / 视频")).clicked();}
+                        match self.mode {
+                            Mode::Atlas => {ui.checkbox(&mut self.atlas_tpsheet,tr("同时导出 tpsheet"));}
+                            Mode::Compose => {ui.checkbox(&mut self.export_tpsheet,tr("同时导出 tpsheet"));}
+                            Mode::Split => {}
+                        }
                     });
                 });
                 ui.separator();
@@ -674,19 +797,16 @@ impl Editor {
                 let mut parameters=ui.new_child(egui::UiBuilder::new().id_salt("sequence_parameters").max_rect(right));
                 parameters.set_clip_rect(right.intersect(ui.clip_rect()));
                 egui::ScrollArea::vertical().id_salt("sequence_parameters_scroll").auto_shrink([false,false]).show(&mut parameters,|ui| {
-                    ui.separator();
-                    ui.checkbox(&mut self.color_key.enabled,tr("去底色"));
-                    ui.add_enabled_ui(self.color_key.enabled,|ui|{
-                        ui.horizontal_wrapped(|ui|{crate::color_property::edit_rgb(ui, tr("底色"), &mut self.color_key.color);let label=if self.picking_key{"取消吸色"}else{"吸取底色"};ui.toggle_value(&mut self.picking_key,tr(label));});
-                        if self.picking_key {ui.colored_label(egui::Color32::from_rgb(80,180,255),tr("吸色中：移到左侧格子预览，单击底色；Esc 或再次点击按钮取消。"));}
-                        ui.horizontal_wrapped(|ui|{ui.label(tr("容差"));ui.add(egui::DragValue::new(&mut self.color_key.tolerance).range(0..=255));ui.label(tr("边缘柔化"));ui.add(egui::DragValue::new(&mut self.color_key.softness).range(0..=255));});
-                        ui.checkbox(&mut self.color_key.unmix,tr("去除边缘底色混合"));
-                        ui.checkbox(&mut self.key_mask,tr("容差遮罩预览"));
-                        ui.small(tr("在格子预览点击吸色；黑色移除，白色保留，灰色为半透明。遮罩不导出。"));
-                        ui.small(tr("去色边按纯底色反算边缘；同色主体也会被移除，复杂背景无法精确恢复。"));
-                    });
+                    if self.mode != Mode::Atlas {
+                        ui.separator();
+                    }
+                    if self.mode == Mode::Atlas || (self.mode == Mode::Compose && self.export_tpsheet) {
+                        ui.small(tr("导出的 .tpsheet 仅支持 Unity 的 TexturePacker Importer。"));
+                    }
+                    if self.mode == Mode::Atlas { project::save_controls(self, ui); }
+                    if self.mode != Mode::Atlas { self.color_key_controls(ui); }
 
-                if !self.compose {
+                if let Some(original)=original.filter(|_|self.mode==Mode::Split) {
                     ui.horizontal(|ui| {
                     if !self.meta_rects.is_empty() {
                         if ui.selectable_label(self.use_meta,tr("按 meta 信息拆分")).clicked(){self.use_meta=true;self.selected_cell=0;}
@@ -744,9 +864,10 @@ impl Editor {
                     ui.small(tr("编号不足指定位数时补零，超出位数时保留完整编号。"));
                     ui.label(format!("{}: {} → {}",tr("文件名示例"),naming.filename(0),naming.filename(naming_count.saturating_sub(1))));
                     if let Err(error)=naming.validate(naming_count){ui.colored_label(egui::Color32::from_rgb(255,80,80),error);}
+                    item_list::split(self, ui, original);
 
                 }
-                if self.compose {
+                if self.mode == Mode::Compose {
                 ui.horizontal(|ui| {
                 ui.checkbox(&mut self.auto_grid,tr("自动排列"));
                 ui.add_enabled_ui(self.auto_grid,|ui| {
@@ -785,8 +906,8 @@ impl Editor {
                 ui.small(tr("从左到右、从上到下排列。拆分余数分配到相邻格，保留全部像素。"));
                     ui.checkbox(&mut self.crop_minimum,tr("裁剪到共同最小尺寸"));
                     let base=if self.crop_minimum {
-                        self.image_bounds.iter().map(|r|(r[4],r[5])).reduce(|a,b|(a.0.min(b.0),a.1.min(b.1)))
-                    }else{self.image_bounds.first().map(|r|(r[4],r[5]))};
+                        self.image_bounds.iter().map(|sprite|sprite.source_size).reduce(|a,b|(a.0.min(b.0),a.1.min(b.1)))
+                    }else{self.image_bounds.first().map(|sprite|sprite.source_size)};
                     if self.crop_minimum {if let Some((w,h))=base {
                         self.width=(w as f64*self.crop_scale).round().clamp(1.,8192.) as u32;
                         self.height=(h as f64*self.crop_scale).round().clamp(1.,8192.) as u32;
@@ -817,48 +938,77 @@ impl Editor {
                     ui.checkbox(&mut self.show_image_bounds,tr("显示单图边框"));
                     ui.small(tr("共同最小尺寸先居中裁剪，再按比例缩放；宽高和比例联动，比例以裁剪尺寸为基准。"));
                     ui.small(tr("单图居中放入格子，橙框显示实际图片尺寸；分格线始终显示，单格自动补齐至 4 的倍数。"));
-                    ui.small(tr("可拖入多张本地图片到此窗口，按拖入顺序追加到列表。"));
-                    ui.horizontal(|ui| {
+                }
+                if self.mode == Mode::Atlas {
+                    self.atlas.controls(ui);
+                    if self.atlas.algorithm == atlas::Algorithm::Polygon {
+                        if let Some(file) = self.files.get(self.selected_cell) {atlas::vertex_override_ui(ui,file,self.atlas.max_vertices,&mut self.atlas_vertex_limits);}
+                    }
+                    ui.checkbox(&mut self.show_image_bounds,tr("显示单图边框"));
+                }
+                if self.mode != Mode::Split {
+                    ui.small(tr(if self.mode == Mode::Atlas {"可拖入图片或目录，勾选「包含子目录」可递归加入图片。"} else {"可拖入多张本地图片到此窗口，按拖入顺序追加到列表。"}));
+                    ui.horizontal_wrapped(|ui| {
+                        item_list::toggle(ui, Some(self.files.len()), &mut self.lists_open[self.mode as usize]);
                         if ui.button(tr("添加图片")).clicked() {
                             if let Some(files)=rfd::FileDialog::new().add_filter(tr("图片"),&["png","jpg","jpeg","tga","bmp","webp"]).pick_files(){self.files.extend(files);}
                         }
-                        if ui.button(tr("自动加入")).on_hover_text(tr("按当前打开图片的数字序号规则查找同目录同扩展名图片，去重后按自然升序排列。")).clicked() {
-                            let selected=self.files.get(self.selected_cell).map(|p|path_key(p));
-                            self.message=match auto_add(&mut self.files,path) {
-                                Ok(count)=>format!("{}: {count}",tr("已自动加入")),Err(error)=>error,
-                            };
-                            if let Some(selected)=selected {if let Some(index)=self.files.iter().position(|p|path_key(p)==selected){self.selected_cell=index;self.scroll_to_selected=true;self.playing=false;self.playback_time=None;}}
+                        let from_folder = self.mode == Mode::Atlas && self.folder_files;
+                        let hint = if from_folder {"加入当前图片所在目录中的所有支持图片。"} else {"按当前打开图片的数字序号规则查找同目录同扩展名图片，去重后按自然升序排列。"};
+                        let source_path=source_image.map(|(path,_)|path.to_owned()).or_else(||self.files.get(self.selected_cell).cloned());
+                        if ui.add_enabled(source_path.is_some(),egui::Button::new(tr("自动加入"))).on_hover_text(tr(hint)).clicked()
+                            && let Some(path)=source_path.as_deref() {
+                            if from_folder {
+                                self.message.clear();
+                                let directory=path.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+                                self.folder_scan = Some(folder_import::Scan::start(vec![directory.to_owned()],self.include_subdirectories,self.files.clone(),ui.ctx()));
+                            } else {
+                                let selected=self.files.get(self.selected_cell).map(|p|path_key(p));
+                                self.message=match auto_add(&mut self.files,path) {
+                                    Ok(count)=>format!("{}: {count}",tr("已自动加入")),Err(error)=>error,
+                                };
+                                if let Some(selected)=selected {if let Some(index)=self.files.iter().position(|p|path_key(p)==selected){self.selected_cell=index;self.scroll_to_selected=true;self.playing=false;self.playback_time=None;}}
+                            }
+                        }
+                        if self.mode == Mode::Atlas {
+                            ui.checkbox(&mut self.folder_files,tr("目录文件")).on_hover_text(tr("加入当前图片所在目录中的所有支持图片。"));
+                            ui.checkbox(&mut self.include_subdirectories,tr("包含子目录"));
                         }
                     });
                     let mut action=None;
-                    egui::ScrollArea::vertical().id_salt("sequence_files").max_height(240.).show(ui,|ui| {
+                    if self.lists_open[self.mode as usize] {
+                    egui::ScrollArea::vertical().id_salt(("sequence_files", self.mode as usize)).max_height(240.).show(ui,|ui| {
                         for (i,file) in self.files.iter().enumerate(){ui.horizontal(|ui| {
                             let response=ui.selectable_label(self.selected_cell==i,format!("{} · {}",i+1,file.file_name().unwrap_or_default().to_string_lossy())).on_hover_text(file.display().to_string());
                             if response.clicked(){self.selected_cell=i;self.playing=false;self.playback_time=None;}
                             if self.scroll_to_selected&&self.selected_cell==i {response.scroll_to_me(Some(egui::Align::Center));}
-                            if ui.add_enabled(i>0,egui::Button::new("↑")).clicked(){action=Some((i,0));}
-                            if ui.add_enabled(i+1<self.files.len(),egui::Button::new("↓")).clicked(){action=Some((i,1));}
+                            if self.mode == Mode::Compose {
+                                if ui.add_enabled(i > 0, egui::Button::new("↑")).clicked() { action = Some((i, 0)); }
+                                if ui.add_enabled(i + 1 < self.files.len(), egui::Button::new("↓")).clicked() { action = Some((i, 1)); }
+                            }
                             if ui.button(tr("移除")).clicked(){action=Some((i,2));}
                         });}
                     });
                     self.scroll_to_selected=false;
+                    }
                     if let Some((i,a))=action {
                         let target=if a==0 {i-1}else{(i+1).min(self.files.len()-1)};
                         if a<2 {
                             self.files.swap(i,target);
                             if self.selected_cell==i {self.selected_cell=target;}else if self.selected_cell==target {self.selected_cell=i;}
                         }else{
-                            self.files.remove(i);
+                            let removed=self.files.remove(i);
+                            if !self.files.contains(&removed) {self.atlas_vertex_limits.remove(&removed);}
                             if self.selected_cell>i {self.selected_cell-=1;}
                             self.selected_cell=self.selected_cell.min(self.files.len().saturating_sub(1));
                         }
                     }
-                    if self.auto_grid {
+                    if self.mode == Mode::Compose && self.auto_grid {
                         if let Some(&(columns,rows))=self.arrangements().first().filter(|_|!self.arrangements().contains(&(self.columns,self.rows))) {self.columns=columns;self.rows=rows;}
                     }
-                    ui.label(format!("{} / {}",self.files.len(),self.columns*self.rows));
+                    if self.mode == Mode::Compose {ui.label(format!("{} / {}",self.files.len(),self.columns*self.rows));}
                 }
-                if self.pending.is_some()||self.detecting.is_some(){ui.spinner();ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));}
+                if self.export_state.running()||self.detecting.is_some()||self.folder_scan.is_some(){ui.spinner();ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));}
                 if !self.message.is_empty(){ui.label(&self.message);}
                 self.frame_preview_ui(ui,original);
                 });
@@ -868,17 +1018,25 @@ impl Editor {
                 ui.allocate_rect(available,egui::Sense::hover());
                 if export||animate {
                     let (columns,rows)=(self.columns,self.rows);
-                    let width=if self.compose && !self.crop_minimum {self.width}else{original.width().saturating_sub(if self.compose||self.meta_active() {0}else{self.trim_left.saturating_add(self.trim_right)})};
-                    let height=if self.compose && !self.crop_minimum {self.height}else{original.height().saturating_sub(if self.compose||self.meta_active() {0}else{self.trim_top.saturating_add(self.trim_bottom)})};
-                    let valid=(if self.meta_active(){Ok(())} else if self.compose && self.auto_grid && self.arrangements().is_empty() {Err(tr("当前数量无法在行列各不超过 64 时排满，请调整图片数量或关闭自动排列。").into())} else if self.compose { if self.crop_minimum {Ok(())} else {compose_layout(width,height,self.padding_x,self.padding_y,columns,rows).map(|_|())} } else {validate(width,height,columns,rows)}).and_then(|_| {
-                        if self.compose && (self.files.is_empty()||self.files.len()> (columns*rows) as usize) {Err(tr("请添加图片，且数量不能超过格子数。").into())}
-                        else if !self.compose && !self.meta_active() && (columns>width||rows>height) {Err(tr("行列数不能超过原图像素尺寸。").into())}else{Ok(())}
-                    });
+                    let (width,height)=if let Some(original)=original.filter(|_|self.mode==Mode::Split && !self.meta_active()) {
+                        (original.width().saturating_sub(self.trim_left+self.trim_right),original.height().saturating_sub(self.trim_top+self.trim_bottom))
+                    } else {original.map_or((0,0),|image|image.dimensions())};
+                    let valid=match self.mode {
+                        Mode::Atlas if self.files.is_empty()=>Err(tr("请先添加图片。").into()),
+                        Mode::Atlas=>Ok(()),
+                        Mode::Compose if self.auto_grid && self.arrangements().is_empty()=>Err(tr("当前数量无法在行列各不超过 64 时排满，请调整图片数量或关闭自动排列。").into()),
+                        Mode::Compose if self.files.is_empty() || self.files.len()>(columns*rows) as usize=>Err(tr("请添加图片，且数量不能超过格子数。").into()),
+                        Mode::Compose if self.crop_minimum=>Ok(()),
+                        Mode::Compose=>compose_layout(self.width,self.height,self.padding_x,self.padding_y,columns,rows).map(|_|()),
+                        Mode::Split if self.meta_active()=>Ok(()),
+                        Mode::Split if columns>width || rows>height=>Err(tr("行列数不能超过原图像素尺寸。").into()),
+                        Mode::Split=>validate(width,height,columns,rows),
+                    };
                     if let Err(error)=valid {self.message=error;return}
-                    let mut split_rects=self.split_rects(width,height);
-                    if !self.compose&&!self.meta_active(){for rect in &mut split_rects {rect[0]+=self.trim_left;rect[1]+=self.trim_top;}}
-                    if animate {
-                        let original=original.clone();let files=self.files.clone();let compose=self.compose;
+                    let mut split_rects=if self.mode == Mode::Split {self.frame_rects(width,height)} else {Vec::new()};
+                    if self.mode == Mode::Split &&!self.meta_active(){for rect in &mut split_rects {rect[0]+=self.trim_left;rect[1]+=self.trim_top;}}
+                    if animate && let Some((path,original))=source_image {
+                        let original=original.clone();let files=self.files.clone();let compose=self.mode != Mode::Split ;
                         let (w,h,crop,scale,px,py,columns,rows)=(self.width,self.height,self.crop_minimum,self.crop_scale,self.padding_x,self.padding_y,self.columns,self.rows);
                         let key=self.color_key;let skip_empty=self.skip_empty;let align=self.split_align4;let fps=self.playback_fps.max(1);
                         let export_dir=path.parent().unwrap_or(Path::new(".")).to_owned();
@@ -904,29 +1062,32 @@ impl Editor {
                         });
                         return;
                     }
-                    if !self.compose {if let Err(error)=self.naming.as_ref().unwrap().validate(if self.skip_empty{self.frame_indices.len().max(1) as u32}else{split_rects.len() as u32}){self.message=error;return}}
-                    let destination=if self.compose {rfd::FileDialog::new().set_file_name("sequence.png").add_filter("PNG",&["png"]).save_file()}
+                    if self.mode == Mode::Split {if let Err(error)=self.naming.as_ref().unwrap().validate(if self.skip_empty{self.frame_indices.len().max(1) as u32}else{split_rects.len() as u32}){self.message=error;return}}
+                    let destination=if self.mode != Mode::Split {rfd::FileDialog::new().set_file_name(if self.mode == Mode::Atlas {"atlas.png"} else {"sequence.png"}).add_filter("PNG",&["png"]).save_file()}
                         else{rfd::FileDialog::new().pick_folder()};
                     if let Some(destination)=destination {
-                        let export_tpsheet=self.compose&&self.export_tpsheet;
+                        let export_tpsheet=match self.mode {Mode::Atlas=>self.atlas_tpsheet,Mode::Compose=>self.export_tpsheet,Mode::Split=>false};
                         let sheet_path=destination.with_extension("tpsheet");
-                        if export_tpsheet&&sheet_path.exists()&&rfd::MessageDialog::new()
-                            .set_title(tr("同时导出 tpsheet")).set_description(format!("{}
-{}",tr("已有同名 tpsheet，是否覆盖？"),sheet_path.display()))
-                            .set_buttons(rfd::MessageButtons::YesNo).show()!=rfd::MessageDialogResult::Yes {return}
+                        let overwrite = (export_tpsheet && sheet_path.exists()).then(|| sheet_path.clone());
 
-                        let compose=self.compose;let files=self.files.clone();let original=original.clone();
+                        let mode=self.mode;let atlas=self.atlas;let vertex_limits=self.atlas_vertex_limits.clone();let files=self.files.clone();let original=original.cloned();
                         let (cell_width,cell_height)=(self.width,self.height);
                         let (px,py)=(self.padding_x,self.padding_y);let crop_scale=self.crop_scale;
                         let crop_minimum=self.crop_minimum;let split_align4=self.split_align4;let color_key=self.color_key;let skip_empty=self.skip_empty;
-                        let naming=self.naming.as_ref().unwrap().clone();
-                        let stem=path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-                        let (tx,rx)=mpsc::channel();self.pending=Some(rx);self.message.clear();let ctx=ctx.clone();
-                        std::thread::spawn(move || {
-                            let result=(||->Result<String,String>{
-                                if compose {
-                                    let (output,bounds)=compose_sheet(&files,cell_width,cell_height,crop_minimum,crop_scale,px,py,columns,rows,color_key)?;
-                                    let sheet=if export_tpsheet {Some(super::sequence_tpsheet::encode(&destination,output.dimensions(),&files,&bounds)?)}else{None};
+                        let naming=self.naming.clone();
+                        let stem=source_image.and_then(|(path,_)|path.file_stem()).unwrap_or_default().to_string_lossy().into_owned();
+                        self.message.clear();
+                        self.export_state.queue(ui.ctx(), mode, overwrite, move || {
+                                if mode != Mode::Split {
+                                    let (output,bounds) = if mode == Mode::Atlas {
+                                        atlas::render(&files,atlas,&vertex_limits)?
+                                    } else {compose_sheet(&files,cell_width,cell_height,crop_minimum,crop_scale,px,py,columns,rows,color_key)?};
+                                    use super::sequence_tpsheet::AlphaHandling;
+                                    let alpha = match mode {
+                                        Mode::Atlas => atlas.alpha_handling(),
+                                        _ => AlphaHandling::Clear,
+                                    };
+                                    let sheet=if export_tpsheet {Some(super::sequence_tpsheet::encode(&destination,output.dimensions(),&files,&bounds,alpha)?)}else{None};
                                     save(&output,&destination)?;
                                     if let Some(sheet)=sheet {
                                         std::fs::write(&sheet_path,sheet).map_err(|e|format!("{}: {} — {e}",tr("PNG 已保存，但 tpsheet 保存失败"),sheet_path.display()))?;
@@ -937,6 +1098,8 @@ impl Editor {
 
                                     Ok(format!("{}: {}",tr("已保存"),destination.display()))
                                 } else {
+                                    let original=original.ok_or_else(||tr("请先添加图片。").to_owned())?;
+                                    let naming=naming.ok_or_else(||tr("导出命名规则").to_owned())?;
                                     let split_rects=filtered_rects(original.as_ref(),&split_rects,color_key,skip_empty)?;naming.validate(split_rects.len() as u32)?;
                                     // A new directory prevents collisions and never overwrites existing frames.
                                     let mut output=None;
@@ -953,14 +1116,33 @@ impl Editor {
                                     }
                                     Ok(format!("{}: {}",tr("已保存"),output.display()))
                                 }
-                            })();let _=tx.send(result);ctx.request_repaint();
                         });
                     }
                 }
             });
 
+            if confirming {
+                discard = super::graphic_editor::editor_confirmation(
+                    ui, egui::Modal::new(window_id.with("discard_atlas_changes")),
+                    tr("未保存的修改"), tr("放弃未保存的修改？"), tr("取消"), tr("放弃修改"), |_| {},
+                );
+            } else {
+                self.export_state.show_dialog(ui, window_id);
+            }
         });
+        if let Some(discard) = discard {
+            self.project.confirm_discard = false;
+            open = !discard;
+        } else if export_dialog && !confirming {
+            open = true;
+        } else if standalone && (!open || native_close) {
+            self.project.confirm_discard = confirming || project::has_unsaved_changes(self);
+            open = self.project.confirm_discard;
+            ctx.request_repaint_of(egui::ViewportId(window_id));
+            ctx.request_repaint();
+        }
         self.open=open;
+        if !open {self.folder_scan=None;}
         if let Some(before)=history_before{
             let after=self.snapshot();
             if history_action!=0{
@@ -994,10 +1176,10 @@ mod tests {
 
     #[test]
     fn editor_history_restores_drop_order_mode_and_parameters(){
-        let mut editor=Editor::default();let initial=editor.snapshot();editor.compose=true;editor.files=vec![PathBuf::from("first.png"),PathBuf::from("unrelated.png")];editor.files_initialized=true;editor.width=20;editor.trim_left=3;
+        let mut editor=Editor::default();let initial=editor.snapshot();editor.mode=Mode::Compose;editor.files=vec![PathBuf::from("first.png"),PathBuf::from("unrelated.png")];editor.files_initialized=true;editor.width=20;editor.trim_left=3;
         let added=editor.snapshot();editor.history.record(initial.clone(),&added);
-        let previous=editor.history.undo(&added).unwrap();editor.restore(previous);assert!(editor.files.is_empty());assert!(!editor.compose);assert_eq!(editor.trim_left,0);
-        let next=editor.history.redo(&editor.snapshot()).unwrap();editor.restore(next);assert_eq!(editor.files[1],PathBuf::from("unrelated.png"));assert!(editor.compose);assert_eq!(editor.width,20);assert_eq!(editor.trim_left,3);
+        let previous=editor.history.undo(&added).unwrap();editor.restore(previous);assert!(editor.files.is_empty());assert_eq!(editor.mode,Mode::Split);assert_eq!(editor.trim_left,0);
+        let next=editor.history.redo(&editor.snapshot()).unwrap();editor.restore(next);assert_eq!(editor.files[1],PathBuf::from("unrelated.png"));assert_eq!(editor.mode,Mode::Compose);assert_eq!(editor.width,20);assert_eq!(editor.trim_left,3);
     }
 
     #[test]
@@ -1037,16 +1219,17 @@ mod tests {
         save(&source,&file).unwrap();
         let (output,bounds)=compose_sheet(&[file.clone()],98,98,false,1.,0,0,1,1,ColorKey::default()).unwrap();
         assert_eq!(output.dimensions(),(100,100));
-        assert_eq!(bounds[0],[1,1,98,98,98,98]);
+        assert_eq!(bounds[0].rect,[1,1,98,98]);
+        assert_eq!(bounds[0].source_size,(98,98));
         assert_eq!(output.get_pixel(0,0)[3],0);
         assert_eq!(output.get_pixel(1,1),source.get_pixel(0,0));
         assert_eq!(output.get_pixel(98,98),source.get_pixel(97,97));
         assert_eq!(output.get_pixel(99,99)[3],0);
-        let sheet=super::super::sequence_tpsheet::encode(Path::new("sheet.png"),output.dimensions(),&[file.clone()],&bounds).unwrap();
+        let sheet=super::super::sequence_tpsheet::encode(Path::new("sheet.png"),output.dimensions(),&[file.clone()],&bounds,super::super::sequence_tpsheet::AlphaHandling::Clear).unwrap();
         assert!(sheet.contains("frame;1;1;98;98;0.5;0.5"));
         save(&RgbaImage::from_pixel(97,97,image::Rgba([255,80,10,255])),&file).unwrap();
         let (odd,rects)=compose_sheet(&[file.clone()],97,97,true,1.,0,0,1,1,ColorKey::default()).unwrap();
-        assert_eq!(odd.dimensions(),(100,100));assert_eq!(rects[0],[1,1,97,97,97,97]);
+        assert_eq!(odd.dimensions(),(100,100));assert_eq!(rects[0].rect,[1,1,97,97]);
         assert_eq!(odd.get_pixel(97,97)[3],255);
         assert_eq!(odd.get_pixel(98,98)[3],0);assert_eq!(odd.get_pixel(99,99)[3],0);
         std::fs::remove_file(file).unwrap();std::fs::remove_dir(directory).unwrap();

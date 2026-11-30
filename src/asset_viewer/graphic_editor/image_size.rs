@@ -341,6 +341,9 @@ impl Editor {
     }
 
     fn validate_image_size(&self, size: [u32; 2], side_limit: u32) -> Result<(), &'static str> {
+        if self.layers.iter().any(|layer| layer.settings.smart.is_some()) {
+            return Err("此操作需要先栅格化智能对象。");
+        }
         if self.layers.iter().any(|layer| layer.settings.vector.is_some()) {
             return Err("当前文档含矢量图层，暂不能调整尺寸。");
         }

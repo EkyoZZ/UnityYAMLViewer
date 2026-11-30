@@ -476,6 +476,7 @@ pub(super) fn preview_uv(mirrored: bool) -> egui::Rect {
 }
 
 pub(super) struct Preview {
+    pub(super) errors: super::diagnostics::PreviewErrors,
     child: Option<std::process::Child>,
     frames: std::sync::mpsc::Receiver<egui::ColorImage>,
     texture: Option<egui::TextureHandle>,
@@ -508,15 +509,17 @@ impl Preview {
             .args(PREVIEW_OUTPUT)
             .args(["-f", "image2pipe", "pipe:1"])
             .stdin(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|error| error.to_string())?;
         let stdout = child.stdout.take().unwrap();
+        let errors=super::diagnostics::PreviewErrors::read(child.stderr.take().unwrap());
         let (send, frames) = mpsc::sync_channel(1);
         let ctx = ctx.clone();
         std::thread::spawn(move || read_preview_frames(stdout, send, ctx));
         Ok(Self {
+            errors,
             child: Some(child),
             frames,
             texture: None,

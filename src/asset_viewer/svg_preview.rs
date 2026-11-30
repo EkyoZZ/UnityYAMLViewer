@@ -47,7 +47,7 @@ pub(super) struct Preview {
     background_rgb: Option<[u8; 3]>,
     source: Option<Arc<Vec<u8>>>,
     size: Option<egui::Vec2>,
-    texture: Option<egui::TextureHandle>,
+    texture: Option<super::CanvasTexture>,
     pending: Option<mpsc::Receiver<Result<Rendered, String>>>,
     error: Option<String>,
     zoom: Option<f32>,
@@ -85,7 +85,7 @@ impl Preview {
                 Ok(rendered) => {
                     self.source = Some(rendered.source);
                     self.size = Some(rendered.size);
-                    self.texture = Some(ui.ctx().load_texture(format!("svg:{}", path.display()), rendered.image, egui::TextureOptions::LINEAR));
+                    self.texture = Some(super::CanvasTexture::new(rendered.image));
                 }
                 Err(error) => self.error = Some(error),
             }
@@ -138,7 +138,7 @@ impl Preview {
                 }
             }
             }
-            if let Some(texture) = &self.texture { painter.image(texture.id(), rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), Color32::WHITE); }
+            if let Some(texture) = &self.texture { texture.paint(&painter, rect); }
         }
         let info = format!("{} × {} · SVG {:.0}%", size.x, size.y, zoom * 100.0);
         let galley = painter.layout_no_wrap(info, egui::FontId::proportional(13.0), Color32::WHITE);

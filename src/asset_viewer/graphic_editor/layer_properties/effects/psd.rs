@@ -218,6 +218,45 @@ impl<'a> Reader<'a> {
     }
 }
 
+pub(in crate::asset_viewer::graphic_editor) fn placed_source_id(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut reader = Reader(bytes);
+    reader.text().ok()?;
+    reader.id().ok()?;
+    for _ in 0..reader.count().ok()? {
+        let key = reader.id().ok()?;
+        let value = reader.value(0).ok()?;
+        if key == b"Idnt" {
+            let Value::Text(raw) = value else { return None; };
+            let id = String::from_utf16(&raw.chunks_exact(2).map(|v| u16::from_be_bytes([v[0], v[1]])).collect::<Vec<_>>()).ok()?;
+            return Some(id.trim_end_matches('\0').as_bytes().to_vec());
+        }
+    }
+    None
+}
+
+// Only the top-level quads move. Warp coordinates are local to the source.
+pub(in crate::asset_viewer::graphic_editor) fn placement_coordinates(bytes: &[u8]) -> Option<Vec<usize>> {
+    let mut reader = Reader(bytes);
+    reader.text().ok()?;
+    reader.id().ok()?;
+    let mut offsets = Vec::new();
+    for _ in 0..reader.count().ok()? {
+        let key = reader.id().ok()?;
+        if matches!(key.as_slice(), b"Trnf" | b"nonAffineTransform") {
+            if reader.take(4).ok()? != b"VlLs" || reader.count().ok()? != 8 { return None; }
+            for _ in 0..8 {
+                if reader.take(4).ok()? != b"doub" { return None; }
+                offsets.push(bytes.len() - reader.0.len());
+                if !reader.number().ok()?.is_finite() { return None; }
+            }
+            if offsets.len() == 16 { break; }
+        } else {
+            reader.value(0).ok()?;
+        }
+    }
+    (!offsets.is_empty()).then_some(offsets)
+}
+
 const MODES: &[(&[u8], Blend)] = &[
     (b"Nrml", Blend::Normal),
     (b"Mltp", Blend::Multiply),

@@ -3,7 +3,7 @@ use eframe::egui;
 use eframe::emath::GuiRounding;
 
 #[derive(Clone, Copy)]
-pub enum Icon { Locate, Trash, AddLayer, Move, Microphone, Gear, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Close, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
+pub enum Icon { Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Close, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
 
 pub(crate) fn paint_layer_button(ui: &egui::Ui, rect: egui::Rect, color: egui::Color32, add: bool) {
     let dpi = ui.ctx().pixels_per_point();
@@ -203,6 +203,7 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
         Icon::EditList => egui::include_image!("../assets/icons/edit-list.svg"),
         Icon::BackgroundTasks => egui::include_image!("../assets/icons/background-tasks.svg"),
         Icon::Gear => egui::include_image!("../assets/icons/gear.svg"),
+        Icon::Globe => egui::include_image!("../assets/icons/globe.svg"),
         Icon::EyeOff => egui::include_image!("../assets/icons/eye-off.svg"),
         Icon::Eye => egui::include_image!("../assets/icons/eye.svg"),
         Icon::Hand => egui::include_image!("../assets/icons/hand.svg"),

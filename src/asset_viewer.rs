@@ -2,10 +2,12 @@
 use std::{collections::{HashMap, HashSet}, path::{Path, PathBuf}, sync::{Arc, mpsc}};
 use eframe::egui::{self, Color32};
 use egui::emath::GuiRounding as _;
+use crate::render_system::image_preview::CanvasTexture;
 pub(crate) mod nine_slice;
 mod seamless;
 mod graphic_editor;
 mod sequence;
+mod alpha_bleed;
 mod image_history;
 pub(crate) mod image_info;
 mod image_dpi;
@@ -79,12 +81,30 @@ pub(crate) fn file_context_menu(response:&egui::Response,path:&Path){
 
 /// egui's painter blends in gamma space, so asset RGB must be premultiplied there.
 /// Color32::from_rgba_unmultiplied instead premultiplies in linear space.
-pub(crate) fn preview_color([r,g,b,a]: [u8;4]) -> Color32 {
-    let multiply = |value: u8| ((value as u16 * a as u16 + 127) / 255) as u8;
-    Color32::from_rgba_premultiplied(multiply(r),multiply(g),multiply(b),a)
+pub(crate) fn preview_color(rgba: [u8; 4]) -> Color32 {
+    let [r, g, b, a] = premultiply_rgba(rgba);
+    Color32::from_rgba_premultiplied(r, g, b, a)
+}
+
+fn premultiply_rgba([r, g, b, a]: [u8; 4]) -> [u8; 4] {
+    let multiply = |value: u8| ((u16::from(value) * u16::from(a) + 127) / 255) as u8;
+    [multiply(r), multiply(g), multiply(b), a]
+}
+
+/// Build a display proxy only when the source exceeds the longest-side limit.
+fn bounded_preview(image: &image::RgbaImage, limit: u32) -> std::borrow::Cow<'_, image::RgbaImage> {
+    let (w, h) = image.dimensions();
+    let longest = u64::from(w.max(h));
+    if longest <= u64::from(limit) {
+        return std::borrow::Cow::Borrowed(image);
+    }
+    let scaled = |n| ((u64::from(n) * u64::from(limit) + longest / 2) / longest).max(1) as u32;
+    std::borrow::Cow::Owned(image::imageops::thumbnail(image, scaled(w), scaled(h)))
 }
 
 pub fn is_tile_project(path:&Path)->bool { extension(path)=="uytile" }
+pub fn is_atlas_project(path:&Path)->bool { extension(path)=="uyatlas" }
+pub fn is_graphics_project(path:&Path)->bool { is_tile_project(path) || is_atlas_project(path) }
 pub fn is_bitmap(path: &Path) -> bool {
     matches!(extension(path).as_str(), "png" | "jpg" | "jpeg" | "tga" | "bmp" | "webp")
 }
@@ -171,6 +191,12 @@ impl Channel {
         }
         output
     }
+    fn image(self, source: &image::RgbaImage, apply_alpha: bool) -> egui::ColorImage {
+        egui::ColorImage {
+            size: [source.width() as usize, source.height() as usize],
+            pixels: source.pixels().map(|p| preview_color(self.preview_pixel(p.0, apply_alpha))).collect(),
+        }
+    }
     fn pixel(self, pixel: [u8; 4]) -> [u8; 4] {
         let [r,g,b,a] = pixel;
         match self {
@@ -181,7 +207,7 @@ impl Channel {
     }
 }
 type Loaded = Result<(Arc<image::RgbaImage>, egui::ColorImage), String>;
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
 enum ImageBackground { #[default] Checkerboard, Gray, Custom }
 impl ImageBackground {
     fn controls(&mut self, ui: &mut egui::Ui, color:&mut Option<[u8;3]>) {
@@ -200,8 +226,108 @@ fn image_display_rect(center:egui::Pos2,pixels:egui::Vec2,zoom:f32,ppp:f32)->egu
 }
 
 #[derive(Default)]
+struct ImageCanvas {
+    background: ImageBackground,
+    background_color: Option<[u8;3]>,
+    zoom: Option<f32>,
+    pan: egui::Vec2,
+}
+
+impl ImageCanvas {
+    fn reset(&mut self, fit: bool) {
+        self.zoom = (!fit).then_some(1.0);
+        self.pan = egui::Vec2::ZERO;
+    }
+
+    fn controls(&mut self, ui: &mut egui::Ui, channel: &mut Channel, apply_alpha: &mut bool, fit: &mut bool, channels_enabled: bool) -> bool {
+        ui.add_enabled_ui(channels_enabled, |ui| {
+            let mut selected = channel.label().to_owned();
+            crate::theme::compact_selector(ui, &mut selected, [("R","R"),("G","G"),("B","B"),("A","A"),("RGB","RGB"),("RGBA","RGBA")]);
+            *channel = match selected.as_str() { "R"=>Channel::R,"G"=>Channel::G,"B"=>Channel::B,"A"=>Channel::A,"RGB"=>Channel::Rgb,_=>Channel::Rgba };
+            if matches!(channel, Channel::R | Channel::G | Channel::B) {
+                crate::theme::compact_toggle_switch(ui, crate::localization::tr("应用 Alpha"), apply_alpha);
+            }
+        });
+        let reset = crate::theme::image_scale_selector(ui, fit);
+        self.background.controls(ui,&mut self.background_color);
+        reset
+    }
+
+    fn show(&mut self, ui: &mut egui::Ui, available: egui::Vec2, texture: &CanvasTexture, channel: Channel,
+        position: Option<(usize, usize)>, overlay: impl FnOnce(&egui::Painter, egui::Rect),
+    ) -> (egui::Rect, egui::Response, f32) {
+        let size = texture.size_vec2();
+        let (canvas, response) = ui.allocate_exact_size(available.max(egui::vec2(1.0,1.0)), egui::Sense::drag());
+        let pixels_per_point=ui.ctx().pixels_per_point();
+        let mut zoom = self.zoom.unwrap_or_else(|| {
+            (((canvas.width() - 16.0).max(1.0) / size.x).min((canvas.height() - 16.0).max(1.0) / size.y)*pixels_per_point).clamp(0.01,64.0)
+        });
+        if response.dragged() { self.pan += ui.input(|input| input.pointer.delta()); }
+        if response.hovered() {
+            let scroll = ui.input(|input| input.smooth_scroll_delta.y);
+            if scroll != 0.0 {
+                let next = (zoom * (scroll * 0.002).exp()).clamp(0.01,64.0);
+                if let Some(pointer) = response.hover_pos() {
+                    let relative = pointer - canvas.center();
+                    self.pan = relative - (relative - self.pan) * (next / zoom);
+                }
+                zoom = next;
+                self.zoom = Some(zoom);
+                ui.ctx().request_repaint();
+            }
+        }
+        let painter = ui.painter().with_clip_rect(canvas.intersect(ui.clip_rect()));
+        let rect = image_display_rect(canvas.center()+self.pan,size,zoom,pixels_per_point);
+        let visible = rect.intersect(canvas).intersect(ui.clip_rect());
+        if visible.is_positive() {
+            if self.background==ImageBackground::Checkerboard {
+                // At high zoom, one background square covers exactly one source pixel.
+                let aligned = zoom >= 8.0;
+                let cell = if aligned { zoom/pixels_per_point } else { 12.0 };
+                let origin = if aligned { rect.min } else { visible.min };
+                let first = ((visible.min - origin) / cell).floor();
+                let last = ((visible.max - origin) / cell).ceil();
+                let mut background = egui::Mesh::default();
+                for y in first.y as i32..last.y as i32 {
+                    for x in first.x as i32..last.x as i32 {
+                        let tile = egui::Rect::from_min_size(origin + egui::vec2(x as f32 * cell, y as f32 * cell), egui::vec2(cell,cell)).intersect(visible);
+                        let tile = egui::Rect::from_min_max(
+                            tile.min.round_to_pixels(painter.pixels_per_point()),
+                            tile.max.round_to_pixels(painter.pixels_per_point())).intersect(visible);
+                        // Rounding a clipped tile must never expose background outside the image.
+                        if !tile.is_positive() {continue;}
+                        background.add_colored_rect(tile, Color32::from_gray(if (x+y)%2==0 { 190 } else { 230 }));
+                    }
+                }
+                painter.add(egui::Shape::mesh(background));
+            } else {
+                let color=if self.background==ImageBackground::Gray {[128,128,128]}else{self.background_color.unwrap_or([0;3])};
+                let mut background=egui::Mesh::default();
+                background.add_colored_rect(visible,Color32::from_rgb(color[0],color[1],color[2]));
+                painter.add(egui::Shape::mesh(background));
+            }
+            texture.paint(&painter, rect);
+            overlay(&painter, rect);
+        }
+        let info = format!("{} × {} · {} {:.0}%", size.x as usize, size.y as usize, channel.label(), zoom * 100.0);
+        let info = match position { Some((index,total)) => format!("{index}/{total} · {info}"), None => info };
+        let galley = painter.layout_no_wrap(info, egui::FontId::proportional(13.0), Color32::WHITE);
+        let badge_size = galley.size() + egui::vec2(24.0,12.0);
+        let badge = egui::Rect::from_center_size(egui::pos2(canvas.center().x, canvas.bottom() - 8.0 - badge_size.y * 0.5), badge_size);
+        painter.rect_filled(badge, 6.0, Color32::from_black_alpha(128));
+        painter.galley(badge.min + egui::vec2(12.0,6.0), galley, Color32::WHITE);
+        if let Some(value) = crate::theme::zoom_preset_menu_with_fit(
+            ui, badge, zoom, badge.right() - 12.0, Some(self.zoom.is_none()),
+        ) {
+            self.zoom = value;
+            self.pan = egui::Vec2::ZERO;
+        }
+        (badge, response, zoom)
+    }
+}
+
+#[derive(Default)]
 struct ImageTab {
-    pixelated: bool,
     zoom_initialized: bool,
     info:image_info::State,
     editor: nine_slice::Editor,
@@ -211,21 +337,15 @@ struct ImageTab {
     watermark:watermark::Editor,
     original: Option<Arc<image::RgbaImage>>,
     pending: Option<mpsc::Receiver<Loaded>>,
-    texture: Option<egui::TextureHandle>,
-    smooth_image:Option<(Arc<image::RgbaImage>,Channel,bool,Arc<crate::render_system::video::Frame>)>,
-    smooth_error:Arc<std::sync::Mutex<Option<String>>>,
+    texture: Option<CanvasTexture>,
     channel: Channel,
     apply_alpha: bool,
-    background: ImageBackground,
-    background_color: Option<[u8;3]>,
+    canvas: ImageCanvas,
     error: Option<String>,
-    zoom: Option<f32>,
-    pan: egui::Vec2,
 }
 impl ImageTab {
-    fn sync_preview(&mut self, pixelated: bool, channel: Channel, apply_alpha: bool, path: &Path, ctx: &egui::Context) {
-        if self.pixelated == pixelated && self.channel == channel && self.apply_alpha == apply_alpha { return; }
-        self.pixelated = pixelated;
+    fn sync_preview(&mut self, channel: Channel, apply_alpha: bool, path: &Path, ctx: &egui::Context) {
+        if self.channel == channel && self.apply_alpha == apply_alpha { return; }
         self.channel = channel;
         self.apply_alpha = apply_alpha;
         if self.pending.is_some() || self.texture.is_some() || self.original.is_some() {
@@ -233,28 +353,11 @@ impl ImageTab {
         }
     }
     fn reset_scale(&mut self, fit: bool) {
-        self.zoom = (!fit).then_some(1.0);
-        self.pan = egui::Vec2::ZERO;
+        self.canvas.reset(fit);
         self.zoom_initialized = true;
     }
 
-    fn smooth_image(&mut self)->Option<Arc<crate::render_system::video::Frame>>{
-        if self.pixelated||!crate::render_system::available(){self.smooth_image=None;return None;}
-        let source=self.original.as_ref()?;
-        if !self.smooth_image.as_ref().is_some_and(|(image,channel,alpha,_)|Arc::ptr_eq(image,source)&&*channel==self.channel&&*alpha==self.apply_alpha){
-            let bytes=source.pixels().flat_map(|pixel|preview_color(self.channel.preview_pixel(pixel.0,self.apply_alpha)).to_array()).collect();
-            let frame=Arc::new(crate::render_system::video::Frame{size:[source.width() as usize,source.height() as usize],bytes,format:crate::render_system::video::Format::RgbaPremultiplied});
-            self.smooth_image=Some((source.clone(),self.channel,self.apply_alpha,frame));
-            *self.smooth_error.lock().unwrap()=None;
-        }
-        self.smooth_image.as_ref().map(|(_,_,_,frame)|frame.clone())
-    }
-    fn sampling(&self)->egui::TextureOptions {
-        if self.pixelated {egui::TextureOptions::NEAREST}
-        else {egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear))}
-    }
     fn load(&mut self, path: PathBuf, ctx: egui::Context) {
-        self.smooth_image=None;
         let original = self.original.clone();
         let channel = self.channel;
         let apply_alpha=self.apply_alpha;
@@ -267,11 +370,7 @@ impl ImageTab {
                 let original = if let Some(original) = original { original } else {
                     Arc::new(load_preview_pixels(&path)?)
                 };
-                let pixels = original.pixels().map(|pixel| {
-                    let [r,g,b,a] = channel.preview_pixel(pixel.0,apply_alpha);
-                    preview_color([r,g,b,a])
-                }).collect();
-                let display = egui::ColorImage { size: [original.width() as usize, original.height() as usize], pixels };
+                let display = channel.image(&original, apply_alpha);
                 Ok((original, display))
             })();
             let _ = send.send(result);
@@ -290,15 +389,16 @@ struct NetworkTab {
 
 #[derive(Default)]
 pub struct Assets {
+    atlas_projects: sequence::project::Workspace,
     tile_editor: graphic_editor::Editor,
     tile_projects: HashMap<PathBuf,graphic_editor::project_preview::ProjectPreview>,
     rtf:rtf_preview::Preview,
     markdown: markdown::Preview,
     command_markdown: markdown::Preview,
     session_image_fit: bool,
-    session_image_pixelated: bool,
     session_image_channel: Channel,
     session_image_apply_alpha: bool,
+    selected_image: Option<PathBuf>,
     displayed_image: Option<PathBuf>,
     image_prefetch: Option<(PathBuf, mpsc::Receiver<Loaded>)>,
     prefetch_skipped: HashSet<PathBuf>,
@@ -319,6 +419,12 @@ pub struct Assets {
 
 }
 impl Assets {
+    pub fn new_atlas(&mut self, ctx:&egui::Context) { self.atlas_projects.new_atlas(ctx); }
+    pub fn take_saved_atlas(&mut self, ctx:&egui::Context) -> Option<PathBuf> {
+        let path=ctx.data_mut(|d|d.remove_temp::<PathBuf>(egui::Id::new("saved_atlas_project")))?;
+        self.atlas_projects.forget(&path);
+        Some(path)
+    }
     pub(crate) fn drop_model_file(&mut self, model: &Path, point: egui::Pos2, file: &Path, batch: bool) -> bool {
         self.models.get_mut(model).is_some_and(|preview| preview.drop_file(point, file, batch))
     }
@@ -351,7 +457,7 @@ impl Assets {
                         // A foreground reload/editor owns its own result.
                         if tab.original.is_none()&&tab.pending.is_none()&&tab.texture.is_none(){
                             tab.original=Some(original);
-                            tab.texture=Some(ctx.load_texture(loaded.display().to_string(),display,tab.sampling()));
+                            tab.texture=Some(CanvasTexture::new(display));
                         }
                     },
                     Err(_)=>{self.prefetch_skipped.insert(loaded);},
@@ -363,20 +469,19 @@ impl Assets {
         for cached in &nearby {
             if Some(cached)==self.displayed_image.as_ref(){continue;}
             if let Some(tab)=self.images.get(cached) {
-                let bytes=tab.original.as_ref().map_or(0,|image|image.as_raw().len().saturating_mul(3))
-                    .saturating_add(tab.smooth_image.as_ref().map_or(0,|(_,_,_,frame)|frame.bytes.len().saturating_mul(2)));
+                let bytes=tab.original.as_ref().map_or(0,|image|image.as_raw().len().saturating_mul(4));
                 if bytes>0&&bytes<=remaining {remaining-=bytes;keep.insert(cached.clone());}
             }
         }
         for (other,tab) in &mut self.images {
             if other!=path&&Some(other)!=self.displayed_image.as_ref()&&!keep.contains(other)
                 &&!tab.editor.open&&!tab.editor.busy()&&!tab.seamless.active()&&!tab.sequence.active()&&!tab.watermark.active() {
-                tab.original=None;tab.texture=None;tab.smooth_image=None;tab.pending=None;tab.editor.release();
+                tab.original=None;tab.texture=None;tab.pending=None;tab.editor.release();
             }
         }
         // Keep one speculative decoder alive even when navigation outruns it.
         // Do not spawn a fresh worker for every skipped frame.
-        if self.image_prefetch.is_some()||remaining<12||!self.images.get(path).is_some_and(|tab|tab.texture.is_some()&&tab.pending.is_none()) {return;}
+        if self.image_prefetch.is_some()||remaining<16||!self.images.get(path).is_some_and(|tab|tab.texture.is_some()&&tab.pending.is_none()) {return;}
         let next=nearby.into_iter().find(|candidate|is_bitmap(candidate)&&!self.prefetch_skipped.contains(candidate)
             &&!self.images.get(candidate).is_some_and(|tab|tab.texture.is_some()||tab.pending.is_some()||tab.error.is_some()));
         let Some(next)=next else{return;};
@@ -385,7 +490,6 @@ impl Assets {
         let tab = self.images.entry(next.clone()).or_default();
         tab.channel = channel;
         tab.apply_alpha = apply_alpha;
-        tab.pixelated = self.session_image_pixelated;
         let (send,receive)=mpsc::channel();
         self.image_prefetch=Some((next.clone(),receive));
         let ctx=ctx.clone();
@@ -394,7 +498,7 @@ impl Assets {
                 // Read dimensions on this worker before allocating full pixels.
                 let (width,height)=image::ImageReader::open(&next).map_err(|e|e.to_string())?
                     .with_guessed_format().map_err(|e|e.to_string())?.into_dimensions().map_err(|e|e.to_string())?;
-                if u64::from(width)*u64::from(height)*12>remaining as u64{return Err(String::new());}
+                if u64::from(width)*u64::from(height)*16>remaining as u64{return Err(String::new());}
                 let original=Arc::new(load_preview_pixels(&next)?);
                 let pixels=original.pixels().map(|pixel|preview_color(channel.preview_pixel(pixel.0,apply_alpha))).collect();
                 let display=egui::ColorImage{size:[original.width() as usize,original.height() as usize],pixels};
@@ -421,6 +525,16 @@ impl Assets {
     }
 
     pub fn set_default_image_fit(&mut self, enabled: bool) { self.session_image_fit = enabled; }
+    // A newly selected image may still be loading while the previous texture is on screen.
+    pub(crate) fn select_image_preview(&mut self, path: Option<&Path>) {
+        if self.selected_image.as_deref() == path { return; }
+        self.selected_image = path.map(Path::to_owned);
+        if self.browser.is_multiple() {
+            if let Some(tab) = path.and_then(|path| self.images.get_mut(path)) {
+                tab.reset_scale(self.session_image_fit);
+            }
+        }
+    }
     pub fn select_folder_image(&mut self, path: &Path) {
         if is_browsable_image(path) { self.browser.select_from_folder(path); }
     }
@@ -465,7 +579,7 @@ impl Assets {
     pub fn resolve_playlist_dirty(&mut self,path:&Path,save:bool)->bool{self.playlists.resolve_dirty(path,save)}
     pub fn playlist_in_use(&self)->Vec<PathBuf>{self.playlists.in_use()}
     pub fn pause_media(&mut self) {self.playlists.pause();for tab in self.media.values_mut(){tab.deactivate();}}
-    pub fn forget(&mut self, path: &Path) { if !self.tile_projects.get(path).is_some_and(|p|p.active()){self.tile_projects.remove(path);} if extension(path)=="rtf"{self.rtf.invalidate(path);} if extension(path)=="md" {self.markdown.invalidate();} self.prefetch_skipped.remove(path);if self.image_prefetch.as_ref().is_some_and(|(loading,_)|loading==path){self.image_prefetch=None;} self.browser.forget(path); self.material_graphs.remove(path); self.playlists.forget(path); self.media.remove(path);if !self.images.get(path).is_some_and(|t|t.graphic_editor.active()){self.images.remove(path);}if self.displayed_image.as_deref()==Some(path){self.displayed_image=None;} self.spine.remove(path); self.models.remove(path); self.svgs.remove(path); self.pdfs.remove(path);self.spreadsheets.remove(path); }
+    pub fn forget(&mut self, path: &Path) { self.atlas_projects.forget(path); if !self.tile_projects.get(path).is_some_and(|p|p.active()){self.tile_projects.remove(path);} if extension(path)=="rtf"{self.rtf.invalidate(path);} if extension(path)=="md" {self.markdown.invalidate();} self.prefetch_skipped.remove(path);if self.image_prefetch.as_ref().is_some_and(|(loading,_)|loading==path){self.image_prefetch=None;} self.browser.forget(path); self.material_graphs.remove(path); self.playlists.forget(path); self.media.remove(path);if !self.images.get(path).is_some_and(|t|t.graphic_editor.active()){self.images.remove(path);}if self.displayed_image.as_deref()==Some(path){self.displayed_image=None;} self.spine.remove(path); self.models.remove(path); self.svgs.remove(path); self.pdfs.remove(path);self.spreadsheets.remove(path); }
     pub fn pause_material_graphs(&mut self){for preview in self.material_graphs.values_mut(){preview.deactivate();}}
     pub fn show_material_graph(&mut self,ui:&mut egui::Ui,path:&Path,text:&str){
         for (other,preview) in &mut self.material_graphs {if other!=path{preview.deactivate();}}
@@ -484,6 +598,7 @@ impl Assets {
         crate::native_window::wake(ctx,egui::Id::new(("nine_slice",path)));true
     }
     pub fn show_slice_previews(&mut self,ctx:&egui::Context) {
+        self.atlas_projects.show_editors(ctx);
         for (path,preview) in &mut self.tile_projects {preview.show_editor(ctx,path);}
         self.tile_editor.show(ctx,Path::new(""),None);
         for changed in self.browser.poll_optimization() {
@@ -506,7 +621,7 @@ impl Assets {
             if tab.original.is_none()&&tab.pending.is_none()&&tab.error.is_none(){tab.load(path.clone(),ctx.clone());}
             if let Some(result)=tab.pending.as_ref().and_then(|r|r.try_recv().ok()) {
                 tab.pending=None;
-                match result {Ok((original,display))=>{tab.original=Some(original);tab.texture=Some(ctx.load_texture(path.display().to_string(),display,tab.sampling()));},Err(error)=>{tab.error=Some(error);tab.editor.open=false;tab.seamless=Default::default();}}
+                match result {Ok((original,display))=>{tab.original=Some(original);tab.texture=Some(CanvasTexture::new(display));},Err(error)=>{tab.error=Some(error);tab.editor.open=false;tab.seamless=Default::default();}}
             }
             if let (Some(original),Some(texture))=(&tab.original,&tab.texture) {
                 tab.seamless.show(ctx,path,original);
@@ -674,9 +789,11 @@ impl Assets {
     pub fn network_downloads_active(&self) -> bool { !self.network_downloads.is_empty() }
     pub fn cancel_network_downloads(&mut self) { self.network_downloads.clear(); }
     pub fn show(&mut self, ui: &mut egui::Ui, path: &Path, text: &str) {
+        if is_atlas_project(path) { self.atlas_projects.show_tab(ui,path,self.session_image_fit); return; }
         if is_tile_project(path) {self.tile_projects.entry(path.to_owned()).or_insert_with(||graphic_editor::project_preview::ProjectPreview::new(path,ui.ctx())).show(ui,path);return;}
         if crate::media_preview::is_project(path) {crate::media_preview::show_project_tab(ui,path);return;}
         let browsed = if is_browsable_image(path) { Some(self.browser.show(ui,path)) } else { None };
+        self.select_image_preview(browsed.as_deref());
         let path = browsed.as_deref().unwrap_or(path);
         self.svgs.retain(|other, _| other == path);
         // Retain the last displayed image until the requested image has a texture.
@@ -771,7 +888,7 @@ impl Assets {
                 && (tab.editor.open || tab.editor.busy() || tab.info.writing())
         });
         let tab = self.images.entry(path.to_owned()).or_default();
-        tab.sync_preview(self.session_image_pixelated, self.session_image_channel, self.session_image_apply_alpha, path, ui.ctx());
+        tab.sync_preview(self.session_image_channel, self.session_image_apply_alpha, path, ui.ctx());
         if !tab.zoom_initialized {
             tab.reset_scale(self.session_image_fit);
         }
@@ -785,7 +902,7 @@ impl Assets {
             match result {
                 Ok((original, display)) => {
                     tab.original = Some(original);
-                    tab.texture = Some(ui.ctx().load_texture(path.display().to_string(), display, tab.sampling()));
+                    tab.texture = Some(CanvasTexture::new(display));
                     ui.ctx().request_repaint();
                 }
                 // A speculative size limit must never become a foreground error.
@@ -831,7 +948,7 @@ impl Assets {
             if WATERMARK_ENTRY_ENABLED&&ui.add_enabled(tab.original.is_some(),egui::Button::new(crate::localization::tr("去水印"))).clicked(){
                 tab.watermark.open=true;crate::native_window::wake(ui.ctx(),egui::Id::new(("watermark",path)));
             }
-            if ui.add_enabled(tab.original.is_some(),egui::Button::new(crate::localization::tr("序列"))).clicked() {
+            if ui.add_enabled(tab.original.is_some(),egui::Button::new(crate::localization::tr("序列图集"))).clicked() {
                 tab.sequence.open=true;
                 crate::native_window::wake(ui.ctx(),egui::Id::new(("sequence",path)));
             }
@@ -842,28 +959,17 @@ impl Assets {
             }
         });
         let old_fit = self.session_image_fit;
-        let old_preview = (self.session_image_pixelated, self.session_image_channel, self.session_image_apply_alpha);
+        let old_preview = (self.session_image_channel, self.session_image_apply_alpha);
         ui.horizontal_wrapped(|ui| {
-            ui.add_enabled_ui(tab.pending.is_none() && !tab.editor.open && !tab.editor.busy(), |ui| {
-                let mut channel = self.session_image_channel.label().to_owned();
-                crate::theme::compact_selector(ui, &mut channel, [("R","R"),("G","G"),("B","B"),("A","A"),("RGB","RGB"),("RGBA","RGBA")]);
-                self.session_image_channel = match channel.as_str() { "R"=>Channel::R,"G"=>Channel::G,"B"=>Channel::B,"A"=>Channel::A,"RGB"=>Channel::Rgb,_=>Channel::Rgba };
-                if matches!(self.session_image_channel, Channel::R | Channel::G | Channel::B) {
-                    crate::theme::compact_toggle_switch(ui, crate::localization::tr("应用 Alpha"), &mut self.session_image_apply_alpha);
-                }
-            });
-            crate::theme::image_scale_selector(ui, &mut self.session_image_fit);
-            let mut sampling = if self.session_image_pixelated { "pixel" } else { "smooth" }.to_owned();
-            crate::theme::compact_selector(ui, &mut sampling, [("smooth","平滑显示"),("pixel","像素显示")]);
-            self.session_image_pixelated = sampling == "pixel";
-            tab.background.controls(ui,&mut tab.background_color);
+            tab.canvas.controls(ui, &mut self.session_image_channel, &mut self.session_image_apply_alpha, &mut self.session_image_fit, tab.pending.is_none() && !tab.editor.open && !tab.editor.busy());
             if is_browsable_image(path) {
                 self.browser.controls(ui);
                 self.browser.optimization_button(ui, can_optimize);
             }
         });
-        if tab.info.show(ui,path,is_bitmap(path)&&!tab.editor.open&&!tab.editor.busy()&&!self.browser.optimizing()){
-            tab.original=None;tab.texture=None;tab.pending=None;tab.load(path.to_owned(),ui.ctx().clone());self.browser.forget(path);
+        let displayed_channel = tab.texture.as_ref().filter(|_| tab.channel == self.session_image_channel).map(|_| tab.channel);
+        if tab.info.show(ui,path,displayed_channel,is_bitmap(path)&&!tab.editor.open&&!tab.editor.busy()&&!self.browser.optimizing()){
+            tab.original=None;tab.load(path.to_owned(),ui.ctx().clone());self.browser.invalidate_thumbnail(path);
         }
         let browsing=is_browsable_image(path) && self.browser.is_multiple();
         let available=ui.available_rect_before_wrap();
@@ -876,94 +982,22 @@ impl Assets {
             self.browser.strip(&mut strip_ui);
         }
         let reload=false;
-        if reload {tab.original=None;tab.pan=egui::Vec2::ZERO;tab.zoom=None;tab.load(path.to_owned(),ui.ctx().clone());}
+        if reload {tab.original=None;tab.canvas.reset(true);tab.load(path.to_owned(),ui.ctx().clone());}
         if let Some(error) = &tab.error { ui.label(error); }
         if tab.texture.is_some() { self.displayed_image=Some(path.to_owned()); }
-        let preview_changed = old_preview != (self.session_image_pixelated, self.session_image_channel, self.session_image_apply_alpha);
+        let preview_changed = old_preview != (self.session_image_channel, self.session_image_apply_alpha);
         if preview_changed { self.image_prefetch = None; }
         if old_fit != self.session_image_fit || preview_changed {
             for (cached_path, cached) in &mut self.images {
                 if old_fit != self.session_image_fit { cached.reset_scale(self.session_image_fit); }
-                if preview_changed { cached.sync_preview(self.session_image_pixelated, self.session_image_channel, self.session_image_apply_alpha, cached_path, ui.ctx()); }
+                if preview_changed { cached.sync_preview(self.session_image_channel, self.session_image_apply_alpha, cached_path, ui.ctx()); }
             }
         }
         let display_path=if browsing {self.displayed_image.as_deref().unwrap_or(path)} else {path};
         let tab=self.images.get_mut(display_path).expect("displayed image tab");
         let Some(texture) = &tab.texture else { ui.spinner(); return; };
-        let size = texture.size_vec2();
-        let texture_id=texture.id();
-        let smooth_image=tab.smooth_image();
-        let (canvas, response) = ui.allocate_exact_size(egui::vec2(available.width(),available.height()-strip_height).max(egui::vec2(1.0,1.0)), egui::Sense::drag());
-        let pixels_per_point=ui.ctx().pixels_per_point();
-        let mut zoom = tab.zoom.unwrap_or_else(|| {
-            (((canvas.width() - 16.0).max(1.0) / size.x).min((canvas.height() - 16.0).max(1.0) / size.y)*pixels_per_point).clamp(0.01,64.0)
-        });
-        if response.dragged() { tab.pan += ui.input(|input| input.pointer.delta()); }
-        if response.hovered() {
-            let scroll = ui.input(|input| input.smooth_scroll_delta.y);
-            if scroll != 0.0 {
-                let next = (zoom * (scroll * 0.002).exp()).clamp(0.01,64.0);
-                if let Some(pointer) = response.hover_pos() {
-                    let relative = pointer - canvas.center();
-                    tab.pan = relative - (relative - tab.pan) * (next / zoom);
-                }
-                zoom = next;
-                tab.zoom = Some(zoom);
-                ui.ctx().request_repaint();
-            }
-        }
-        let painter = ui.painter().with_clip_rect(canvas.intersect(ui.clip_rect()));
-        let rect = image_display_rect(canvas.center()+tab.pan,size,zoom,pixels_per_point);
-        let visible = rect.intersect(canvas).intersect(ui.clip_rect());
-        if visible.is_positive() {
-            if tab.background==ImageBackground::Checkerboard {
-                // At high zoom, one background square covers exactly one source pixel.
-                let aligned = zoom >= 8.0;
-                let cell = if aligned { zoom/pixels_per_point } else { 12.0 };
-                let origin = if aligned { rect.min } else { visible.min };
-                let first = ((visible.min - origin) / cell).floor();
-                let last = ((visible.max - origin) / cell).ceil();
-                let mut background = egui::Mesh::default();
-                for y in first.y as i32..last.y as i32 {
-                    for x in first.x as i32..last.x as i32 {
-                        let tile = egui::Rect::from_min_size(origin + egui::vec2(x as f32 * cell, y as f32 * cell), egui::vec2(cell,cell)).intersect(visible);
-                        let tile = egui::Rect::from_min_max(
-                            tile.min.round_to_pixels(painter.pixels_per_point()),
-                            tile.max.round_to_pixels(painter.pixels_per_point())).intersect(visible);
-                        // Rounding a clipped tile must never expose background outside the image.
-                        if !tile.is_positive() {continue;}
-                        background.add_colored_rect(tile, Color32::from_gray(if (x+y)%2==0 { 190 } else { 230 }));
-                    }
-                }
-                painter.add(egui::Shape::mesh(background));
-            } else {
-                let color=if tab.background==ImageBackground::Gray {[128,128,128]}else{tab.background_color.unwrap_or([0;3])};
-                let mut background=egui::Mesh::default();
-                background.add_colored_rect(visible,Color32::from_rgb(color[0],color[1],color[2]));
-                painter.add(egui::Shape::mesh(background));
-            }
-            if let Some(frame)=smooth_image {
-                painter.add(crate::render_system::image_preview::callback(rect,visible,frame,tab.smooth_error.clone()));
-            }else{
-                painter.image(texture_id, rect, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0,1.0)), Color32::WHITE);
-            }
-        }
-        if let Some(error)=tab.smooth_error.lock().unwrap().as_ref(){ui.colored_label(ui.visuals().error_fg_color,error);}
-        let info = format!("{} × {} · {} {:.0}%", size.x as usize, size.y as usize, tab.channel.label(), zoom * 100.0);
-        let info = if browsing {
-            self.browser.position(display_path).map_or_else(||info.clone(),|(index,total)|format!("{index}/{total} · {info}"))
-        } else {info};
-        let galley = painter.layout_no_wrap(info, egui::FontId::proportional(13.0), Color32::WHITE);
-        let badge_size = galley.size() + egui::vec2(24.0,12.0);
-        let badge = egui::Rect::from_center_size(egui::pos2(canvas.center().x, canvas.bottom() - 8.0 - badge_size.y * 0.5), badge_size);
-        painter.rect_filled(badge, 6.0, Color32::from_black_alpha(128));
-        painter.galley(badge.min + egui::vec2(12.0,6.0), galley, Color32::WHITE);
-        if let Some(value) = crate::theme::zoom_preset_menu_with_fit(
-            ui, badge, zoom, badge.right() - 12.0, Some(tab.zoom.is_none()),
-        ) {
-            tab.zoom = value;
-            tab.pan = egui::Vec2::ZERO;
-        }
+        let position = if browsing { self.browser.position(display_path) } else { None };
+        let (badge, _, _) = tab.canvas.show(ui, egui::vec2(available.width(), available.height()-strip_height), texture, tab.channel, position, |_, _| {});
         if browsing {
             let left=egui::Rect::from_center_size(egui::pos2(badge.left()-12.0-badge.height()*0.5,badge.center().y),egui::Vec2::splat(badge.height()));
             let right=egui::Rect::from_center_size(egui::pos2(badge.right()+12.0+badge.height()*0.5,badge.center().y),egui::Vec2::splat(badge.height()));
@@ -1015,23 +1049,23 @@ mod physical_image_zoom_tests {
         assets.set_default_image_fit(true);
         for name in ["first.png", "second.png"] {
             let mut tab = super::ImageTab::default();
-            tab.zoom = Some(4.0);
-            tab.pan = eframe::egui::vec2(20.0, 30.0);
+            tab.canvas.zoom = Some(4.0);
+            tab.canvas.pan = eframe::egui::vec2(20.0, 30.0);
             assets.images.insert(name.into(), tab);
         }
         for tab in assets.images.values_mut() { tab.reset_scale(false); }
-        assert!(assets.images.values().all(|tab| tab.zoom == Some(1.0) && tab.pan == eframe::egui::Vec2::ZERO));
+        assert!(assets.images.values().all(|tab| tab.canvas.zoom == Some(1.0) && tab.canvas.pan == eframe::egui::Vec2::ZERO));
         for tab in assets.images.values_mut() { tab.reset_scale(true); }
-        assert!(assets.images.values().all(|tab| tab.zoom.is_none()));
+        assert!(assets.images.values().all(|tab| tab.canvas.zoom.is_none()));
     }
 
     #[test]
-    fn image_tabs_share_sampling_channels_and_alpha() {
+    fn image_tabs_share_channels_and_alpha() {
         let ctx = eframe::egui::Context::default();
         let mut tabs = [super::ImageTab::default(), super::ImageTab::default()];
         for tab in &mut tabs {
-            tab.sync_preview(true, super::Channel::G, true, std::path::Path::new("not-loaded.png"), &ctx);
-            assert!(tab.pixelated && tab.apply_alpha);
+            tab.sync_preview(super::Channel::G, true, std::path::Path::new("not-loaded.png"), &ctx);
+            assert!(tab.apply_alpha);
             assert!(tab.channel == super::Channel::G);
             assert!(tab.pending.is_none());
         }

@@ -205,7 +205,7 @@ pub struct Editor {
     last: Option<egui::Pos2>,
     pending: Option<mpsc::Receiver<Result<Completed, String>>>,
     before_job: Option<State>,
-    texture: Option<egui::TextureHandle>,
+    texture: Option<super::CanvasTexture>,
     mask_texture: Option<egui::TextureHandle>,
     dirty: bool,
     mask_dirty: bool,
@@ -471,7 +471,7 @@ impl Editor {
                 if ui.add_enabled(!busy&&!self.history.undo.is_empty(),egui::Button::new(tr("撤销"))).on_hover_text("Ctrl+Z").clicked(){action=-1;}
                 if ui.add_enabled(!busy&&!self.history.redo.is_empty(),egui::Button::new(tr("重做"))).on_hover_text("Ctrl+Y / Ctrl+Shift+Z").clicked(){action=1;}
                 ui.small(format!("{} / {}",self.history.undo.len(),super::image_history::limit()));
-                ui.add_enabled_ui(!busy,|ui|{ui.checkbox(&mut self.compare,tr("查看原图"));if ui.button(tr("适应窗口")).clicked(){self.zoom=1.;self.pan=egui::Vec2::ZERO;}});
+                ui.add_enabled_ui(!busy,|ui|{self.dirty |= ui.checkbox(&mut self.compare,tr("查看原图")).changed();if ui.button(tr("适应窗口")).clicked(){self.zoom=1.;self.pan=egui::Vec2::ZERO;}});
                 if ui.add_enabled(!busy,egui::Button::new(tr("保存到缓存"))).clicked(){self.start_job(2,ui.ctx());}
                 if let Some(folder)=&self.folder{if ui.button(tr("打开缓存目录")).clicked(){if let Err(e)=std::fs::create_dir_all(folder).and_then(|_|crate::media_tools::command("explorer.exe").arg(folder).spawn().map(|_|())){self.message=e.to_string();}}}
             });
@@ -511,8 +511,7 @@ impl Editor {
             if self.picking&&ui.input(|i|i.key_pressed(egui::Key::Escape)){self.picking=false;}
             if !self.key.enabled{self.picking=false;}
             let image=if self.compare{self.base.as_ref().unwrap().clone()}else{self.state.as_ref().unwrap().image.clone()};
-            let display=if self.dirty||self.texture.is_none(){true}else{self.texture.as_ref().unwrap().name()!=if self.compare{"watermark_original"}else{"watermark_result"}};
-            if display{let thumb=image::imageops::thumbnail(image.as_ref(),2048,2048);let pixels=thumb.pixels().map(|p|super::preview_color(p.0)).collect();self.texture=Some(ui.ctx().load_texture(if self.compare{"watermark_original"}else{"watermark_result"},egui::ColorImage{size:[thumb.width() as usize,thumb.height() as usize],pixels},egui::TextureOptions::NEAREST));self.dirty=false;}
+            if self.dirty || self.texture.is_none(){let thumb=super::bounded_preview(&image,2048);let pixels=thumb.pixels().map(|p|super::preview_color(p.0)).collect();self.texture=Some(super::CanvasTexture::new(egui::ColorImage{size:[thumb.width() as usize,thumb.height() as usize],pixels}));self.dirty=false;}
             let (canvas,response)=ui.allocate_exact_size(ui.available_size().max(egui::vec2(1.,1.)),egui::Sense::click_and_drag());
             if response.dragged_by(egui::PointerButton::Secondary){self.pan+=response.drag_delta();}
             if response.hovered(){let delta=ui.input(|i|i.smooth_scroll_delta.y);if delta!=0.{self.zoom=(self.zoom*(delta*0.002).exp()).clamp(0.1,64.);}}
@@ -526,7 +525,7 @@ impl Editor {
             if pointer.is_none(){self.last=None;}
             if self.stroke.is_some()&&!ui.input(|i|i.pointer.button_down(egui::PointerButton::Primary)){self.finish_stroke();}
             let painter=ui.painter().with_clip_rect(canvas.intersect(ui.clip_rect()));super::seamless::checker_background(&painter,rect.intersect(canvas),rect.min,egui::Vec2::splat(scale),&self.background,self.background_color);
-            painter.image(self.texture.as_ref().unwrap().id(),rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),egui::Color32::WHITE);
+            self.texture.as_ref().unwrap().paint(&painter,rect);
             if self.mask_dirty||self.mask_texture.is_none(){let size=self.texture.as_ref().unwrap().size();let mut colors=vec![egui::Color32::TRANSPARENT;size[0]*size[1]];let mask=&self.state.as_ref().unwrap().mask;let w=image.width() as usize;let h=image.height() as usize;
                 for (byte,&bits) in mask.iter().enumerate(){if bits!=0{for bit in 0..8{let i=byte*8+bit;if i<w*h&&bits&(1<<bit)!=0{let x=(i%w)*size[0]/w;let y=(i/w)*size[1]/h;colors[y*size[0]+x]=egui::Color32::from_rgba_unmultiplied(255,30,30,115);}}}}
                 let pixels=egui::ColorImage{size,pixels:colors};if let Some(t)=&mut self.mask_texture{t.set(pixels,egui::TextureOptions::NEAREST);}else{self.mask_texture=Some(ui.ctx().load_texture("watermark_mask",pixels,egui::TextureOptions::NEAREST));}self.mask_dirty=false;}

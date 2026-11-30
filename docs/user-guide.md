@@ -744,9 +744,9 @@ Source matrix/range metadata is preferred. Missing metadata defaults to BT.709 f
 Frames are still read back through FFmpeg’s pipe and uploaded: hardware-decoder texture sharing and zero-copy are not implemented. At 4K25, raw YUV420 is about 311 MB/s versus 829 MB/s for RGBA; these are payload estimates, not promised CPU or speed improvements. Fit-to-window sizing can further reduce preview traffic without changing source/export resolution. Video GPU resources share the existing context and shutdown lifecycle.
 
 
-图片主预览默认“平滑显示”：放大使用双线性采样，缩小配合mipmap，避免普通图片一直使用最近邻导致轮廓阶梯。“像素显示”使用最近邻，适合放大检查像素块；选项在本次运行的所有图片预览间共用，原图、导出和像素取样数据不变。平滑纹理的mipmap额外占用约三分之一显存，不能保证与Photoshop的缩放算法完全一致。
+图片、PSD 和 Image／绘 Tile 编辑画布共用自动缩放显示。小于 100% 时平滑缩小，100% 时对齐物理像素显示原色，大于 100% 且小于 200% 时用双线性插值。从 200% 起使用 sharp bilinear，像素块保留原色，交界处的过渡约一个屏幕像素宽。序列的整图和单帧、九宫格的原图和结果、四方连续的编辑区和两个预览区都按各自的实际显示倍率判断。PDF 和 SVG 会按目标尺寸重新渲染，等待新画面或达到渲染尺寸上限时，现有位图同样按实际倍率显示。
 
-Main image previews default to Smooth: bilinear magnification and mipmapped minification avoid nearest-neighbor stair-stepping. Pixelated mode retains nearest sampling for inspecting individual pixels. The mode is shared across image previews for the current session and does not alter originals, exports or sampled pixel values. Smooth mipmaps add roughly one third to texture memory and are not guaranteed to match Photoshop’s resampling exactly.
+Image and PSD previews and the Image and Tile editing canvases share automatic zoom filtering. Images shrink smoothly below 100%, align to physical pixels at 100%, and use bilinear interpolation between 100% and 200%. From 200% up, sharp bilinear preserves pixel interiors and limits edge transitions to about one screen pixel. Each sequence sheet and frame, nine-slice comparison, and seamless editing or tiling view uses its own display scale. PDF and SVG pages render again at the target resolution. The same filtering applies when displaying an interim or resolution-limited raster.
 
 图片缩放百分比按屏幕物理像素计算，100%表示一个源像素对应一个屏幕物理像素，而非一个系统缩放后的逻辑点；适应窗口的百分比会随DPI变化。绘制起点对齐物理像素。
 
@@ -944,6 +944,10 @@ Final interaction: single-clicking a list cue selects/reveals it in the timeline
 
 从“文件 → 绘Tile”新建空白工程，或从图片工具栏打开并导入当前图片；.uytile 文件通过打开文件、拖入或启动参数先进入主窗口工程预览标签，点击“绘Tile”再进入编辑窗口。工程以 JSON 编码保存全部 Tile 像素、循环排列、地面尺寸和模式，PNG 可导出当前格或按行列拆分全部格的可见图层合成结果。
 
+调整已有 Tile 时，在“设置 → 画布尺寸”输入单格宽高，点击“修改尺寸”。确认框显示对齐后的实际尺寸。所有格子、图层、蒙版和工程素材均以中心为基准，缩小会裁边，扩大补透明，重复平铺的接缝可能改变。点“确定”应用，点“取消”保留当前工程。应用后可整体撤销，保存工程时写入文件。“新建空白”用于重建空白画布。
+
+To resize an existing Tile canvas, enter the cell dimensions under Settings and click **Resize**. The confirmation shows the aligned dimensions. All cells, layers, masks and project materials resize around their centers. Shrinking crops the edges, expanding adds transparent space, and repeating seams may change. Confirm to apply or cancel to keep the current canvas. One undo restores the edit. Saving the project writes it to disk.
+
 - 所有格子共享一套图层，尺寸相同，边长为 2–1024 的偶数；最多64格，每层最多16 MiB，全部图层像素最多32 MiB、最多32层。新建不同尺寸会重置 Tile 集合，可撤销。
 - 在“设置 → 多 Tile”中选择 1–8 行列即可排列格子，默认 1×1。点击按行编号的 Slot 切换当前格。菱形的行列沿两条斜轴展开。
 - 在“设置 → 拆分 Tile”中，1×1 显示整张图。选 2×2 后可预览切线，点击“应用拆分”才生成四个独立格。矩形沿水平和垂直方向切分，菱形沿两条斜轴等分。例如 64×32 的大菱形可切成四个 32×16 的小菱形，按原位置拼回。每格宽高须为偶数像素。普通像素层与蒙版逐层拆分，有可编辑文字或启用的 FX 时，按钮会明确显示“合并可见图层并拆分”。一次撤销可恢复拆分前的完整工程。
@@ -1126,9 +1130,27 @@ The fill tooltip is simply Fill(G). Material drop results appear below the libra
 Presets include 1×1, 2×2, 3×3 and 4×4. Single Tile or 1×1 hides Slot selection, current Slot text, Show Slots and badges; returning to multiple cells restores the display preference. Settings, Project Materials and Layers share the heading size. Settings starts closed; materials starts open and can collapse. The layer heading aligns with the plus/minus buttons. Collapsing the library does not change images but hides its drop target.
 
 
-图片预览的适应窗口／1:1、平滑／像素显示、R／G／B／A／RGB／RGBA 通道与应用 Alpha 在本次运行内共用，切换文件标签、多图浏览或打开新图片均沿用当前选择。切换适应窗口／1:1 会重置已打开图片的缩放和平移；之后的滚轮缩放与拖动仍属于当前图片。设置中的“默认适应窗口显示”只在下次启动时初始化缩放模式，不改变当前会话。
+图片预览的适应窗口／1:1、R／G／B／A／RGB／RGBA 通道与应用 Alpha 在本次运行内共用，切换文件标签、多图浏览或打开新图片均沿用当前选择。切换适应窗口／1:1 会重置已打开图片的缩放和平移。在多图浏览中，滚轮缩放和拖动只在本次查看时保留。切到另一张图片或返回之前看过的图片时，预览会按当前的适应窗口／1:1 模式重新居中。设置中的“默认适应窗口显示”只在下次启动时初始化缩放模式，不改变当前会话。
 
-Image previews share Fit/1:1, Smooth/Pixel sampling, R/G/B/A/RGB/RGBA channels and Apply Alpha for the current session, including file tabs, multi-image browsing and newly opened images. Switching Fit/1:1 resets cached image zoom and pan; subsequent wheel zoom and dragging remain specific to each image. The default fit setting initializes the mode on the next app launch and does not change the current session.
+Image previews share Fit/1:1, R/G/B/A/RGB/RGBA channels and Apply Alpha for the current session, including file tabs, multi-image browsing and newly opened images. Switching Fit/1:1 resets cached image zoom and pan. In multi-image browsing, manual zoom and pan last for the current visit. Switching to another image or revisiting an earlier one centers it using the selected Fit or 1:1 mode. The default fit setting initializes the mode on the next app launch and does not change the current session.
+
+从主窗口「文件 → 制作图集」新建空白图集。在右侧参数栏点击「保存工程」或「另存为」保存 `.uyatlas`。打开或拖入工程会显示预览页签，点击文件名后的「编辑图集」继续工作。页签支持和看图相同的通道、背景、缩放与平移，悬停可查看倍率。「显示线框」在背景选项之后，可叠加每个精灵的外轮廓。工程引用原始素材，移动或分享时请保留工程与图片之间的相对目录。不同磁盘上的图片使用绝对路径。
+
+棋盘格、灰色和自定义背景色由程序统一保存。打开其他图集或把工程发给同事时，预览会采用当前电脑的背景设置。
+
+从图片工具栏打开「序列图集」。拆分序列和制作序列按网格操作。三个模式都可以点击列表前的「当前数量」按钮收起或展开列表。拆分模式列出待输出帧，支持点击文件名选择对应格子。选择「制作图集」后，可以拖入图片或整个目录。勾选「目录文件」再点「自动加入」，会扫描当前打开图片所在的目录。两种目录导入默认只扫描当前层，勾选「包含子目录」后递归。MaxRects 有短边、面积和左下优先三种策略，自动择优会比较三种策略的结果。快速矩形适合快速试排。Polygon 使用包含全部可见像素的凸轮廓，允许多张精灵的外接矩形重叠。可以设定每张精灵最多 4–64 个顶点，也可以对选中的源图片单独指定上限。相同来源的重复项共用此设置。
+
+图集按原像素大小排布。最小宽、高默认各 16 px，最大宽、高默认各 1024 px。每个值都有独立的预设下拉菜单和滑杆，最大宽高的预设为 256、512、1024、2048、4096 px。新建图集默认勾选「4 的倍数」，宽高在该范围内分别补齐到 4 的倍数。可同时勾选「4 的倍数」「正方形」「2 的幂」，三项都不勾选时只受宽高上下限约束。例如 164 × 378 在「正方形」和「4 的倍数」同时启用时补为 380 × 380。可选透明裁边。图块间距与每侧透明扩边默认各 2 px。打包保留源图 Alpha。Polygon 排布也复制源图矩形内的透明 RGB，勾选裁边时使用裁后的矩形。矩形重叠处优先保留可见像素，其次保留轮廓内像素。勾选「减少边缘色晕（Alpha Bleed）」后，图集从可见像素（Alpha 大于 0）向周围八个方向同步逐圈扩色，每个新增像素取上一轮已填色邻居的 RGB 平均值，覆盖图块间距、页面四角和留白。Alpha 保持为 0。「预乘 Alpha」会将 PNG 的 RGB 乘以 Alpha，供直接读取预乘纹理的材质使用。Unity 内置管线的 `Sprites/Default` 会在着色器内预乘，适合使用普通 Alpha，可按需开启 Bleed。「清除透明像素 RGB」在合成时跳过 Alpha 为 0 的源像素。空白处解码为 `(0, 0, 0, 0)`，半透明像素保留原色，可供外部工具重新扩色。清除后，直通 Alpha 纹理在双线性过滤下可能出现暗边。三个导出选项互斥，默认均关闭，保留源图已有的透明像素 RGB。点选精灵可查看实际顶点数与独立预览。在「适应窗口」右侧点击 RGBA / A 按钮，整张图集与选中精灵会同步切换。A 通道从黑到白显示透明到不透明。「导出图集 PNG」默认同时生成同名 Unity `.tpsheet`，记录矩形、轴心与三角网格。不裁边时轴心（Pivot）为 (0.5, 0.5)。裁去透明边缘后，导出时按原图中心在裁后矩形中的位置重算轴心，所有精灵保持原朝向。本工具导出的 `.tpsheet` 仅支持 Unity 的 TexturePacker Importer。将两个文件放在 Unity 工程的同一目录导入。单页容量不足时，请调整宽高上限、尺寸约束或素材数量。
+
+Choose **File → Create atlas** to start an empty atlas. Use **Save Project** or **Save As** in the right panel to save a `.uyatlas` file. Opening or dropping a project shows its preview tab. Click **Edit atlas** beside the filename to continue editing. The tab has the image viewer’s channels, backgrounds, zoom and pan. Hover to see the scale. **Show outlines** follows the background controls and overlays each sprite’s boundary. The project references the source images. Keep their relative folder layout when moving or sharing the project. Images on another drive use absolute paths.
+
+Open **Sequences & Atlases** from the image toolbar. Split and Compose use a grid. In all three modes, click **Count** to collapse or expand the list. In Split, click an output filename to select its frame. In **Create atlas**, drop images or folders. Enable **Folder files** and click **Auto add** to scan the open image’s folder. Enable **Include subfolders** to scan nested folders with either folder import method. MaxRects offers best short side fit, best area fit and bottom left. Auto compares all three, and fast rectangle packing offers a quicker alternative. Polygon packing uses convex outlines around all visible pixels, so sprite rectangles may overlap. Set a limit of 4–64 vertices per sprite, or override it for a selected source image. Repeated instances of that source share its override.
+
+Sprites keep their source pixel size and orientation. Minimum width and height default to 16 px each. Maximum width and height default to 1024 px each. Each has a preset menu and a slider. Maximum-size presets are 256, 512, 1024, 2048 and 4096 px. New atlases enable **Multiple of 4** by default, rounding up each dimension within those bounds. Combine **Multiple of 4**, **Square** and **Power of two** as needed, or leave all three unchecked to use only the width and height limits. With **Square** and **Multiple of 4**, a 164 × 378 layout pads to 380 × 380. Transparent trimming is optional. Sprite spacing and transparent padding on each edge both default to 2 px. The atlas uses the original alpha. Polygon packing also copies hidden RGB from each source rectangle after optional trimming. Where rectangles overlap, visible pixels take precedence, followed by pixels inside a sprite mesh. **Reduce border artifacts (Alpha Bleed)** spreads color from visible pixels across the packed atlas one ring at a time. Each new pixel averages the RGB of previously filled neighbors in eight directions. This fills gaps, corners and unused space while keeping alpha at zero. **Premultiplied Alpha** multiplies the PNG color channels by alpha for materials that expect premultiplied textures. Unity’s built-in `Sprites/Default` shader performs this multiplication itself. Use straight alpha with that shader and enable Bleed if needed. **Clear transparent pixel RGB** skips source pixels with zero alpha when composing the atlas. Empty pixels decode as `(0, 0, 0, 0)`. Partially transparent pixels retain their colors for external bleed tools. Bilinear sampling of the cleared straight-alpha texture can show dark edges. All three export options are mutually exclusive and default to off, preserving the source colors in transparent pixels. Select a sprite for its vertex count and isolated preview. Click RGBA / A beside **Fit to window** to switch both previews. The alpha view shows full transparency as black and full opacity as white. **Export atlas PNG** also writes a matching Unity `.tpsheet` by default, with sprite rectangles, pivots and triangle meshes. The pivot is (0.5, 0.5) for an untrimmed sprite. After trimming, the exported pivot locates the original image center within the trimmed rectangle. The exported `.tpsheet` targets only TexturePacker Importer for Unity. Place both files in the same project folder for import. If the sprites exceed a single page, adjust the width or height limit, size constraints or number of images.
+
+多图浏览底部的缩略图框大小固定。图片按原始宽高比完整居中，横图上下留空，竖图左右留空。点击框内任意位置即可切图。
+
+In multi-image browsing, each thumbnail is centered inside a fixed square. Landscape images leave space above and below, portrait images on either side. Click anywhere in the frame to select the image.
 
 
 绘Tile绘制工具行按铅笔／画笔、颜色、不透明度、笔尖尺寸排列；尺寸预览为固定外框内的单个笔尖，随尺寸滑块或数值变化，亦支持 [ / ] 调整。
@@ -1364,9 +1386,9 @@ Polygon selections preview an edge immediately after the first click. A small st
 
 The Zoom tool offers common percentage presets and shows the same value as the top zoom field. Dragging, manual entry and preset selection stay synchronized.
 
-选区工具栏可设置前景色和不透明度。Alt+Delete 用前景色填充，Ctrl+Delete 用背景色填充。有选区时保留并填充选区，无选区时填充当前整层。支持撤销，锁定的目标不可填充。
+在画笔模式下，Ctrl+A 全选后，Alt+Delete 用前景色填充，Ctrl+Delete 用背景色填充。绘画色板获得焦点时也可使用这三个快捷键。输入颜色数值时按键用于文本编辑。填充保留选区，无选区时作用于整个普通像素层，支持撤销。智能对象可先通过图层右键菜单栅格化，再填色。
 
-Use Alt+Delete to fill with the foreground color or Ctrl+Delete to fill with the background color. The active selection is preserved. With no selection, the shortcut fills the whole active layer. Fill supports undo and requires an editable target.
+In brush mode, press Ctrl+A to select all, then Alt+Delete for the foreground color or Ctrl+Delete for the background color. These shortcuts also work in the drawing palette. When a color text field has focus, keystrokes edit the field. Fill preserves the selection, covers the whole raster layer if there is no selection, and supports undo. To fill a smart object, rasterize it first from the layer context menu.
 
 点击调整层或文字层行末的三角箭头，选中该层并展开属性。再次点击或切换图层即可收起。图层或组行末的 fx 打开置顶样式窗口。
 
@@ -1386,6 +1408,10 @@ When a parent group is hidden, children’s eye icons turn gray without highligh
 
 ### 普通图片与 PSD / Images and PSD
 
+看图时切到 **RGB**，带独立 Alpha 通道的静态 PNG 或 TGA 会在图片信息行显示 **Alpha Bleed**。点击即可把边缘颜色扩到全透明像素，原位保存并刷新预览，可用同一行的「撤销」还原。只有调色板或色键透明的 PNG 不提供此操作。
+
+In **RGB** view, static PNG and TGA files with a separate alpha channel show **Alpha Bleed** in the image information row. It extends edge colors into fully transparent pixels, saves the file in place and refreshes the preview. Use **Undo** in the same row to restore the original. Palette transparency and PNG color keys do not qualify.
+
 打开普通图片或 PSD 后点“编辑图像”，默认进入 **Image**。左上角 **Image / Tile** 切换会保留两边的编辑和撤销记录。打开 `.uytile` 工程只进入 Tile。Image 中的画布使用原图尺寸，文字到边缘裁切。需要四方连续文字水印时切到 Tile 并选择矩形。
 
 窗口标题随 Image / Tile 和文件名变化。可以把一张或多张本地图片拖到画布或图层列表，每张成为一个普通图层。小图居中，超出画布时等比缩小。Tile 中拖到素材库边框内会加入素材库，拖到画布则放入当前格。只切页、选格或调整预览后可直接退出。新建画布、落笔、编辑图层或应用拆分后，关闭时会提示未保存的修改。
@@ -1398,7 +1424,7 @@ When a parent group is hidden, children’s eye icons turn gray without highligh
 
 **透明度** 默认勾选。取消勾选后，画布按背景色预览，旁边的提示显示实际填充色。保存普通图片时，透明像素填为该色，半透明边缘按透明度混合。分层 PSD 和合成 PSD 始终保留透明度。重新勾选可恢复编辑中的透明内容。JPEG 始终输出不透明图像，勾选 透明度 时使用白底。
 
-**保存**（Ctrl+S）写回当前文件。**另存为**（Ctrl+Shift+S）可选择 PNG、JPEG、WebP、BMP、TGA 或 PSD，之后的保存会写回新文件。“PSD（像素图层）”保留像素图层、受支持的可编辑样式和合成预览，同类描边与投影按原顺序保存。含调整层时可另存为合成 PSD。有可用像素缓存的 Photoshop 原生文字会作为独立像素图层打开，编辑后需另存。遇到智能对象、任意渐变色标或其他超出支持范围的数据时，可读取兼容合成图并另存。分层 PSD 支持 8 位 RGB。
+**保存**（Ctrl+S）写回当前文件。**另存为**（Ctrl+Shift+S）可选择 PNG、JPEG、WebP、BMP、TGA 或 PSD，之后的保存会写回新文件。“PSD（像素图层）”保留像素图层、受支持的可编辑样式和合成预览，同类描边与投影按原顺序保存。含调整层时可另存为合成 PSD。有可用像素缓存的 Photoshop 原生文字会作为独立像素图层打开，编辑后需另存。嵌入或链接的智能对象使用 PSD 内的缓存显示。可移动、显示或隐藏、锁定、修改混合模式，并在编辑其他图层后保存。右键图层名称选择「栅格化智能对象」并确认，可将画布内的像素转换成普通图层。内部编辑与普通图层转智能对象暂不支持。若文档只能读取合成图，或保存会合并现有智能对象，可导出 PNG 等普通图片，PSD 写入会停止。分层 PSD 支持 8 位 RGB。
 
 Image 和 Tile 的主绘制区支持像素标尺。按 **Ctrl+R** 开关标尺，从顶部拖出水平辅助线，从左侧拖出垂直辅助线。使用移动工具调整已有辅助线，拖回标尺可删除。按 **Ctrl+;** 开关青色辅助线的显示。辅助线随当前会话保留。文字工具 **T** 位于缩放工具之前。
 
@@ -1424,7 +1450,7 @@ In Tile settings, **Multi-Tile** arranges cells for repeating and painting. **Sp
 
 **Transparency** is on by default. Turn it off to preview the background color and fill transparent areas with that color when saving a flat image. Both layered and composite PSDs always retain transparency. Partially transparent edges blend with the background. Turning Transparency back on restores the transparency in the editable document. JPEG is always opaque and uses white when Transparency is on.
 
-**Save** (Ctrl+S) writes to the current file. **Save As** (Ctrl+Shift+S) changes the current path and offers PNG, JPEG, WebP, BMP, TGA and PSD. Choose **PSD (pixel layers)** to preserve raster layers, supported editable styles and a composite preview. Multiple strokes and drop shadows retain their order. Documents with adjustment layers can be saved as a composite PSD. Native Photoshop text with usable cached pixels opens as separate pixel layers and requires Save As. For smart objects, arbitrary gradient stops or other unsupported data, open the compatibility composite and save to a new file. Layered PSD supports 8-bit RGB.
+**Save** (Ctrl+S) writes to the current file. **Save As** (Ctrl+Shift+S) changes the current path and offers PNG, JPEG, WebP, BMP, TGA and PSD. Choose **PSD (pixel layers)** to preserve raster layers, supported editable styles and a composite preview. Multiple strokes and drop shadows retain their order. Documents with adjustment layers can be saved as a composite PSD. Native Photoshop text with usable cached pixels opens as separate pixel layers and requires Save As. Embedded and linked smart objects use their cached PSD pixels. Move them, toggle visibility or locks, change their blend mode, and save after editing other layers. Right-click a layer name and confirm Rasterize smart object to turn its on-canvas pixels into a raster layer. Editing the source or converting a raster layer to a smart object is currently unavailable. If the document opens as a composite or saving would flatten a smart object, PSD writing stops. You can still export PNG or another flat image. Layered PSD supports 8-bit RGB.
 
 The main Image and Tile canvases have pixel rulers. Use **Ctrl+R** to toggle the rulers. Drag from the top ruler for a horizontal guide or from the left ruler for a vertical guide. Use Move to reposition an existing guide and drag it onto a ruler to delete it. **Ctrl+;** toggles the cyan guides. Guides belong to the current editing session. The Text tool (**T**) sits before Zoom.
 

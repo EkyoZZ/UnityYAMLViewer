@@ -19,6 +19,34 @@ use crate::{
 // Warmup consumes every frame for timing but only needs a one-byte readiness signal.
 const WARMUP_PIXEL: &str = "crop=1:1:0:0:exact=1,format=gray";
 
+#[derive(Clone, Copy)]
+struct InputQueues(bool);
+
+impl InputQueues {
+    // FFmpeg builds differ on whether -thread_queue_size is legal before -i.
+    // Probe the selected binary with empty rawvideo input, without opening a capture device.
+    fn detect(tool: &std::path::Path) -> Self {
+        use std::{process::Stdio, sync::Mutex, time::SystemTime};
+        static CACHE: Mutex<Option<(PathBuf,Option<SystemTime>,InputQueues)>> = Mutex::new(None);
+        let modified=tool.metadata().and_then(|m| m.modified()).ok();
+        let mut cache=CACHE.lock().unwrap_or_else(|p|p.into_inner());
+        if let Some((path,time,result))=&*cache && path==tool && *time==modified {return *result;}
+        let supported=command(tool)
+            .args(["-hide_banner","-nostdin","-loglevel","error","-thread_queue_size","1",
+                "-f","rawvideo","-pixel_format","gray","-video_size","1x1","-i","pipe:0",
+                "-frames:v","1","-f","null","-"])
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .status().is_ok_and(|s|s.success());
+        let result=Self(supported);
+        *cache=Some((tool.to_owned(),modified,result));
+        result
+    }
+
+    fn args(self, size: &'static str) -> impl Iterator<Item=&'static str> {
+        self.0.then_some(["-thread_queue_size",size]).into_iter().flatten()
+    }
+}
+
 #[cfg(windows)]
 fn downloads_directory() -> Result<PathBuf, String> {
     use std::{ffi::c_void, os::windows::ffi::OsStringExt};
@@ -162,9 +190,9 @@ struct Options {
 impl Options {
     #[cfg(test)]
     fn args(&self) -> Vec<String> {
-        self.args_with_audio(None, false, VideoEncoder::Software, None)
+        self.args_with_audio(None, false, VideoEncoder::Software, None, InputQueues(true))
     }
-    fn args_with_audio(&self, audio: Option<&system_audio::Session>, preview: bool, video_encoder: VideoEncoder, clock_us: Option<u128>) -> Vec<String> {
+    fn args_with_audio(&self, audio: Option<&system_audio::Session>, preview: bool, video_encoder: VideoEncoder, clock_us: Option<u128>, queues:InputQueues) -> Vec<String> {
         let mut args: Vec<String> = [
             "-hide_banner",
             "-loglevel",
@@ -180,8 +208,9 @@ impl Options {
         }
         let screen = self.camera.source != camera::Source::Camera;
         let camera = self.camera.source != camera::Source::Screen;
-        if screen { args.extend([
-            "-thread_queue_size".into(), if camera { "8" } else { "64" }.into(),
+        if screen {
+            args.extend(queues.args(if camera {"8"} else {"64"}).map(str::to_owned));
+            args.extend([
             "-f".into(), "gdigrab".into(), "-framerate".into(),
             self.fps.to_string(),
             "-draw_mouse".into(),
@@ -198,9 +227,8 @@ impl Options {
         let combined = screen && camera;
         let gated = screen && preview;
         if let Some(audio) = audio {
+            args.extend(queues.args("512").map(str::to_owned));
             args.extend([
-                "-thread_queue_size".into(),
-                "512".into(),
                 "-probesize".into(),
                 "32".into(),
                 "-analyzeduration".into(),
@@ -226,13 +254,15 @@ impl Options {
             if clock_us.is_some() && self.microphone.is_some() {
                 args.extend(["-audio_buffer_size".into(), "50".into()]);
             }
+            args.extend(queues.args("32").map(str::to_owned));
             args.extend([
-                "-thread_queue_size".into(), "32".into(), "-rtbufsize".into(), "64M".into(),
+                "-rtbufsize".into(), "64M".into(),
                 "-probesize".into(), "32".into(), "-analyzeduration".into(), "0".into(),
                 "-f".into(), "dshow".into(), "-i".into(), input,
             ]);
         } else if let Some(device) = &self.microphone {
-            args.extend(["-thread_queue_size".into(), "256".into(), "-probesize".into(), "32".into(), "-analyzeduration".into(), "0".into(), "-f".into(), "dshow".into(),
+            args.extend(queues.args("256").map(str::to_owned));
+            args.extend(["-probesize".into(), "32".into(), "-analyzeduration".into(), "0".into(), "-f".into(), "dshow".into(),
                 "-i".into(), format!("audio={device}")]);
         }
         let video_stream = if camera && !screen { format!("{camera_index}:v:0") } else { "0:v:0".to_owned() };
@@ -586,6 +616,7 @@ fn record_inner(
             format!("sample_rate={} channels={}", audio.rate, audio.channels),
         );
     }
+    let queues = InputQueues::detect(&ffmpeg);
     let video_encoder = choose_video_encoder(&ffmpeg, &options);
     trace.note("video.encoder", format!("{} {}", video_encoder.name(), video_encoder.pixel_format()));
     let pip = if options.camera.source == camera::Source::Screen {
@@ -620,7 +651,7 @@ fn record_inner(
     let mut capture_diagnostics = options.capture_diagnostics
         .then(|| diagnostics::Capture::open(&options, clock_us.is_some()))
         .transpose().map_err(|error| format!("Recording diagnostics: {error}"))?;
-    let args = options.args_with_audio(audio.as_ref(), pip.is_some(), video_encoder, clock_us);
+    let args = options.args_with_audio(audio.as_ref(), pip.is_some(), video_encoder, clock_us, queues);
     trace.note(
         "ffmpeg.spawn",
         format!(
@@ -1005,7 +1036,11 @@ mod tests {
             muted: [false; 2],
             path: PathBuf::from("test.mp4"),
         };
-        let args = options.args_with_audio(None, true, VideoEncoder::NvencPlanar, Some(123));
+        let args = options.args_with_audio(None, true, VideoEncoder::NvencPlanar, Some(123),InputQueues(true));
+        let modern = options.args_with_audio(None,true,VideoEncoder::NvencPlanar,Some(123),InputQueues(false));
+        assert!(args.windows(2).any(|p| p==["-thread_queue_size","8"]));
+        assert!(!modern.iter().any(|s|s=="-thread_queue_size"));
+        assert!(modern.windows(2).any(|p|p==["-i","desktop"]));
         let graphs: Vec<_> = args.windows(2).filter(|pair| pair[0] == "-filter_complex")
             .map(|pair| pair[1].as_str()).collect();
         assert_eq!(graphs.len(), 4);

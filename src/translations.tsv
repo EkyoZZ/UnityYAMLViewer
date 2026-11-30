@@ -1100,6 +1100,54 @@ JSON 对象	JSON 物件	JSON object	JSON オブジェクト	JSON 객체	JSON-Obj
 • 视频与音频顶部保留基础摘要，详细信息可直接点开	• 影片與音訊頂部保留基本摘要，詳細資訊可直接開啟	• Video and audio headers keep basic summaries with directly accessible details	• 映像・音声の上部は基本情報に絞り、詳細を直接開けるよう改善	• 영상·오디오 상단에는 기본 요약만 표시하고 상세 정보를 바로 열기 지원	• Video- und Audiokopfzeilen mit Basisübersicht und direkt zugänglichen Details	• Résumés essentiels en haut de la vidéo et de l’audio, avec accès direct aux détails
 
 序列	序列	Sequence	連番画像	시퀀스	Bildsequenz	Séquence
+序列图集	序列圖集	Sequences & Atlases	連番画像・アトラス	시퀀스 및 아틀라스	Sequenzen und Atlanten	Séquences et atlas
+制作图集	製作圖集	Create atlas	アトラス作成	아틀라스 만들기	Atlas erstellen	Créer un atlas
+图集预览	圖集預覽	Atlas preview	アトラスプレビュー	아틀라스 미리보기	Atlasvorschau	Aperçu de l’atlas
+点击图集中的图片可查看单图。	點選圖集中的圖片可檢視單圖。	Click a sprite to preview it.	クリックして個別に表示します。	클릭하면 개별 이미지가 표시됩니다.	Bild anklicken, um es einzeln anzusehen.	Cliquez sur une image pour la voir séparément.
+图片数量	圖片數量	Images	画像数	이미지 수	Bilder	Images
+导出图集 PNG	匯出圖集 PNG	Export atlas PNG	アトラス PNG を出力	아틀라스 PNG 내보내기	Atlas-PNG exportieren	Exporter l’atlas PNG
+显示线框	顯示線框	Show outlines	輪郭線を表示	윤곽선 표시	Umrisse anzeigen	Afficher les contours
+图集导出完成	圖集匯出完成	Atlas exported	アトラスの出力完了	아틀라스 내보내기 완료	Atlas exportiert	Atlas exporté
+图集最大边长	圖集最大邊長	Max atlas side	最大辺長	아틀라스 최대 변 길이	Max. Atlas-Kantenlänge	Côté maximal de l’atlas
+宽高取 2 的幂	寬高取 2 的冪	Power-of-two dimensions	各辺を 2 の累乗にする	너비와 높이를 2의 거듭제곱으로	Zweierpotenzmaße	Dimensions en puissances de 2
+图块间距	圖塊間距	Sprite spacing	画像間の余白	스프라이트 간격	Sprite-Abstand	Espace entre sprites
+边缘扩展	透明邊距	Transparent edge padding	透明な余白	투명 가장자리 여백	Transparenter Rand	Marge transparente
+清除透明像素 RGB	清除透明像素 RGB	Clear transparent pixel RGB	透明ピクセルの RGB を消去	투명 픽셀의 RGB 지우기	RGB transparenter Pixel löschen	Effacer le RVB des pixels transparents
+合成图集时跳过 Alpha 为 0 的源像素，保留半透明像素。双线性过滤直通 Alpha 贴图时，边缘可能变暗。	合成圖集時跳過 Alpha 為 0 的來源像素，保留半透明像素。雙線性過濾直通 Alpha 貼圖時，邊緣可能變暗。	Skip source pixels with zero alpha when composing the atlas. Partially transparent pixels are preserved. Bilinear filtering of straight-alpha textures may darken edges.	アトラスの合成時にアルファが 0 の元ピクセルをスキップし、半透明のピクセルを保持します。ストレートアルファのテクスチャではバイリニア補間で縁が暗くなることがあります。	아틀라스를 합성할 때 알파가 0인 원본 픽셀은 건너뛰고 반투명 픽셀은 유지합니다. 비선곱 알파 텍스처에서 이중 선형 필터링을 사용하면 가장자리가 어두워질 수 있습니다.	Überspringt beim Zusammensetzen des Atlas Quellpixel mit Alpha 0. Teiltransparente Pixel bleiben erhalten. Bilineare Filterung kann bei nicht vormultipliziertem Alpha die Ränder abdunkeln.	Lors de la composition de l’atlas, les pixels source d’alpha nul sont ignorés et les pixels semi-transparents sont conservés. Le filtrage bilinéaire peut assombrir les bords des textures à alpha non prémultiplié.
+减少边缘色晕（Alpha Bleed）	減少邊緣色暈（Alpha Bleed）	Reduce border artifacts (Alpha Bleed)	縁の色にじみを軽減（Alpha Bleed）	가장자리 색 번짐 줄이기 (Alpha Bleed)	Randsäume reduzieren (Alpha Bleed)	Réduire les halos de bord (Alpha Bleed)
+从可见边缘逐圈扩色，每个透明像素取周围八个方向中已填色像素的平均 RGB，直到填满整张图集。Alpha 保持为 0。	從可見邊緣逐圈擴色，每個透明像素取周圍八個方向中已填色像素的平均 RGB，直到填滿整張圖集。Alpha 維持為 0。	Extend color one ring at a time across the atlas. Each transparent pixel takes the average RGB of already filled neighbors in eight directions. Alpha stays zero.	可視部分の縁から一周ずつ色を広げ、周囲8方向で既に色のあるピクセルの平均 RGB でアトラス全体を埋めます。アルファは 0 のままです。	보이는 가장자리부터 한 겹씩 색을 확장합니다. 각 투명 픽셀은 주변 8방향에서 이미 채워진 픽셀의 평균 RGB를 받아 아틀라스 전체를 채웁니다. 알파는 0으로 유지됩니다.	Breitet Farben von sichtbaren Kanten schrittweise über den gesamten Atlas aus. Jedes transparente Pixel erhält den mittleren RGB-Wert seiner bereits gefüllten Nachbarn in acht Richtungen. Alpha bleibt 0.	Étend les couleurs depuis les bords visibles, couche par couche, sur tout l’atlas. Chaque pixel transparent reçoit le RVB moyen de ses voisins déjà remplis dans les huit directions. L’alpha reste nul.
+导出的 .tpsheet 仅支持 Unity 的 TexturePacker Importer。	匯出的 .tpsheet 僅支援 Unity 的 TexturePacker Importer。	Exported .tpsheet files are supported only by TexturePacker Importer for Unity.	出力した .tpsheet は Unity 用の TexturePacker Importer のみに対応しています。	내보낸 .tpsheet는 Unity용 TexturePacker Importer에서만 지원됩니다.	Exportierte .tpsheet-Dateien werden nur vom TexturePacker Importer für Unity unterstützt.	Les fichiers .tpsheet exportés sont uniquement pris en charge par TexturePacker Importer pour Unity.
+图集工程	圖集工程	Atlas project	アトラスプロジェクト	아틀라스 프로젝트	Atlasprojekt	Projet d’atlas
+切换 RGBA / A 预览	切換 RGBA / A 預覽	Toggle RGBA / A preview	RGBA / A プレビューを切り替え	RGBA / A 미리보기 전환	Zwischen RGBA- und A-Vorschau wechseln	Basculer l’aperçu RGBA / A
+编辑图集	編輯圖集	Edit atlas	アトラスを編集	아틀라스 편집	Atlas bearbeiten	Modifier l’atlas
+不支持的图集工程版本	不支援的圖集工程版本	Unsupported atlas project version	未対応のアトラスプロジェクトバージョン	지원하지 않는 아틀라스 프로젝트 버전	Nicht unterstützte Atlasprojektversion	Version du projet d’atlas non prise en charge
+图集工程参数无效。	圖集工程參數無效。	Invalid atlas project settings.	アトラスプロジェクトの設定が無効です。	아틀라스 프로젝트 설정이 잘못되었습니다.	Ungültige Atlasprojekteinstellungen.	Paramètres du projet d’atlas non valides.
+图集工程文件过大。	圖集工程檔案過大。	The atlas project file is too large.	アトラスプロジェクトが大きすぎます。	아틀라스 프로젝트 파일이 너무 큽니다.	Die Atlasprojektdatei ist zu groß.	Le fichier du projet d’atlas est trop volumineux.
+请使用 .uyatlas 后缀保存图集工程。	請使用 .uyatlas 副檔名儲存圖集工程。	Save the atlas project with the .uyatlas extension.	アトラスプロジェクトは .uyatlas 拡張子で保存してください。	아틀라스 프로젝트를 .uyatlas 확장자로 저장하세요.	Speichern Sie das Atlasprojekt mit der Endung .uyatlas.	Enregistrez le projet d’atlas avec l’extension .uyatlas.
+图集工程已在磁盘更改，请另存为或重新打开。	圖集工程已在磁碟上變更，請另存新檔或重新開啟。	The atlas project changed on disk. Save a copy or reopen it.	ディスク上のアトラスプロジェクトが変更されました。別名で保存するか開き直してください。	디스크의 아틀라스 프로젝트가 변경되었습니다. 다른 이름으로 저장하거나 다시 여세요.	Das Atlasprojekt wurde auf dem Datenträger geändert. Speichern Sie eine Kopie oder öffnen Sie es erneut.	Le projet d’atlas a changé sur le disque. Enregistrez une copie ou rouvrez-le.
+最小宽	最小寬	Min width	最小幅	최소 너비	Min. Breite	Largeur min.
+最小高	最小高	Min height	最小高さ	최소 높이	Min. Höhe	Hauteur min.
+导出时将 RGB 乘以 Alpha，仅供读取预乘贴图的材质使用。	匯出時將 RGB 乘以 Alpha，僅供讀取預乘貼圖的材質使用。	Multiply RGB by alpha on export. Use with materials that expect premultiplied textures.	書き出し時に RGB にアルファを乗算します。乗算済みテクスチャ用のマテリアルで使用してください。	내보낼 때 RGB에 알파를 곱합니다. 프리멀티플라이드 텍스처용 머티리얼에 사용하세요.	Multipliziert RGB beim Export mit Alpha. Für Materialien, die vormultiplizierte Texturen erwarten.	Multiplie le RVB par l’alpha à l’export. À utiliser avec des matériaux prévus pour les textures prémultipliées.
+最大宽	最大寬	Max width	最大幅	최대 너비	Max. Breite	Largeur max.
+最大高	最大高	Max height	最大高さ	최대 높이	Max. Höhe	Hauteur max.
+4 的倍数	4 的倍數	Multiple of 4	4 の倍数	4의 배수	Vielfaches von 4	Multiple de 4
+正方形	正方形	Square	正方形	정사각형	Quadratisch	Carré
+2 的幂	2 的冪	Power of two	2 の累乗	2의 거듭제곱	Zweierpotenz	Puissance de 2
+图片无法装入单张图集，请调整最大宽高、尺寸规则或素材数量。	圖片無法裝入單張圖集，請調整最大寬高、尺寸規則或素材數量。	The images do not fit in one atlas. Adjust the width and height limits, size rule or number of images.	画像が1枚のアトラスに収まりません。最大幅・高さ、サイズ制約、または画像数を調整してください。	이미지가 한 아틀라스에 들어가지 않습니다. 최대 너비와 높이, 크기 규칙 또는 이미지 수를 조정하세요.	Die Bilder passen nicht in einen Atlas. Passen Sie die maximale Breite und Höhe, die Größenregel oder die Bildanzahl an.	Les images ne tiennent pas dans un atlas. Ajustez la largeur et la hauteur maximales, la contrainte de taille ou le nombre d’images.
+请先添加图片。	請先加入圖片。	Add images first.	先に画像を追加してください。	먼저 이미지를 추가하세요.	Zuerst Bilder hinzufügen.	Ajoutez d’abord des images.
+单张图集最多支持 4096 张图片。	單張圖集最多支援 4096 張圖片。	An atlas supports up to 4096 images.	1 枚のアトラスには最大 4096 枚の画像を格納できます。	아틀라스 하나에 이미지 최대 4096장을 담을 수 있습니다.	Ein Atlas unterstützt bis zu 4096 Bilder.	Un atlas peut contenir jusqu’à 4096 images.
+排布算法	排布演算法	Packing algorithm	配置アルゴリズム	배치 알고리즘	Packalgorithmus	Algorithme de placement
+MaxRects 自动择优	MaxRects 自動擇優	MaxRects – Auto	MaxRects 自動選択	MaxRects 자동 선택	MaxRects – Automatisch	MaxRects – Automatique
+MaxRects 短边优先	MaxRects 短邊優先	MaxRects – Best short side fit	MaxRects 短辺優先	MaxRects 짧은 변 우선	MaxRects – Kurze Seite	MaxRects – Côté court
+MaxRects 面积优先	MaxRects 面積優先	MaxRects – Best area fit	MaxRects 面積優先	MaxRects 면적 우선	MaxRects – Beste Fläche	MaxRects – Aire minimale
+MaxRects 左下优先	MaxRects 左下優先	MaxRects – Bottom left	MaxRects 左下優先	MaxRects 왼쪽 아래 우선	MaxRects – Unten links	MaxRects – Bas gauche
+快速矩形排布	快速矩形排布	Fast rectangle packing	高速矩形配置	빠른 사각형 배치	Schnelle Rechteckpackung	Placement rectangulaire rapide
+Polygon 轮廓排布	Polygon 輪廓排布	Polygon packing	ポリゴン配置	폴리곤 배치	Polygonpackung	Placement polygonal
+每个精灵最大顶点数	每個精靈最大頂點數	Max vertices per sprite	スプライトごとの最大頂点数	스프라이트당 최대 정점 수	Max. Eckpunkte pro Sprite	Sommets max. par sprite
+单独设置当前精灵	單獨設定目前精靈	Override for selected sprite	選択中のスプライトに個別設定	선택한 스프라이트에 개별 설정	Für ausgewähltes Sprite anpassen	Personnaliser le sprite sélectionné
+顶点数	頂點數	Vertices	頂点数	정점 수	Eckpunkte	Sommets
+屏幕预览已中断	螢幕預覽已中斷	Screen preview interrupted	画面プレビューが中断されました	화면 미리보기가 중단되었습니다	Bildschirmvorschau unterbrochen	Aperçu de l’écran interrompu
+画中画预览已中断	子母畫面預覽已中斷	Picture-in-picture preview interrupted	ピクチャーインピクチャーのプレビューが中断されました	화면 속 화면 미리보기가 중단되었습니다	Bild-in-Bild-Vorschau unterbrochen	Aperçu de l’incrustation interrompu
 拆分序列	拆分序列	Split sheet	シート分割	시트 분할	Bild aufteilen	Découper la planche
 制作序列	製作序列	Create sheet	シート作成	시트 만들기	Bildraster erstellen	Créer une planche
 列数	欄數	Columns	列数	열 수	Spalten	Colonnes
@@ -1201,6 +1249,12 @@ PNG 已保存，但 tpsheet 保存失败	PNG 已儲存，但 tpsheet 儲存失�
 • 制作可同时导出 Unity tpsheet，记录实际图片矩形、名称与中心 Pivot	• 製作可同時匯出 Unity tpsheet，記錄實際圖片矩形、名稱與中心 Pivot	• Composition can export Unity tpsheet with actual sprite rectangles, names and center pivots	• 作成時にUnity tpsheetを同時出力、実矩形・名前・中央Pivotを記録	• 제작 시 Unity tpsheet 동시 출력, 실제 사각형·이름·중앙 Pivot 기록	• Erstellung exportiert optional Unity-tpsheet mit Bildrechtecken, Namen und zentralen Pivots	• Assemblage avec export Unity tpsheet : rectangles réels, noms et pivots centraux
 • 排列候选移至自动排列下方，模式 Tab 保持复选框后同一行	• 排列候選移至自動排列下方，模式 Tab 保持複選框後同一行	• Layout candidates sit below automatic layout; mode tabs stay beside its checkbox	• 配置候補を自動配置の直下へ、モードタブはチェックの右側同一行を維持	• 배치 후보를 자동 배치 아래로 이동, 모드 탭은 체크박스 옆 같은 줄 유지	• Kandidaten unter automatischer Anordnung, Modus-Tabs weiter neben dem Kontrollkästchen	• Choix de grille sous la disposition automatique, onglets toujours à côté de la case
 自动加入	自動加入	Auto add	自動追加	자동 추가	Automatisch hinzufügen	Ajouter automatiquement
+当前数量	目前數量	Count	現在の件数	현재 개수	Anzahl	Nombre
+目录文件	目錄檔案	Folder files	フォルダー内の画像	폴더 파일	Ordnerinhalt	Fichiers du dossier
+包含子目录	包含子目錄	Include subfolders	サブフォルダーを含める	하위 폴더 포함	Unterordner einbeziehen	Inclure les sous-dossiers
+加入当前图片所在目录中的所有支持图片。	加入目前圖片所在目錄中的所有支援圖片。	Add all supported images from the open image’s folder.	開いている画像のフォルダーにある対応画像をすべて追加します。	현재 이미지가 있는 폴더에서 지원하는 이미지를 모두 추가합니다.	Alle unterstützten Bilder aus dem Ordner des geöffneten Bildes hinzufügen.	Ajouter toutes les images prises en charge du dossier de l’image ouverte.
+可拖入图片或目录，勾选「包含子目录」可递归加入图片。	可拖入圖片或目錄，勾選「包含子目錄」可遞迴加入圖片。	Drop images or folders here. Enable “Include subfolders” to add images recursively.	画像やフォルダーをドロップできます。「サブフォルダーを含める」で下位の画像も追加します。	이미지나 폴더를 끌어 놓으세요. 중첩된 이미지도 추가하려면 ‘하위 폴더 포함’을 켜세요.	Bilder oder Ordner hier ablegen. „Unterordner einbeziehen“ fügt auch tiefer liegende Bilder hinzu.	Déposez des images ou des dossiers ici. Activez « Inclure les sous-dossiers » pour parcourir toute l’arborescence.
+已跳过不支持的项目。	已略過不支援的項目。	Unsupported items were skipped.	未対応の項目をスキップしました。	지원하지 않는 항목을 건너뛰었습니다.	Nicht unterstützte Einträge wurden übersprungen.	Les éléments non pris en charge ont été ignorés.
 已自动加入	已自動加入	Automatically added	自動追加済み	자동 추가됨	Automatisch hinzugefügt	Ajout automatique
 当前文件名没有数字序号，无法自动匹配同组图片。	目前檔名沒有數字序號，無法自動比對同組圖片。	The current filename has no numeric sequence to match.	現在のファイル名に連番数字がなく、自動照合できません。	현재 파일명에 숫자 번호가 없어 자동 일치할 수 없습니다.	Dateiname enthält keine Nummer für den automatischen Abgleich.	Le nom actuel ne contient aucun numéro à rechercher.
 按当前打开图片的数字序号规则查找同目录同扩展名图片，去重后按自然升序排列。	按目前開啟圖片的數字序號規則尋找同目錄同副檔名圖片，去重後按自然升冪排列。	Find matching numbered images in the current image’s folder with the same extension, skip existing files and sort naturally.	現在画像と同フォルダー・拡張子の連番を検索し、重複を除き自然順で並べます。	현재 이미지와 같은 폴더·확장자의 번호 규칙으로 검색, 중복 제외 후 자연 오름차순 정렬.	Passende Nummern im selben Ordner mit gleicher Erweiterung suchen, vorhandene Dateien überspringen und natürlich sortieren.	Cherche la même séquence dans le dossier et la même extension, sans doublons, puis trie naturellement.
@@ -1602,6 +1656,7 @@ PNG 优化完成：修改 {0}，无需修改 {1}，失败 {2}	PNG 最佳化完�
 移除 PNG 中的 iTXt 元信息。	移除 PNG 中的 iTXt 中繼資料。	Remove iTXt metadata from PNG files.	PNG の iTXt メタデータを削除します。	PNG에서 iTXt 메타데이터를 제거합니다.	iTXt-Metadaten aus PNGs entfernen.	Supprimer les métadonnées iTXt des fichiers PNG.
 仅当静态 PNG 为 32 位 RGBA 且所有像素的 Alpha 都是 255（完全不透明）时，才移除 Alpha 通道。	僅當靜態 PNG 為 32 位元 RGBA，且所有像素的 Alpha 均為 255（完全不透明）時，才移除 Alpha 色版。	Remove the alpha channel only from static 32-bit RGBA PNGs where every pixel has an alpha value of 255 (fully opaque).	静止 PNG が 32 ビット RGBA で、すべての画素のアルファ値が 255（完全に不透明）の場合にのみ、アルファチャンネルを削除します。	32비트 RGBA 정적 PNG에서 모든 픽셀의 알파 값이 255(완전 불투명)일 때만 알파 채널을 제거합니다.	Den Alphakanal nur bei statischen 32-Bit-RGBA-PNGs entfernen, deren Pixel alle den Alphawert 255 haben (vollständig deckend).	Supprimer le canal alpha uniquement pour les PNG statiques RGBA 32 bits dont tous les pixels ont une valeur alpha de 255 (opacité totale).
 去除Alpha通道和iTXt元信息	移除 Alpha 色版和 iTXt 中繼資料	Remove the alpha channel and iTXt metadata	アルファチャンネルと iTXt メタデータを削除	알파 채널과 iTXt 메타데이터 제거	Alphakanal und iTXt-Metadaten entfernen	Supprimer le canal alpha et les métadonnées iTXt
+填充透明像素的颜色并原位保存，可撤销。	填入透明像素的顏色並覆寫原檔，可復原。	Fill transparent pixels with edge colors and save in place. You can undo this change.	透明ピクセルに境界の色を広げ、元のファイルに保存します。元に戻せます。	투명 픽셀에 가장자리 색을 채워 원본에 저장합니다. 실행 취소할 수 있습니다.	Transparente Pixel mit Randfarben füllen und die Originaldatei speichern. Der Vorgang kann rückgängig gemacht werden.	Étend les couleurs des bords aux pixels transparents et enregistre le fichier sur place. Cette action peut être annulée.
 PNG 批量优化报告	PNG 批次最佳化報告	PNG Batch Optimization Report	PNG 一括最適化レポート	PNG 일괄 최적화 보고서	Bericht zur PNG-Stapeloptimierung	Rapport d’optimisation PNG par lot
 仅去除 Alpha 通道	僅移除 Alpha 色版	Alpha channel removed only	アルファチャンネルのみ削除	알파 채널만 제거	Nur Alphakanal entfernt	Canal alpha seul supprimé
 仅清理 iTXt 元信息	僅清理 iTXt 中繼資料	iTXt metadata removed only	iTXt メタデータのみ削除	iTXt 메타데이터만 제거	Nur iTXt-Metadaten entfernt	Métadonnées iTXt seules supprimées
@@ -1849,8 +1904,6 @@ GPU 运行库正在使用中，请先关闭实时字幕及翻译，并等待字�
 
 稍早译文	稍早譯文	Earlier translation	少し前の訳文	이전 번역	Frühere Übersetzung	Traduction précédente
 
-平滑显示	平滑顯示	Smooth	なめらかに表示	부드럽게 표시	Glatt	Lissé
-像素显示	像素顯示	Pixelated	ピクセル表示	픽셀 표시	Pixelig	Pixellisé
 
 安装 / 校验运行库	安裝 / 校驗執行庫	Install / verify runtime	ランタイムをインストール／検証	런타임 설치 / 검증	Laufzeit installieren / prüfen	Installer / vérifier le moteur
 使用此版本	使用此版本	Use this version	この版を使用	이 버전 사용	Diese Version verwenden	Utiliser cette version
@@ -2650,3 +2703,17 @@ UI 布局层级无效	UI 版面層級無效	Invalid UI layout hierarchy	UI レ�
 {0} 已被「{1}」占用，再次点击按钮撤销。	{0} 已被「{1}」使用，再次點擊按鈕撤銷。	{0} is assigned to {1}. Click the button again to cancel this reassignment.	{0} は「{1}」に割り当て済みです。ボタンをもう一度クリックすると変更を取り消せます。	{0} 키는 이미 ‘{1}’에 지정되어 있습니다. 버튼을 다시 클릭하면 변경을 취소합니다.	{0} ist bereits „{1}“ zugewiesen. Klicken Sie erneut auf die Schaltfläche, um die Neuzuweisung abzubrechen.	{0} est déjà attribué à « {1} ». Cliquez de nouveau sur le bouton pour annuler la réattribution.
 无法保存快捷键设置。	無法儲存快捷鍵設定。	Could not save keyboard shortcuts.	ショートカットを保存できませんでした。	단축키를 저장할 수 없습니다.	Tastenkürzel konnten nicht gespeichert werden.	Impossible d’enregistrer les raccourcis clavier.
 镜像	鏡像	Mirror	ミラー	미러링	Spiegeln	Miroir
+修改尺寸	修改尺寸	Resize	サイズ変更	크기 변경	Größe ändern	Redimensionner
+修改画布尺寸	修改畫布尺寸	Resize Tile canvas	Tile キャンバスのサイズ変更	Tile 캔버스 크기 변경	Tile-Leinwandgröße ändern	Redimensionner le canevas Tile
+全部格子、图层、蒙版和工程素材将按中心调整。平铺接缝可能改变。	所有格子、圖層、遮色片和專案素材都會以中心為基準調整。平鋪接縫可能改變。	All cells, layers, masks and project materials will be resized around their centers. Tile seams may change.	すべてのセル、レイヤー、マスク、プロジェクト素材を中央基準で調整します。タイルの継ぎ目が変わる場合があります。	모든 셀, 레이어, 마스크와 프로젝트 소재를 중심 기준으로 조정합니다. 타일 이음새가 달라질 수 있습니다.	Alle Zellen, Ebenen, Masken und Projektmaterialien werden von der Mitte aus angepasst. Kachelübergänge können sich ändern.	Toutes les cellules, les calques, les masques et les ressources du projet seront redimensionnés autour de leur centre. Les raccords peuvent changer.
+缩小会裁去新边界外的像素和蒙版内容。	縮小會裁去新邊界外的像素和遮色片內容。	Shrinking crops pixels and mask data outside the new bounds.	縮小すると、新しい境界の外側にあるピクセルとマスクが切り落とされます。	축소하면 새 경계 밖의 픽셀과 마스크 내용이 잘립니다.	Beim Verkleinern werden Pixel und Maskeninhalte außerhalb der neuen Grenzen abgeschnitten.	Réduire le canevas supprime les pixels et le contenu des masques situés hors des nouvelles limites.
+扩展区域透明，已有像素保持原大小。	擴展區域透明，現有像素保持原大小。	Added canvas space is transparent. Existing pixels keep their size.	拡張部分は透明になり、既存のピクセルは元の大きさを保ちます。	확장 영역은 투명하며 기존 픽셀 크기는 유지됩니다.	Neue Leinwandbereiche sind transparent. Vorhandene Pixel behalten ihre Größe.	L’espace ajouté est transparent. Les pixels existants gardent leur taille.
+此修改可撤销，保存工程后写入文件。	此修改可復原，儲存專案後才會寫入檔案。	You can undo this change. Saving the project writes it to disk.	この変更は元に戻せます。プロジェクトを保存するとファイルに反映されます。	이 변경은 실행 취소할 수 있습니다. 프로젝트를 저장하면 파일에 반영됩니다.	Diese Änderung lässt sich rückgängig machen. Sie wird beim Speichern des Projekts in die Datei geschrieben.	Cette modification peut être annulée. Elle est écrite dans le fichier lors de l’enregistrement du projet.
+当前像素选区将被清除。	目前的像素選取範圍將被清除。	The current pixel selection will be cleared.	現在のピクセル選択は解除されます。	현재 픽셀 선택 영역이 해제됩니다.	Die aktuelle Pixelauswahl wird aufgehoben.	La sélection de pixels sera effacée.
+智能对象内容只读。	智慧型物件內容唯讀。	Smart object contents are read-only.	スマートオブジェクトの内容は読み取り専用です。	고급 개체 내용은 읽기 전용입니다.	Der Inhalt des Smartobjekts ist schreibgeschützt.	Le contenu de l’objet dynamique est en lecture seule.
+栅格化智能对象	點陣化智慧型物件	Rasterize smart object	スマートオブジェクトをラスタライズ	고급 개체 래스터화	Smartobjekt rastern	Pixelliser l’objet dynamique
+栅格化	點陣化	Rasterize	ラスタライズ	래스터화	Rastern	Pixelliser
+将以当前画布内的像素替换此智能对象。保存后，该图层将失去与源内容的关联。此操作可撤销。	將以目前畫布內的像素取代此智慧型物件。儲存後，此圖層將失去與來源內容的關聯。此操作可復原。	This replaces the smart object with its pixels inside the current canvas. Saving removes the layer’s connection to its source. You can undo this change.	現在のキャンバス内のピクセルでスマートオブジェクトを置き換えます。保存すると、このレイヤーと元の内容の関連付けが失われます。この操作は元に戻せます。	현재 캔버스 안의 픽셀로 고급 개체를 대체합니다. 저장하면 이 레이어와 원본의 연결이 해제됩니다. 이 작업은 실행 취소할 수 있습니다.	Das Smartobjekt wird durch seine Pixel innerhalb der aktuellen Arbeitsfläche ersetzt. Beim Speichern verliert die Ebene die Verbindung zur Quelle. Diese Änderung lässt sich rückgängig machen.	Les pixels dans la zone de travail remplacent cet objet dynamique. Une fois enregistré, le calque perd son lien avec la source. Vous pouvez annuler cette opération.
+无法完整保留智能对象，已停止写入 PSD。	無法完整保留智慧型物件，已停止寫入 PSD。	PSD saving stopped because the smart object could not be preserved.	スマートオブジェクトを保持できないため、PSD の保存を中止しました。	고급 개체를 보존할 수 없어 PSD 저장을 중단했습니다.	Das Speichern der PSD wurde gestoppt, da das Smartobjekt nicht erhalten werden konnte.	L’enregistrement du PSD a été interrompu car l’objet dynamique ne pouvait pas être conservé.
+此操作需要先栅格化智能对象。	此操作需要先點陣化智慧型物件。	Rasterize the smart object before using this operation.	この操作にはスマートオブジェクトのラスタライズが必要です。	이 작업을 하려면 먼저 고급 개체를 래스터화하세요.	Für diesen Vorgang muss das Smartobjekt zuerst gerastert werden.	Pixellisez d’abord l’objet dynamique pour effectuer cette opération.
+PSD（保留智能对象）	PSD（保留智慧型物件）	PSD (preserve smart objects)	PSD（スマートオブジェクトを保持）	PSD(고급 개체 유지)	PSD (Smartobjekte erhalten)	PSD (conserver les objets dynamiques)

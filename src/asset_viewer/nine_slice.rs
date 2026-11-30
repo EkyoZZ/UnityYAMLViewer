@@ -12,7 +12,7 @@ impl Mode {
 impl Treatment {
     fn label(self) -> &'static str {match self {Self::Stretch=>"拉伸",Self::Repeat=>"重复"}}
 }
-struct Preview {request:Request,plan:Plan,pixels:Arc<image::RgbaImage>,texture:egui::TextureHandle,mask_color:Color32,trials:Vec<Trial>}
+struct Preview {request:Request,plan:Plan,pixels:Arc<image::RgbaImage>,texture:super::CanvasTexture,mask_color:Color32,trials:Vec<Trial>}
 struct Generated {submitted:Request,request:Request,plan:Plan,pixels:Arc<image::RgbaImage>,display:egui::ColorImage,mask_color:Color32,trials:Vec<Trial>}
 fn replace_button(label:&str)->egui::Button<'_> {
     let green=Color32::from_rgb(30,150,85);
@@ -202,7 +202,7 @@ impl Editor {
     pub fn release(&mut self) {
         self.result=None;self.pending=None;self.failed=None;self.initialized=false;self.metadata=None;self.original_borders=None;self.confirm=false;self.autodetected=false;
     }
-    pub fn show(&mut self,ctx:&egui::Context,path:&Path,source:&Arc<image::RgbaImage>,original_texture:&egui::TextureHandle)->bool {
+    pub fn show(&mut self,ctx:&egui::Context,path:&Path,source:&Arc<image::RgbaImage>,original_texture:&super::CanvasTexture)->bool {
         if let Some(receiver)=&self.operation {
             match receiver.try_recv() {
                 Ok(result)=>{self.status=result.message;self.operation=None;self.confirm=false;if result.changed {self.release();self.request.borders=None;return true;}}
@@ -225,7 +225,7 @@ impl Editor {
                 Ok(generated)=>{
                     if generated.submitted==self.request {
                         if generated.submitted.automatic {self.request=generated.request.clone();self.autodetected=true;self.manual=false;}
-                        self.result=Some(Arc::new(Preview {request:generated.request,plan:generated.plan,pixels:generated.pixels,texture:ctx.load_texture("nine_slice_result",generated.display,egui::TextureOptions::NEAREST),mask_color:generated.mask_color,trials:generated.trials}));
+                        self.result=Some(Arc::new(Preview {request:generated.request,plan:generated.plan,pixels:generated.pixels,texture:super::CanvasTexture::new(generated.display),mask_color:generated.mask_color,trials:generated.trials}));
                     }
                     self.pending=None;
                 }
@@ -401,7 +401,7 @@ impl Editor {
                     let rect=egui::Rect::from_center_size(area.center(),fitted(pw,ph,(area.width()-2.*side_margin).max(1.),area.height()-76.));preview_background(column,rect,&self.background,self.background_color);
                     let texture=if index==0 {Some(original_texture)}else{preview.as_ref().map(|r|&r.texture)};
                     if let Some(texture)=texture {
-                        column.painter().image(texture.id(),rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),Color32::WHITE);
+                        texture.paint(column.painter(),rect);
                         if let Some(plan)=plan {
                             if index==0 {let color=if automatic {preview.as_ref().unwrap().mask_color}else{Color32::from_rgba_unmultiplied(240,35,45,135)};removed_mask(column,rect,plan,color);repeat_outline(column,rect,plan);}
                             guides(column,rect,pw,ph,if index==1 {plan.borders()}else{plan.source_borders()},preview.as_ref().unwrap().request.direction);

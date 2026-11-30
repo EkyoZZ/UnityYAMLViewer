@@ -950,7 +950,11 @@ impl Editor {
     pub(super) fn rasterize_text(&mut self, index: usize) {
         if self.text_unlocked(index) && self.layers[index].settings.text.is_some() {
             self.record_layer_change();
-            self.layers[index].settings.text = None;
+            let p = &mut self.layers[index].settings;
+            p.text = None;
+            p.psd_native_text = false;
+            p.psd_tysh = None;
+            p.psd_text_count = 0;
         }
     }
     pub(super) fn text_dialog_ui(&mut self, ui: &egui::Ui) {

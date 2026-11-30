@@ -85,11 +85,11 @@ pub(super) struct Preview {
     editor:super::office_preview::Editor,
     cancel:Arc<std::sync::atomic::AtomicBool>,
     source:Option<Arc<Vec<u8>>>, pending:Option<mpsc::Receiver<Result<Rendered,String>>>,
-    texture:Option<egui::TextureHandle>,size:Option<egui::Vec2>,page:usize,count:usize,
+    texture:Option<super::CanvasTexture>,size:Option<egui::Vec2>,page:usize,count:usize,
     zoom:Option<f32>,fit_width:bool,pan:egui::Vec2,error:Option<String>,retry_requested:bool,
     auto_page:bool,loop_pages:bool,interval:Option<f64>,elapsed:f64,last_tick:Option<f64>,reload_requested:bool,
     displayed_page:Option<usize>,pending_since:Option<std::time::Instant>,
-    transition:usize,fade:Option<(egui::TextureHandle,f64,f32)>,
+    transition:usize,fade:Option<(super::CanvasTexture,f64,f32)>,
     save_pending:Option<mpsc::Receiver<Result<Option<std::path::PathBuf>,String>>>,
     save_status:Option<Result<std::path::PathBuf,String>>,
 }
@@ -128,7 +128,7 @@ impl Preview {
                 if self.displayed_page!=Some(r.page){self.pan=egui::Vec2::ZERO;}
                 self.displayed_page=Some(r.page);
                 self.source=Some(r.source);self.page=r.page;self.count=r.count;self.size=Some(r.size);
-                self.texture=Some(ui.ctx().load_texture(format!("pdf:{}",path.display()),r.image,egui::TextureOptions::LINEAR));self.error=None;
+                self.texture=Some(super::CanvasTexture::new(r.image));self.error=None;
             },Err(e)=>self.error=Some(e)}},
             Err(mpsc::TryRecvError::Disconnected)=>{self.pending=None;self.error=Some(tr("PDFium 任务中断").into());},_=>{}
         }}
@@ -267,21 +267,21 @@ impl Preview {
                 let offset=egui::vec2(rect.width()*direction,0.0);
                 let clipped=page_painter.with_clip_rect(rect.intersect(canvas).intersect(ui.clip_rect()));
                 let old_rect=if self.transition==3{rect.translate(-offset*progress)}else{rect};
-                clipped.image(previous.id(),old_rect,uv,Color32::WHITE);
+                previous.paint(&clipped,old_rect);
                 match self.transition{
-                    2|3=>{clipped.image(texture.id(),rect.translate(offset*(1.0-progress)),uv,Color32::WHITE);},
+                    2|3=>{texture.paint(&clipped,rect.translate(offset*(1.0-progress)));},
                     4=>{
                         let mut reveal=rect;
                         if *direction>0.0{reveal.max.x=rect.left()+rect.width()*progress;}else{reveal.min.x=rect.right()-rect.width()*progress;}
-                        clipped.with_clip_rect(reveal.intersect(clipped.clip_rect())).image(texture.id(),rect,uv,Color32::WHITE);
+                        texture.paint(&clipped.with_clip_rect(reveal.intersect(clipped.clip_rect())),rect);
                     },
                     _=>{
                         let new_rect=if self.transition==5{egui::Rect::from_center_size(rect.center(),rect.size()*(0.96+0.04*progress))}else{rect};
                         // Source-over of the new page gives a continuous dissolve.
-                        clipped.image(texture.id(),new_rect,uv,Color32::from_white_alpha((progress*255.0).round() as u8));
+                        texture.paint_region(&clipped,new_rect,uv,Color32::from_white_alpha((progress*255.0).round() as u8));
                     }
                 }
-            }else{page_painter.image(texture.id(),rect,uv,Color32::WHITE);}
+            }else{texture.paint(&page_painter,rect);}
         }
         if self.fade.is_some(){ui.ctx().request_repaint();}
         if show_spinner{ui.put(egui::Rect::from_min_size(canvas.min+egui::vec2(8.0,8.0),egui::Vec2::splat(20.0)),egui::Spinner::new());}

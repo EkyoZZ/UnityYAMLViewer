@@ -414,6 +414,9 @@ impl Editor {
     }
 
     pub(super) fn fill_selection_with_color(&mut self, ink: [u8; 4]) {
+        if !self.mask_editing && self.layers.get(self.active_layer).is_some_and(|l| l.settings.vector.is_some()) {
+            return;
+        }
         self.fill_selection_pixels(ink, self.soft_brush);
     }
 
@@ -501,4 +504,34 @@ fn fill_without_selection_colors_the_entire_layer_and_can_undo() {
     assert!(editor.pixels.pixels().all(|pixel| pixel.0 == editor.color));
     editor.history(false);
     assert!(editor.pixels.pixels().all(|pixel| pixel[3] == 0));
+}
+
+#[cfg(test)]
+#[test]
+fn brush_select_all_then_fill_shortcuts_follow_event_order() {
+    let mut editor = Editor::default();
+    editor.init_image(&RgbaImage::new(5, 3));
+    editor.tool = Tool::Brush;
+    editor.color = [250, 30, 90, 255];
+    editor.drawing_background = [20, 40, 100, 255];
+    editor.selection.mask = Some([(0, 0, 0)].into_iter().collect());
+    let ctx = egui::Context::default();
+    let key = |key, modifiers| egui::Event::Key { key, modifiers, physical_key: None, pressed: true, repeat: false };
+    for (modifiers, expected) in [(egui::Modifiers::ALT, editor.color), (egui::Modifiers::CTRL, editor.drawing_background)] {
+        let input = egui::RawInput {
+            focused: true,
+            events: vec![key(egui::Key::A, egui::Modifiers::CTRL), key(egui::Key::Delete, modifiers)],
+            ..Default::default()
+        };
+        let _ = ctx.run(input, |ctx| editor.tool_shortcuts(ctx));
+        assert!(editor.pixels.pixels().all(|p| p.0 == expected), "expected {expected:?}, pixels {:?}, selected {:?}, message {}", editor.pixels.as_raw(), editor.selection.mask.as_ref().map(|m| m.len()), editor.message);
+        assert_eq!(editor.selection.mask.as_ref().unwrap().len(), 15);
+        let releases = [egui::Key::A, egui::Key::Delete].map(|key| egui::Event::Key {
+            key, modifiers: egui::Modifiers::NONE, physical_key: None, pressed: false, repeat: false,
+        });
+        let _ = ctx.run(egui::RawInput { events: releases.into(), ..Default::default() }, |ctx| editor.tool_shortcuts(ctx));
+    }
+    editor.layers[0].locked = true;
+    editor.fill_selection_color();
+    assert_eq!(editor.pixels.get_pixel(0, 0).0, editor.drawing_background);
 }

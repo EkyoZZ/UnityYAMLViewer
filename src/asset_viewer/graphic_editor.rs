@@ -1,5 +1,6 @@
 //! Single-layer Tile sets, lattice-mapped painting and live raised/flat repeats.
 use crate::localization::tr;
+use super::CanvasTexture;
 use eframe::egui::{self, Color32, Pos2, Rect, Vec2};
 use image::{Rgba, RgbaImage};
 use std::path::Path;
@@ -19,6 +20,7 @@ mod layer_drop;
 mod split;
 mod png_export;
 mod image_size;
+mod tile_size;
 mod guides;
 mod vector;
 mod text_layer;
@@ -412,7 +414,7 @@ fn toolbar_offset_inside(offset:Vec2,size:Vec2,area:Rect)->Vec2 {
 }
 #[derive(serde::Serialize,serde::Deserialize)]
 struct ToolbarSettings { offset:[f32;2], #[serde(default)] horizontal:bool }
-fn editor_confirmation(
+pub(super) fn editor_confirmation(
     ui: &egui::Ui,
     modal: egui::Modal,
     title: &str,
@@ -499,6 +501,7 @@ impl Default for ToolbarPlacement {
 pub(super) struct Editor {
     image_alpha: bool,
     image_size_draft: Option<image_size::Draft>,
+    pending_tile_size: Option<[u32; 2]>,
     split_preview: bool,
     split_grid: [usize; 2],
     plain_image:bool,
@@ -510,6 +513,9 @@ pub(super) struct Editor {
     image_saved_as_merged_psd:bool,
     psd_resources:Vec<u8>,
     psd_patterns: Vec<u8>,
+    pending_smart_rasterize: Option<usize>,
+    smart_composite_only: bool,
+    psd_smart_sources: Vec<Option<Vec<u8>>>,
     image_saved:Option<std::path::PathBuf>,
     rectangle_fill:bool,
     text_dialog:Option<text_layer::Dialog>,
@@ -560,7 +566,7 @@ pub(super) struct Editor {
     columns: usize,
     rows: usize,
     multiple: bool,
-    textures: Vec<egui::TextureHandle>,
+    textures: Vec<CanvasTexture>,
     preview_samples:Vec<RgbaImage>,
     preview_last: Option<(i32, i32)>,
     dirty_texture: bool,
@@ -629,6 +635,8 @@ impl Default for Editor {
         Self {
             split_preview: false, split_grid: [1, 1],
             image_alpha: true, image_size_draft: None,
+            pending_tile_size: None,
+            pending_smart_rasterize: None, smart_composite_only: false, psd_smart_sources: vec![],
             plain_image:false,guides:Default::default(),image_target:None,image_version:None,image_readonly:false,image_source_protected:false,image_saved_as_merged_psd:false,image_saved:None,psd_resources:Vec::new(),psd_patterns:Vec::new(),
             materials: Vec::new(),
             material_drop_status: None,
@@ -869,6 +877,9 @@ impl Editor {
     }
 
     fn layer_editable(&self) -> bool {
+        if self.layers.get(self.active_layer).is_some_and(|l| l.settings.smart.is_some() || (!self.mask_editing && l.settings.psd_native_text)) {
+            return false;
+        }
         self.layers
             .get(self.active_layer)
             .is_none_or(|layer| !layer.locked && !self.ancestor_locked(self.active_layer) && self.ancestors_visible(self.active_layer) && layer.visible && if self.mask_editing{layer.settings.mask.is_some() && layer.settings.vector.as_ref().is_none_or(|v| v.fill.is_some())}else{layer.settings.group_id==0 && !layer.settings.lock_pixels && !self.ancestor_paint_locked(self.active_layer) && layer.settings.adjustment.is_none() && layer.settings.text.is_none() && layer.settings.vector.as_ref().is_none_or(|v| v.fill.is_none())})
@@ -974,18 +985,13 @@ impl Editor {
             self.color = [80, 180, 100, 255];
             self.drawing_background = [0, 0, 0, 255];
         }
-        for (label, value, x, y) in [
-            ("背景色", &mut self.drawing_background, 19., 27.),
-            ("前景色", &mut self.color, 9., 17.),
+        for (label, background, x, y) in [
+            ("背景色", true, 19., 27.),
+            ("前景色", false, 9., 17.),
         ] {
             let swatch = Rect::from_min_size(egui::pos2(rect.left() + x, top + y), Vec2::splat(19.));
             let mut slot = ui.new_child(egui::UiBuilder::new().id_salt(label).max_rect(swatch));
-            if let Some(rgba) = crate::color_property::show_live_swatch(
-                &mut slot, tr(label), value.map(|v| f64::from(v) / 255.), swatch.size(),
-            ) {
-                *value = rgba.map(|v| (v.clamp(0., 1.) * 255.).round() as u8);
-                ui.ctx().request_repaint();
-            }
+            self.drawing_palette(&mut slot, tr(label), background, Some(swatch.size()));
         }
         let swap = Rect::from_min_size(egui::pos2(rect.left() + 24., top), Vec2::splat(16.));
         let response = ui.interact(swap, ui.id().with("swap_drawing_colors"), egui::Sense::click());
@@ -1083,6 +1089,7 @@ impl Editor {
     }
     fn duplicate_layer(&mut self, index: usize, all_cells: bool) {
         if index >= self.layers.len() { return; }
+        if self.layers[index].settings.smart.is_some() { self.message = tr("智能对象内容只读。").into(); return; }
         if self.layers[index].settings.group_id!=0{self.duplicate_group(index);return;}
         let bytes: usize = self.layers.iter().map(|layer|layer.tiles.iter().map(|tile|tile.as_raw().len()).sum::<usize>()+layer.settings.bytes()).sum();
         let added: usize = self.tiles.iter().map(|tile| tile.as_raw().len()).sum::<usize>()+self.layers[index].settings.bytes()+if self.layers[index].settings.adjustment.is_some()&&self.layers[index].settings.mask.is_none()&&self.selection.mask.is_some(){self.tiles.iter().map(|t|t.as_raw().len()/4).sum::<usize>()}else{0};
@@ -1312,6 +1319,12 @@ impl Editor {
                         }
                     }
                     if active&&!self.mask_editing{ui.painter().rect_stroke(rect,1.,egui::Stroke::new(2_f32,ui.visuals().selection.stroke.color),egui::StrokeKind::Inside);}
+                    if self.layers[index].settings.smart.is_some() {
+                        let badge = Rect::from_min_size(rect.right_bottom() - Vec2::splat(13.), Vec2::splat(13.));
+                        ui.painter().rect_filled(badge, 2., ui.visuals().extreme_bg_color);
+                        crate::icons::paint(ui, crate::icons::Icon::TabGroup, badge.shrink(1.), ui.visuals().text_color());
+                        response.clone().on_hover_text(tr("智能对象内容只读。"));
+                    }
                     if let Some(text)=&self.layers[index].settings.text {
                         self.font_samples.tick(ui.ctx());
                         ui.painter().rect_filled(rect, 2., ui.visuals().extreme_bg_color);
@@ -1363,6 +1376,11 @@ impl Editor {
                         select = Some(index);
                     }
                     name_response.context_menu(|ui| {
+                        if self.layers[index].settings.smart.is_some() &&
+                            ui.add_enabled(!locked && !self.ancestor_locked(index), egui::Button::new(tr("栅格化智能对象"))).clicked() {
+                            self.pending_smart_rasterize = Some(index);
+                            ui.close_menu();
+                        }
                         if row_selected && self.selected_layers.len() > 1 {
                             for (action, label, shortcut) in [
                                 (layer_groups::MergeLayers::Selected, "合并图层", Shortcut::Merge),
@@ -1481,7 +1499,9 @@ impl Editor {
         if let Some((index,fx,rect))=detail_toggle{self.toggle_layer_detail(index,fx,rect,ui.ctx().screen_rect());}
         if let Some(action) = merge { self.merge_layers(action); }
         self.layer_detail_ui(ui);
-        if !self.layer_editable() && self.layers[self.active_layer].settings.text.is_none() {
+        if self.layers[self.active_layer].settings.smart.is_some() {
+            ui.small(tr("智能对象内容只读。"));
+        } else if !self.layer_editable() && self.layers[self.active_layer].settings.text.is_none() {
             ui.small(tr("当前图层已锁定或隐藏，不能绘制。"));
         }
     }
@@ -1850,8 +1870,11 @@ impl Editor {
         self.last=None; self.preview_last=None; self.zoom_drag=None; self.merged_zoom_drag=None;
         self.pan_drag=false; self.merged_pan_drag=false;
     }
+    fn canvas_confirmation_open(&self) -> bool {
+        self.pending_tile_size.is_some() || self.pending_smart_rasterize.is_some()
+    }
     fn tool_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.confirm_transform_exit || self.pending_open.is_some()
+        if self.confirm_transform_exit || self.pending_open.is_some() || self.canvas_confirmation_open()
             || self.text_dialog.as_ref().is_some_and(|dialog| dialog.target.is_none())
             || self.inline_text.is_some() || self.path_tool.confirming_conversion()
             || shortcuts::is_open(ctx) || Self::text_input_active(ctx)
@@ -1938,21 +1961,14 @@ impl Editor {
             self.tool = Tool::Text;
             return;
         }
-        if Shortcut::FillBackground.take(ctx, false) {
-            self.fill_selection_with_color(self.drawing_background);
-            return;
-        }
-        if Shortcut::FillForeground.take(ctx, false) {
-            self.fill_selection_color();
+        let commands = Shortcut::take_selection_fills(ctx);
+        if !commands.is_empty() {
+            self.apply_selection_fills(commands);
             return;
         }
         if Shortcut::Delete.take(ctx, false) {
             if self.selection.mask.is_some() { self.delete_selection_pixels(); }
             else { self.request_layer_action(false, self.active_layer); }
-            return;
-        }
-        if Shortcut::SelectAll.take(ctx, false) {
-            self.select_entire_canvas();
             return;
         }
         if Shortcut::Deselect.take(ctx, false) {
@@ -2011,6 +2027,34 @@ impl Editor {
     fn text_input_active(ctx: &egui::Context) -> bool {
         ctx.memory(|memory| memory.focused())
             .is_some_and(|id| egui::TextEdit::load_state(ctx, id).is_some())
+    }
+    fn apply_selection_fills(&mut self, commands: Vec<Shortcut>) {
+        for command in commands {
+            match command {
+                Shortcut::SelectAll => self.select_entire_canvas(),
+                Shortcut::FillForeground => self.fill_selection_color(),
+                Shortcut::FillBackground => self.fill_selection_with_color(self.drawing_background),
+                _ => unreachable!("selection/fill commands only"),
+            }
+        }
+    }
+    fn drawing_palette(&mut self, ui: &mut egui::Ui, label: &str, background: bool, size: Option<Vec2>) {
+        let allow = ui.is_enabled() && !self.confirm_close && self.pending_open.is_none()
+            && !self.canvas_confirmation_open() && self.transform.is_none() && self.inline_text.is_none()
+            && self.text_dialog.is_none() && !self.path_tool.confirming_conversion()
+            && !self.showing_split_guides() && !shortcuts::is_open(ui.ctx());
+        let mut commands = Vec::new();
+        let color = if background { &mut self.drawing_background } else { &mut self.color };
+        crate::color_property::edit_rgba_live(ui, label, color, size, &mut |ctx| {
+            if allow && ctx.input(|i| i.focused && !i.pointer.primary_down()) && !Self::text_input_active(ctx) {
+                commands = Shortcut::take_selection_fills(ctx);
+            }
+        });
+        // Use the updated live color, then repaint the editor that owns this palette.
+        if !commands.is_empty() {
+            self.apply_selection_fills(commands);
+            ui.ctx().request_repaint();
+        }
     }
     fn write_pixel(&mut self, tile: usize, x: u32, y: u32, color: Rgba<u8>) {
         if self.mask_editing {
@@ -2240,7 +2284,7 @@ impl Editor {
             self.mask_editing=state.mask_editing && self.layers[self.active_layer].settings.mask.is_some();
         }
     }
-    fn sync_texture(&mut self, ctx: &egui::Context) {
+    fn sync_texture(&mut self) {
         let editing = self.inline_text.is_some();
         if self.preview_inline_active != editing {
             self.invalidate_textures();
@@ -2285,13 +2329,9 @@ impl Editor {
             self.preview_samples[index]=display.clone();
             let data = tile_preview_image(&display);
             if let Some(texture) = self.textures.get_mut(index) {
-                texture.set(data, egui::TextureOptions::NEAREST);
+                *texture = CanvasTexture::new(data);
             } else {
-                self.textures.push(ctx.load_texture(
-                    format!("pixel-tile-{index}"),
-                    data,
-                    egui::TextureOptions::NEAREST,
-                ));
+                self.textures.push(CanvasTexture::new(data));
             }
         }
         self.dirty_texture = false;
@@ -2630,7 +2670,7 @@ impl Editor {
             }
             self.pan_drag = false;
         }
-        self.sync_texture(ui.ctx());
+        self.sync_texture();
         for row in 0..rows {
             for col in 0..cols {
                 let center =
@@ -2641,12 +2681,7 @@ impl Editor {
                 } else {
                     self.selected
                 };
-                painter.image(
-                    self.textures[index].id(),
-                    rect,
-                    Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
-                    Color32::WHITE,
-                );
+                self.textures[index].paint(&painter, rect);
                 if self.grid || self.hex != 0 {
                     self.tile_outline(&painter, rect, Color32::from_white_alpha(85));
                 }
@@ -3445,14 +3480,9 @@ impl Editor {
         if editable && !ui.input(|i| i.pointer.primary_down()) {
             self.finish_stroke();
         }
-        self.sync_texture(ui.ctx());
+        self.sync_texture();
         for &(rect, ground, index) in &instances {
-            p.image(
-                self.textures[index].id(),
-                rect,
-                Rect::from_min_max(Pos2::ZERO, egui::pos2(1., 1.)),
-                Color32::WHITE,
-            );
+            self.textures[index].paint(&p, rect);
             if self.preview_grid {
                 if self.elevated { Self::outline(&p,ground,self.diamond,Color32::from_white_alpha(65)); }
                 else { self.tile_outline(&p, ground, Color32::from_white_alpha(65)); }
@@ -3625,7 +3655,7 @@ impl Editor {
             }
             if self.tool==Tool::Rectangle{ui.checkbox(&mut self.rectangle_fill,tr("填充"));}
             match self.tool {
-                Tool::Brush => crate::color_property::edit_rgba_live(ui, tr("绘制颜色"), &mut self.color),
+                Tool::Brush => self.drawing_palette(ui, tr("绘制颜色"), false, None),
                 Tool::Eraser => {}
                 _ => {
                     crate::color_property::edit_rgba(ui, tr("绘制颜色"), &mut self.color);
@@ -3950,18 +3980,7 @@ impl Editor {
         if self.hex != 0 { ui.small(tr("六边形宽高为外接矩形尺寸，斜边自动计算。")); }
         self.set_preview_shape(diamond,hex,elevated);
 
-        ui.horizontal_wrapped(|ui| {
-            ui.label(tr("画布尺寸"));
-            ui.add(egui::DragValue::new(&mut self.width).range(2..=MAX_SIDE));
-            ui.label("×");
-            ui.add(egui::DragValue::new(&mut self.height).range(2..=MAX_SIDE));
-            if ui.button(tr("新建空白")).clicked() {
-                self.reset_document(RgbaImage::new(
-                    self.width.div_ceil(if self.hex == 2 {4} else {2}) * if self.hex == 2 {4} else {2},
-                    self.height.div_ceil(if self.hex == 1 {4} else {2}) * if self.hex == 1 {4} else {2},
-                ));
-            }
-        });
+        self.tile_canvas_size_inputs(ui);
         let mut wrap = self.wrap;
         if ui
             .add_enabled(
@@ -4060,13 +4079,14 @@ impl Editor {
             .min_height(500.)
             .scrollable(false)
             .show(ctx, |ui| {
-                if ui.input(|i| i.viewport().close_requested()) { self.finish_transform(true); self.finish_stroke(); }
+                if ui.input(|i| i.viewport().close_requested()) { self.pending_tile_size = None; self.pending_smart_rasterize = None; self.finish_transform(true); self.finish_stroke(); }
                 if (self.changed || other_dirty) && ui.input(|i| i.viewport().close_requested()) {
                     ui.ctx()
                         .send_viewport_cmd(egui::ViewportCommand::CancelClose);
                     self.confirm_close = true;
                 }
-                if !unavailable && !self.confirm_close {
+                if self.canvas_confirmation_open() { ui.disable(); }
+                if !unavailable && !self.confirm_close && !self.canvas_confirmation_open() {
                     self.confirm_inline_text_outside(ui);
                     if self.transform.is_none() && self.text_dialog.is_none() && !shortcuts::is_open(ui.ctx()) && !Self::text_input_active(ui.ctx()) {
                         let save_as = Shortcut::SaveAs.take(ui.ctx(), false);
@@ -4129,12 +4149,12 @@ impl Editor {
                         else if self.plain_image {self.image_controls(ui,path);}
                         else {self.tile_sidebar(ui,path,source);}
                     });
-                if !unavailable && !self.confirm_close
+                if !unavailable && !self.confirm_close && !self.canvas_confirmation_open()
                     && self.pending_open.is_none() && self.transform.is_none() && self.text_dialog.as_ref().is_none_or(|d|d.target.is_some()) {
                     self.layer_file_drop(ui,area);
                 }
                 if unavailable && !self.confirm_close {return;}
-                self.sync_texture(ui.ctx());
+                self.sync_texture();
                 let mut paint = ui.new_child(
                     egui::UiBuilder::new()
                         .id_salt("tile_paint")
@@ -4168,7 +4188,7 @@ impl Editor {
                     ui.checkbox(&mut self.guides.rulers, tr("标尺")).on_hover_text(Shortcut::Rulers.label_key());
                     ui.checkbox(&mut self.guides.visible, tr("辅助线")).on_hover_text(Shortcut::Guides.label_key());
                     if self.has_multiple_slots() { ui.checkbox(&mut self.show_slots,tr("显示 Slot")); }
-                    let fit_shortcut = !unavailable && !self.confirm_close && self.inline_text.is_none()
+                    let fit_shortcut = !unavailable && !self.confirm_close && !self.canvas_confirmation_open() && self.inline_text.is_none()
                         && self.text_dialog.is_none() && !Self::text_input_active(ui.ctx())
                         && !shortcuts::is_open(ui.ctx()) && Shortcut::Fit.take(ui.ctx(), false);
                     if ui.button(tr("适应画布")).on_hover_text(Shortcut::Fit.label_key()).clicked() || fit_shortcut {
@@ -4209,6 +4229,8 @@ impl Editor {
                 }
                 if !self.confirm_close {self.text_dialog_ui(ui);}
                 if !self.confirm_close { self.transform_exit_confirmation(ui); }
+                if !self.confirm_close { self.tile_size_confirmation(ui); }
+                if !self.confirm_close { self.smart_rasterize_confirmation(ui); }
                 if self.confirm_close {
                     let modal_id = egui::Id::new(("pixel_tile_close", path));
                     let modal = egui::Modal::new(modal_id)
@@ -4277,6 +4299,7 @@ impl Editor {
             }
         }
         if !open {
+            self.pending_tile_size = None; self.pending_smart_rasterize = None;
             self.finish_stroke();
             if self.changed || other_dirty {
                 self.confirm_close = true;
@@ -4563,6 +4586,9 @@ mod tests {
             }],..Default::default() },|ctx|e.tool_shortcuts(ctx));
             assert_eq!(e.infinite_view,infinite);
             assert_eq!(e.pan,egui::vec2(50.,30.));
+            let _=ctx.run(egui::RawInput { events:vec![egui::Event::Key {
+                key,physical_key:None,pressed:false,repeat:false,modifiers:egui::Modifiers::NONE,
+            }],..Default::default() },|ctx|e.tool_shortcuts(ctx));
         }
         let _=ctx.run(egui::RawInput { focused:true,events:vec![egui::Event::Key {
             key:egui::Key::H,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE,
@@ -4663,6 +4689,7 @@ mod tests {
     fn preview_move_drag_changes_only_its_own_view() {
         let ctx = egui::Context::default();
         let mut e = tiny(1, 1);
+        e.ensure_layers();
         let before = e.snapshot();
         let mut frame = |events| {
             let _ = ctx.run(egui::RawInput {
@@ -4674,11 +4701,11 @@ mod tests {
         let start = egui::pos2(200., 150.);
         let end = start + egui::vec2(40., 30.);
         frame(vec![egui::Event::PointerMoved(start), egui::Event::PointerButton {
-            pos: start, button: egui::PointerButton::Primary, pressed: true, modifiers: egui::Modifiers::NONE,
+            pos: start, button: egui::PointerButton::Middle, pressed: true, modifiers: egui::Modifiers::NONE,
         }]);
         frame(vec![egui::Event::PointerMoved(end)]);
         frame(vec![egui::Event::PointerButton {
-            pos: end, button: egui::PointerButton::Primary, pressed: false, modifiers: egui::Modifiers::NONE,
+            pos: end, button: egui::PointerButton::Middle, pressed: false, modifiers: egui::Modifiers::NONE,
         }]);
         assert!(e.repeat_pan.length() > 0.);
         assert_eq!(e.pan, Vec2::ZERO);

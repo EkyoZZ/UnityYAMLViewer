@@ -1022,6 +1022,10 @@ impl Editor {
             .iter()
             .flat_map(|&index| self.direct_move_members(index, false))
             .collect();
+        if mode != MergeLayers::Copy && members.iter().any(|&i| self.layers[i].settings.smart.is_some()) {
+            self.message = tr("此操作需要先栅格化智能对象。").into();
+            return;
+        }
         if mode != MergeLayers::Copy
             && members.iter().any(|&index| {
                 self.layers[index].material
@@ -1180,6 +1184,10 @@ impl Editor {
         self.finish_stroke();
         self.sync_layer();
         let members = self.direct_move_members(index, false);
+        if members.iter().any(|&i| self.layers[i].settings.smart.is_some()) {
+            self.message = tr("此操作需要先栅格化智能对象。").into();
+            return;
+        }
         if !self.can_add_layers(&members, 0) {
             self.message = tr("图层数量或内存已达上限，无法导入新图层。").into();
             return;

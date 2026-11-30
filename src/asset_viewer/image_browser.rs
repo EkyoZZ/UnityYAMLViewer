@@ -1,9 +1,85 @@
 //! Docked non-recursive directory filmstrip with on-demand thumbnail decoding.
 use super::*;
 
+const THUMBNAIL_SIDE: f32 = 44.0;
+
+struct Thumbnail<T> {
+    display_size: egui::Vec2,
+    image: T,
+}
+
+fn decode_thumbnail(original: &image::RgbaImage, pixel_limit: u32) -> Thumbnail<egui::ColorImage> {
+    let size = egui::vec2(original.width() as f32, original.height() as f32);
+    let image = bounded_preview(original, pixel_limit);
+    Thumbnail {
+        display_size: size * (THUMBNAIL_SIDE / size.x.max(size.y)),
+        image: egui::ColorImage {
+            size: [image.width() as usize, image.height() as usize],
+            pixels: image.pixels().map(|p| preview_color(p.0)).collect(),
+        },
+    }
+}
+
 #[cfg(test)]
 mod folder_selection_tests {
     use super::*;
+
+    #[test]
+    fn revisiting_cached_images_restores_the_selected_scale_and_center() {
+        use super::super::{Assets,CanvasTexture,ImageTab};
+        let a=PathBuf::from("browse-preview-test/a.png");
+        let b=PathBuf::from("browse-preview-test/b.png");
+        for fit in [false,true] {
+            let ctx=egui::Context::default();
+            let mut assets=Assets::default();
+            assets.set_default_image_fit(fit);
+            assets.browser.owner=a.clone();
+            assets.browser.selected=a.clone();
+            assets.browser.files=vec![a.clone(),b.clone()];
+            assets.browser.multiple=true;
+            for path in [&a,&b] {
+                let mut tab=ImageTab::default();
+                tab.original=Some(std::sync::Arc::new(image::RgbaImage::new(8,4)));
+                tab.texture=Some(CanvasTexture::new(egui::ColorImage::new([8,4],egui::Color32::WHITE)));
+                assets.images.insert(path.clone(),tab);
+            }
+            let draw=|assets:&mut Assets,key:Option<egui::Key>| {
+                let events=key.map(|key|egui::Event::Key{key,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE});
+                let input=egui::RawInput{events:events.into_iter().collect(),screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.,600.))),..Default::default()};
+                let _=ctx.run(input,|ctx|{egui::CentralPanel::default().show(ctx,|ui|assets.show(ui,&a,""));});
+            };
+            draw(&mut assets,None);
+            let tab=assets.images.get_mut(&a).unwrap();
+            tab.canvas.zoom=Some(3.5);tab.canvas.pan=egui::vec2(89.,42.);
+            draw(&mut assets,Some(egui::Key::ArrowLeft)); // Already at the first image.
+            assert_eq!(assets.images[&a].canvas.zoom,Some(3.5));
+            assert_eq!(assets.images[&a].canvas.pan,egui::vec2(89.,42.));
+            draw(&mut assets,Some(egui::Key::ArrowRight));
+            draw(&mut assets,None);
+            assert_eq!(assets.displayed_image.as_ref(),Some(&b));
+            assets.browser.select_from_folder(&a);
+            draw(&mut assets,None);
+            assert_eq!(assets.images[&a].canvas.zoom,(!fit).then_some(1.0));
+            assert_eq!(assets.images[&a].canvas.pan,egui::Vec2::ZERO);
+            assert!(assets.images[&a].texture.is_some());
+        }
+    }
+
+    #[test]
+    fn filmstrip_fits_original_proportions_inside_the_same_square() {
+        for ((w, h), expected) in [
+            ((128, 64), egui::vec2(44.0, 22.0)),
+            ((64, 128), egui::vec2(22.0, 44.0)),
+            ((16, 16), egui::vec2(44.0, 44.0)),
+            ((1000, 4), egui::vec2(44.0, 0.176)),
+        ] {
+            let source = image::RgbaImage::new(w, h);
+            let thumb = decode_thumbnail(&source, 44);
+            assert!((thumb.display_size - expected).length() < 0.001);
+            let expected_pixels = [expected.x.round().max(1.) as usize, expected.y.round().max(1.) as usize];
+            assert_eq!(thumb.image.size, [expected_pixels[0].min(w as usize), expected_pixels[1].min(h as usize)]);
+        }
+    }
 
     #[test]
     fn same_folder_selection_keeps_scan_and_thumbnail_cache() {
@@ -82,8 +158,8 @@ pub(super) struct Browser {
     default_multiple: bool,
     files: Vec<PathBuf>,
     scan: Option<mpsc::Receiver<Result<Vec<PathBuf>, String>>>,
-    pending: Option<mpsc::Receiver<(PathBuf, Result<egui::ColorImage, String>)>>,
-    thumbs: HashMap<PathBuf, Result<egui::TextureHandle, String>>,
+    pending: Option<mpsc::Receiver<(PathBuf, Result<Thumbnail<egui::ColorImage>, String>)>>,
+    thumbs: HashMap<PathBuf, Result<Thumbnail<egui::TextureHandle>, String>>,
     error: Option<String>,
     reveal: bool,
     confirm_optimization: bool,
@@ -106,6 +182,12 @@ impl Browser {
         if self.owner == path {
             self.owner = PathBuf::new();
         }
+    }
+
+    pub(super) fn invalidate_thumbnail(&mut self, path: &Path) {
+        self.thumbs.remove(path);
+        // A thumbnail decoded before the write must not replace its refreshed version.
+        self.pending = None;
     }
 
     pub fn is_multiple(&self) -> bool {
@@ -188,12 +270,13 @@ impl Browser {
             }
             self.thumbs.insert(
                 path.clone(),
-                result.map(|image| {
-                    ui.ctx().load_texture(
+                result.map(|thumb| Thumbnail {
+                    display_size: thumb.display_size,
+                    image: ui.ctx().load_texture(
                         format!("thumb:{}", path.display()),
-                        image,
+                        thumb.image,
                         egui::TextureOptions::LINEAR,
-                    )
+                    ),
                 }),
             );
         }
@@ -445,11 +528,9 @@ impl Browser {
                             response.scroll_to_me(Some(egui::Align::Center));
                         }
                         if ui.is_rect_visible(rect) {
-                            if let Some(Ok(texture)) = self.thumbs.get(file) {
-                                let size = texture.size_vec2();
-                                let scale = (44.0 / size.x).min(44.0 / size.y);
+                            if let Some(Ok(thumb)) = self.thumbs.get(file) {
                                 let image_rect =
-                                    egui::Rect::from_center_size(rect.center(), size * scale);
+                                    egui::Rect::from_center_size(rect.center(), thumb.display_size);
                                 let painter = ui.painter();
                                 let image_rect = image_rect.translate(
                                     image_rect.min.round_to_pixels(painter.pixels_per_point())
@@ -484,7 +565,7 @@ impl Browser {
                                 }
                                 painter.add(egui::Shape::mesh(checker));
                                 ui.painter().image(
-                                    texture.id(),
+                                    thumb.image.id(),
                                     image_rect,
                                     egui::Rect::from_min_max(
                                         egui::Pos2::ZERO,
@@ -530,15 +611,10 @@ impl Browser {
                 let (tx, rx) = mpsc::channel();
                 self.pending = Some(rx);
                 let ctx = ui.ctx().clone();
+                let pixel_limit = (THUMBNAIL_SIDE * ctx.pixels_per_point()).ceil().max(1.0) as u32;
                 std::thread::spawn(move || {
-                    let result = (|| {
-                        let original = load_preview_pixels(&path)?;
-                        let image = image::imageops::thumbnail(&original, 44, 44);
-                        Ok(egui::ColorImage {
-                            size: [image.width() as usize, image.height() as usize],
-                            pixels: image.pixels().map(|p| preview_color(p.0)).collect(),
-                        })
-                    })();
+                    let result = load_preview_pixels(&path)
+                        .map(|original| decode_thumbnail(&original, pixel_limit));
                     let _ = tx.send((path, result));
                     ctx.request_repaint();
                 });

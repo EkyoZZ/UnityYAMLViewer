@@ -594,10 +594,8 @@ pub(super) struct Editor {
     paths: Vec<PathBuf>,
     pending: Option<(u64, mpsc::Receiver<Generated>)>,
     saving: Option<mpsc::Receiver<Result<PathBuf, String>>>,
-    output: Option<Arc<RgbaImage>>,
-    texture: Option<egui::TextureHandle>,
     repeat_output: Option<Arc<RgbaImage>>,
-    repeat_texture: Option<egui::TextureHandle>,
+    repeat_texture: Option<super::CanvasTexture>,
     source: Option<Arc<RgbaImage>>,
     message: String,
     borders: bool,
@@ -611,7 +609,7 @@ pub(super) struct Editor {
     drag_scale: Option<[f32; 2]>,
     effective_gap: Option<[u32; 2]>,
     edit_placements: Vec<Placement>,
-    motif_textures: Vec<egui::TextureHandle>,
+    motif_textures: Vec<super::CanvasTexture>,
     canvas_zoom: f32,
     canvas_pan: egui::Vec2,
     measured_gap: Option<[u32; 2]>,
@@ -623,7 +621,6 @@ impl Editor {
         if ui
             .add_enabled(
                 self.saving.is_none()
-                    && self.output.is_some()
                     && self.repeat_output.is_some()
                     && self.displayed_revision == Some(self.revision)
                     && self.dirty_since.is_none()
@@ -725,7 +722,7 @@ impl Editor {
     }
     fn editor_toolbar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{:.0}%", self.canvas_zoom.max(0.01) * 100.));
+            ui.label(format!("{:.0}%", self.canvas_zoom.max(0.01) * ui.ctx().pixels_per_point() * 100.));
             if ui.small_button(tr("适应窗口")).clicked() {
                 self.canvas_zoom = 0.;
             }
@@ -856,12 +853,7 @@ impl Editor {
                 origin + egui::vec2(p.origin[0] as f32, p.origin[1] as f32) * self.canvas_zoom,
                 egui::vec2(p.size[0] as f32, p.size[1] as f32) * self.canvas_zoom,
             );
-            painter.image(
-                texture.id(),
-                bounds,
-                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-                egui::Color32::WHITE,
-            );
+            texture.paint(&painter, bounds);
             if self.selected == Some(p.cell) {
                 painter.rect_stroke(
                     bounds,
@@ -996,8 +988,6 @@ impl Editor {
     pub fn show(&mut self, ctx: &egui::Context, path: &Path, source: &Arc<RgbaImage>) {
         if !self.active() {
             self.clear_editor_view();
-            self.output = None;
-            self.texture = None;
             self.repeat_output = None;
             self.repeat_texture = None;
             self.placements.clear();
@@ -1012,8 +1002,6 @@ impl Editor {
         {
             self.invalidate();
             self.pending = None;
-            self.output = None;
-            self.texture = None;
             self.repeat_output = None;
             self.repeat_texture = None;
             self.placements.clear();
@@ -1047,10 +1035,8 @@ impl Editor {
                     self.motif_textures = scene
                         .motifs
                         .iter()
-                        .enumerate()
-                        .map(|(index, image)| {
-                            ctx.load_texture(
-                                format!("repeat-motif-{}-{index}", path.display()),
+                        .map(|image| {
+                            super::CanvasTexture::new(
                                 egui::ColorImage {
                                     size: [image.width() as usize, image.height() as usize],
                                     pixels: image
@@ -1058,14 +1044,12 @@ impl Editor {
                                         .map(|p| super::preview_color(p.0))
                                         .collect(),
                                 },
-                                egui::TextureOptions::NEAREST,
                             )
                         })
                         .collect();
                     let repeat_preview = preview_pixels(&preview.repeat, 2048);
                     self.repeat_texture = Some(
-                        ctx.load_texture(
-                            format!("seamless-repeat:{}", path.display()),
+                        super::CanvasTexture::with_repeat(
                             egui::ColorImage {
                                 size: [
                                     repeat_preview.width() as usize,
@@ -1076,40 +1060,17 @@ impl Editor {
                                     .map(|p| super::preview_color(p.0))
                                     .collect(),
                             },
-                            egui::TextureOptions {
-                                wrap_mode: egui::TextureWrapMode::Repeat,
-                                ..egui::TextureOptions::NEAREST
-                            },
+                            true,
                         ),
                     );
                     self.repeat_output = Some(Arc::new(preview.repeat));
-                    let image = scene.image;
                     self.placements = scene.placements;
                     self.effective_gap = scene.effective_gap;
                     self.displayed_revision = Some(revision);
-                    let preview = preview_pixels(&image, 2048);
-                    let display = egui::ColorImage {
-                        size: [preview.width() as usize, preview.height() as usize],
-                        pixels: preview
-                            .pixels()
-                            .map(|p| super::preview_color(p.0))
-                            .collect(),
-                    };
-                    self.texture = Some(ctx.load_texture(
-                        format!("seamless:{}", path.display()),
-                        display,
-                        egui::TextureOptions {
-                            wrap_mode: egui::TextureWrapMode::Repeat,
-                            ..egui::TextureOptions::NEAREST
-                        },
-                    ));
-                    self.output = Some(Arc::new(image));
                 }
                 Err(e) => {
                     if revision == self.revision {
                         self.message = e;
-                        self.output = None;
-                        self.texture = None;
                         self.repeat_output = None;
                         self.repeat_texture = None;
                         self.placements.clear();
@@ -1255,11 +1216,10 @@ impl Editor {
             ui.small(tr("导出 PNG，保存对话框确认后可覆盖已有文件，不修改 Unity meta。预览最多 2048 像素，导出保留实际尺寸。"));
             ui.separator();
             });
-            if let (Some(image),Some(texture))=(self.output.clone(),self.texture.clone()) {
+            if let (Some(image),Some(texture))=(self.repeat_output.clone(),self.repeat_texture.clone()) {
                     for (i,ui) in canvases.iter_mut().enumerate() {
                         self.preview_header(ui,path,i);
                         if i==0 {self.show_editor_canvas(ui);continue;}
-                        let (image,texture)=if i==0 {(&image,&texture)} else {(self.repeat_output.as_ref().unwrap(),self.repeat_texture.as_ref().unwrap())};
                         let (w,h)=image.dimensions();
                         let size=egui::vec2(w as f32,h as f32);
                         let max_height=ui.available_height().clamp(1.,600.);
@@ -1268,7 +1228,7 @@ impl Editor {
                         let painter=ui.painter().with_clip_rect(rect);
                         let repeat=if i==2 {3.} else {1.};
                         checker_background(&painter,rect,rect.min,egui::vec2(rect.width()/(w as f32*repeat),rect.height()/(h as f32*repeat)),&self.preview_background,self.preview_background_color);
-                        painter.image(texture.id(),rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(repeat,repeat)),egui::Color32::WHITE);
+                        texture.paint_region(&painter,rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(repeat,repeat)),egui::Color32::WHITE);
                         if self.borders {for n in 0..=repeat as u32 {
                             let t=n as f32/repeat;let stroke=egui::Stroke::new(1.0_f32,egui::Color32::from_rgb(80,180,255));
                             painter.line_segment([rect.min+egui::vec2(rect.width()*t,0.),rect.min+egui::vec2(rect.width()*t,rect.height())],stroke);
@@ -1485,7 +1445,7 @@ mod tests {
     #[test]
     fn live_changes_keep_preview_and_queue_latest_revision() {
         let mut editor = Editor::default();
-        editor.output = Some(Arc::new(RgbaImage::new(2, 2)));
+        editor.repeat_output = Some(Arc::new(RgbaImage::new(2, 2)));
         editor.displayed_revision = Some(editor.revision);
         editor.invalidate();
         let since = editor.dirty_since.unwrap();
@@ -1494,7 +1454,7 @@ mod tests {
         assert_eq!(editor.dirty_since, Some(since));
         assert_eq!(editor.revision, revision + 1);
         assert_ne!(editor.displayed_revision, Some(editor.revision));
-        assert!(editor.output.is_some());
+        assert!(editor.repeat_output.is_some());
         editor.settings.layout = "1;1".into();
         editor.reset_positions();
         assert_eq!(editor.settings.offsets, vec![[0, 0], [0, 0]]);
@@ -1547,10 +1507,10 @@ mod tests {
         let mut editor = Editor::default();
         editor.paths = vec!["a.png".into(), "b.png".into(), "c.png".into()];
         editor.settings.layout = "1,2;3,4".into();
-        editor.output = Some(Arc::new(RgbaImage::new(1, 1)));
+        editor.repeat_output = Some(Arc::new(RgbaImage::new(1, 1)));
         editor.remove_pattern(0);
         assert_eq!(editor.settings.layout, "1,1;2,3");
-        assert!(editor.output.is_some());
+        assert!(editor.repeat_output.is_some());
         assert_ne!(editor.displayed_revision, Some(editor.revision));
         assert!(editor.dirty_since.is_some());
         assert_eq!(

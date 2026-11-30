@@ -202,6 +202,23 @@ impl Command {
         })
     }
 
+    /// Two shortcuts can arrive in one frame. Apply Select All before a subsequent fill.
+    pub(super) fn take_selection_fills(ctx: &egui::Context) -> Vec<Self> {
+        let mut commands = Vec::new();
+        let bindings = current().read().unwrap();
+        ctx.input_mut(|input| input.events.retain(|event| {
+            if let Event::Key { key, modifiers, pressed: true, repeat: false, .. } = event
+                && let Some(command) = [Self::SelectAll, Self::FillForeground, Self::FillBackground]
+                    .into_iter().find(|cmd| cmd.matches(&bindings, *key, *modifiers))
+            {
+                commands.push(command);
+                return false;
+            }
+            true
+        }));
+        commands
+    }
+
     fn is_pressed(self, event: &Event, allow_repeat: bool) -> bool {
         matches!(event, Event::Key { key, pressed: true, repeat, modifiers, .. }
             if (allow_repeat || !repeat) && self.matches_event(*key, *modifiers))

@@ -109,31 +109,9 @@ impl Quality {
 // Separable squared Euclidean distance transform. Each scanline is the lower
 // envelope of parabolas centred on the source samples. Wide outlines stay round.
 fn edt_line(line: &mut [f32], result: &mut [f32], sites: &mut [usize], cuts: &mut [f32]) {
-    let mut last = 0;
-    sites[0] = 0;
-    cuts[0] = f32::NEG_INFINITY;
-    for q in 1..line.len() {
-        let mut crossing;
-        loop {
-            let p = sites[last];
-            crossing = (line[q] - line[p]) / (2. * (q - p) as f32) + (q + p) as f32 / 2.;
-            if crossing > cuts[last] {
-                break;
-            }
-            last -= 1;
-        }
-        last += 1;
-        sites[last] = q;
-        cuts[last] = crossing;
-    }
-    let mut active = 0;
-    for q in 0..line.len() {
-        while active < last && cuts[active + 1] < q as f32 {
-            active += 1;
-        }
-        let p = sites[active];
+    crate::distance_transform::nearest_sites(line, sites, cuts, |q, p| {
         result[q] = line[p] + (q as f32 - p as f32).powi(2);
-    }
+    });
     line.copy_from_slice(&result[..line.len()]);
 }
 fn distances(alpha: &GrayImage, inside: bool, periodic: bool) -> Vec<f32> {

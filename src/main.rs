@@ -28,6 +28,7 @@ mod theme;
 mod icons;
 mod asset_viewer;
 mod delimited_table;
+mod distance_transform;
 mod media_tools;
 mod third_party;
 mod component_paths;
@@ -819,7 +820,7 @@ impl ViewerApp {
         .add_filter(crate::localization::tr("模型"), &["fbx", "obj"])
         .add_filter(crate::localization::tr("音频"), &["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "wma", "opus", "aiff", "aif"])
         .add_filter(crate::localization::tr("播放列表"), &["m3u8", "m3u"])
-        .add_filter(crate::localization::tr("编辑工程"), &["uyap", "uyvp", "uytile"])
+        .add_filter(crate::localization::tr("编辑工程"), &["uyap", "uyvp", "uytile", "uyatlas"])
         .add_filter(crate::localization::tr("视频"), &["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpeg", "mpg", "ts", "mts", "m2ts", "3gp", "bytes"]);
         let dialog = if let Some(directory) = &self.last_open_dir {
             dialog.set_directory(directory)
@@ -916,7 +917,7 @@ impl ViewerApp {
             if record_recent { self.remember_recent_file(); }
             return;
         }
-        if self.assets.has_network_source(&path) || remote_file::is_hls(&path) || ((media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_tile_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path))) && path.is_file()) {
+        if self.assets.has_network_source(&path) || remote_file::is_hls(&path) || ((media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_graphics_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path))) && path.is_file()) {
             self.save_active_tab();
             self.tabs.push(ViewerTab { path, raw: "".into(), documents: Vec::new(), selected: None, status: String::new(), encoding: String::new() });
             self.activate_tab(self.tabs.len() - 1);
@@ -936,7 +937,7 @@ impl ViewerApp {
 
     fn reload_current_file(&mut self, ctx: &egui::Context) {
         let Some(path) = self.path.clone() else { return; };
-        if self.assets.has_network_source(&path) || media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_tile_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path)) { self.assets.forget(&path); ctx.request_repaint(); return; }
+        if self.assets.has_network_source(&path) || media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_graphics_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path)) { self.assets.forget(&path); ctx.request_repaint(); return; }
         if self.edits.contains_key(&path) { return; }
         if !self.load_queue.contains(&path) && !self.loading.as_ref().is_some_and(|job|job.path==path) {
             if let Some(id)=self.selected.and_then(|index|self.documents.get(index)).map(|doc|doc.file_id.clone()) {self.load_selection.insert(path.clone(),id);}
@@ -992,6 +993,9 @@ impl ViewerApp {
         self.assets.pause_media();
         self.locate_target = None;
         let tab = self.tabs[index].clone();
+        if !asset_viewer::is_browsable_image(&tab.path) {
+            self.assets.select_image_preview(None);
+        }
         self.tab_group_active.insert(self.displayed_tab_group_key(&tab.path), tab.path.clone());
         self.active_tab = index;
         self.path = Some(tab.path);
@@ -1688,6 +1692,7 @@ impl eframe::App for ViewerApp {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         self.assets.show_slice_previews(ctx);
+        if let Some(path)=self.assets.take_saved_atlas(ctx){self.open_file(path);}
         if let Some(path)=ctx.data_mut(|d|d.remove_temp::<std::path::PathBuf>(egui::Id::new("image_open_tile_project"))){self.open_file(path);}
         localization::set_language(&self.settings.language);
         self.updater.poll();
@@ -1919,6 +1924,10 @@ impl eframe::App for ViewerApp {
                             self.screen_record.open();
                             ui.close_menu();
                         }
+                        if ui.button(localization::tr("制作图集")).clicked() {
+                            self.assets.new_atlas(ctx);
+                            ui.close_menu();
+                        }
                     });
                     if open_dialog { self.show_open_dialog(); }
                     if let Some(path) = recent_path {
@@ -2140,7 +2149,7 @@ impl eframe::App for ViewerApp {
         self.refresh_node_flags();
         self.script_properties.update(self.path.as_deref(), ctx);
         let delimited_tab = self.path.as_ref().is_some_and(|path| !self.assets.has_network_source(path) && !remote_file::is_hls(path) && path.extension().and_then(|ext|ext.to_str()).is_some_and(|ext|matches!(ext.to_ascii_lowercase().as_str(),"csv"|"tsv"|"psv")));
-        let reference_tab = spine_preview::is_data_asset(&self.raw) || self.path.as_ref().is_some_and(|path| self.assets.has_network_source(path) || media_preview::is_project(path) || playlist::is_playlist(path) || media_preview::is_media(path) || asset_viewer::is_tile_project(path) || asset_viewer::is_image(path) || asset_viewer::is_office_document(path) || asset_viewer::is_text(path) || (spine_preview::is_spine(path) || model_preview::is_model(path)));
+        let reference_tab = spine_preview::is_data_asset(&self.raw) || self.path.as_ref().is_some_and(|path| self.assets.has_network_source(path) || media_preview::is_project(path) || playlist::is_playlist(path) || media_preview::is_media(path) || asset_viewer::is_graphics_project(path) || asset_viewer::is_image(path) || asset_viewer::is_office_document(path) || asset_viewer::is_text(path) || (spine_preview::is_spine(path) || model_preview::is_model(path)));
         let uses_preview_documents = !reference_tab && self.preview.open && !material_graph::available(self.path.as_deref());
         if uses_preview_documents {
             let preview_edit = self.path.as_ref().and_then(|path| self.edits.get(path));
@@ -2695,7 +2704,7 @@ impl eframe::App for ViewerApp {
                 }
                 script_properties::ReferenceOpen::Asset(path, file_id) => {
                     let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
-                    if media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_tile_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || asset_viewer::is_text(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path)) {
+                    if media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_graphics_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || asset_viewer::is_text(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path)) {
                         self.open_file_with_directory_tracking(path, false);
                         self.query.clear();
                         ctx.request_repaint();
@@ -2733,7 +2742,7 @@ impl eframe::App for ViewerApp {
                         update_history::reset_on_open(&mut self.show_older_history);
                     }
                     ui.end_row();
-                    settings_label(ui, localization::tr("语言"));
+                    settings_label_with_icon(ui, &format!("{}\n(Language)", localization::tr("语言")), Some(icons::Icon::Globe));
                     let previous_language = self.settings.language.clone();
                     let selected_language = localization::LANGUAGES.iter().find(|(code, _)| *code == self.settings.language).map(|(_, name)| *name).unwrap_or("简体中文");
                     settings_control(ui, |ui| egui::ComboBox::from_id_salt("settings_language").width(208.0).selected_text(selected_language).show_ui(ui, |ui| {
@@ -4506,11 +4515,19 @@ fn hierarchy_default_open(preference: &str, depth: usize) -> bool {
 }
 
 fn settings_label(ui: &mut egui::Ui, label: &str) {
+    settings_label_with_icon(ui, label, None);
+}
+
+fn settings_label_with_icon(ui: &mut egui::Ui, label: &str, icon: Option<icons::Icon>) {
     // Allocate a cell-sized label directly, so the grid centers it against the whole right group.
     let height = 30.0;
     ui.allocate_ui_with_layout(egui::vec2(128.0, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_min_width(128.0);
         ui.set_max_width(128.0);
+        if let Some(icon) = icon {
+            let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover());
+            icons::paint(ui, icon, rect, ui.visuals().text_color());
+        }
         ui.add(egui::Label::new(label).wrap());
     });
 }
@@ -4794,7 +4811,7 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         Box::new(move |creation_context| {
-            render_system::initialize(creation_context.gl.as_ref());
+            render_system::initialize(&creation_context.egui_ctx, creation_context.gl.as_ref());
             creation_context.egui_ctx.options_mut(|options| options.zoom_with_keyboard = false);
             configure_system_fonts(&creation_context.egui_ctx);
             restore_theme(&creation_context.egui_ctx);

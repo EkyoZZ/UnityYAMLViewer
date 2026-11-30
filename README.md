@@ -11,15 +11,17 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 **Unity 相关**
 
-- **资源查看与编辑**：浏览 Prefab、Scene、Asset 的层级和引用，编辑已识别属性，支持校验、保存与撤销。
+- **资源查看与编辑**：浏览 Prefab、Scene、Asset 的层级和引用，预览 Prefab 动画，编辑已识别属性并校验、保存与撤销修改。
 - **材质与场景预览**：查看材质、Shader、场景、模型、Spine 和部分粒子效果。独立 FBX 可搭配贴图和兼容动作预览，并支持对比减键效果及保存受支持的 FBX 和 Unity .anim 草稿。
-- **目录与图片浏览**：多根目录、同目录缩略图和快捷切图，自动恢复目录并保留页签修改。
-- **图片工具**：支持平滑或像素预览、通道查看、九宫格、Sprite Border、序列拆分合成、去底色、多格式导出及 PNG 批量优化。Image / Tile 支持图层、像素标尺和辅助线，可绘制矢量形状、框选闭合路径的锚点，并将子路径单独分层。Image 支持调整尺寸、原位保存，并可读写保留受支持图层样式、横排文字和复合矢量形状的分层 PSD。
+- **目录与图片浏览**：多根目录、同目录等比缩略图和自动居中切图，自动恢复目录并保留页签修改。
+- **序列与精灵图集**：拆分或合成序列，用矩形或多边形排布制作 `.uyatlas` 工程并查看精灵轮廓。导出 PNG 时可设置透明像素的颜色处理，并生成 Unity TexturePacker Importer 使用的 `.tpsheet`。
+- **图片工具**：按倍率自动调整预览采样，支持通道查看、PNG／TGA 原位 Alpha Bleed、九宫格、Sprite Border、去底色、多格式导出和 PNG 批量优化。
+- **Image 与绘 Tile**：支持调整画布尺寸、分层绘制、像素标尺、辅助线及矢量路径编辑。Image 可缩放图像并原位保存，分层 PSD 可保留受支持的样式、横排文字、复合矢量形状和智能对象。
 
 **附加工具**
 
 - **文档阅读与编辑**：文本和代码高亮；Markdown／RTF 原生直读，支持常用 HTML 与富文本。Windows RTF 支持独立编辑、图片和表格。
-- **文件与表格预览**：预览 PDF、办公文档及常见图片，图片预览共用缩放模式、采样和通道选择；编辑 CSV／TSV／PSV，或只读查看 XLS／XLSX／ODS，支持查找复制与固定行列编号。
+- **文件与表格预览**：预览 PDF、办公文档及常见图片，图片预览共用缩放模式和通道选择。可编辑 CSV／TSV／PSV，或只读查看 XLS／XLSX／ODS，支持查找复制与固定行列编号。
 - **音视频工具**：多文件编辑、转码与队列／合并导出，支持播放列表、多音轨与字幕、内嵌／外部音轨波形与试听、独立字幕预览、透明视频 GPU 播放及编辑预览、序列输出、画面比例和可续编／打包的工程。字幕支持生成与语言匹配、中英日韩离线／实时翻译及缓存回放、统一或原生 ASS 显示、ASS／SSA／SRT／WebVTT 编辑与字幕转换，以及内嵌字幕原格式提取、MKV 样式保留和画面烧录。
 - **录屏**：Windows 支持屏幕、区域和摄像头录制，以及带实时预览的摄像头画中画。可录制系统声音、麦克风或两者混音，成品自动保存为 MKV／MP4。
 - **网络视频**：频道列表支持分组、台标和多源切换；网页 HLS 或视频提取支持格式选择、下载与缓存，Windows 提供浏览器助手。
@@ -40,7 +42,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 - Unity 二进制序列化、未知属性编辑、节点连线编辑和 Shader 生成尚不支持；场景等预览不能完整替代 Unity 渲染。
 - PDF／Office 内置编辑、自由多轨剪辑、加密文档、宏格式和苹果办公格式尚不支持。办公文档可在 LibreOffice 中编辑，表格预览不重算公式或还原完整样式。
 - Word／演示文档预览需要 LibreOffice 和 PDFium；媒体处理、网页提取分别需要 FFmpeg、yt-dlp。组播频道需要线路提供对应信号；浏览器助手不传 Cookie，部分站点或受保护视频无法播放。
-- 分层 PSD 编辑限于 8 位 RGB 像素层、组、基本蒙版与受支持的横排文字，复杂 PSD 可按合成图另存。目录和图片浏览、ICO 兼容范围有限；图片去水印未开放，连续图不自动修补接缝；高度 Tile 暂仅支持旧工程只读预览。
+- 分层 PSD 编辑限于 8 位 RGB 像素层、组、基本蒙版与受支持的横排文字，智能对象支持移动、图层属性和栅格化，内部内容只读。只能读取合成图的智能对象文档可导出为普通图片。目录和图片浏览、ICO 兼容范围有限；图片去水印未开放，连续图不自动修补接缝；高度 Tile 暂仅支持旧工程只读预览。
 - 原位覆盖会修改源文件，撤销不是永久备份；九宫格替换前请预览或使用 `--dry-run`。
 
 ## English
@@ -49,15 +51,17 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 **Unity features**
 
-- **Asset browsing and editing**: Inspect Prefab, Scene and Asset hierarchies and references; edit recognized properties with validation, saving and undo.
+- **Asset browsing and editing**: Inspect Prefab, Scene and Asset hierarchies and references, preview Prefab animations, and edit recognized properties with validation, saving and undo.
 - **Materials and scenes**: View materials, shaders, scenes, models, Spine and supported particle effects. Standalone FBX previews accept textures and compatible motions, and animation tools compare keyframe reduction and save supported FBX and Unity .anim drafts.
-- **Folders and images**: Browse multiple roots and same-folder thumbnails, switch images quickly, and restore folders while retaining tab edits.
-- **Image tools**: Preview images and channels, use nine-slice and Sprite Border, split or combine sequences, remove backgrounds, export formats and optimize PNGs in batches. Image and Tile support layers, pixel rulers and guides, vector drawing, marquee selection of anchors on closed paths and extraction of subpaths to separate layers. Image supports resizing, in-place saves and layered PSD read/write with supported styles, horizontal type and compound vector shapes.
+- **Folders and images**: Browse multiple roots, browse proportional thumbnails and recenter images when switching, and restore folders while retaining tab edits.
+- **Sequences and sprite atlases**: Split or combine frames, pack sprites into `.uyatlas` projects using rectangles or polygons, and inspect sprite outlines. Choose how to handle transparent pixels on PNG export and optionally write `.tpsheet` metadata for TexturePacker Importer for Unity.
+- **Image tools**: Previews adjust filtering to the zoom level. Inspect channels, apply Alpha Bleed in place to PNG and TGA files, use nine-slice and Sprite Border, remove backgrounds, export in multiple formats and optimize PNGs in batches.
+- **Image and Tile editors**: Resize canvases, draw in layers, use pixel rulers and guides, and edit vector paths. Image can resample and save images in place, and preserve supported styles, horizontal type, compound vector shapes and smart objects in layered PSDs.
 
 **Additional tools**
 
 - **Documents**: Highlight text and code; read Markdown/RTF directly with common HTML and rich-text support. Edit RTF with images and tables on Windows.
-- **Files and tables**: Preview PDFs, Office documents and common images with shared image scale modes, sampling and channel selections; edit CSV/TSV/PSV or read XLS/XLSX/ODS, with search, copy and fixed row/column coordinates.
+- **Files and tables**: Preview PDFs, Office documents and common images with shared image scale modes and channel selections. Edit CSV/TSV/PSV or read XLS/XLSX/ODS, with search, copy and fixed row/column coordinates.
 - **Audio and video**: Edit and transcode multiple files, export queues or merged media, and use playlists, multiple tracks, subtitles, embedded/external audio waveforms with track switching and independent subtitle previews, GPU playback/editor previews including transparency, image sequences, display ratios and resumable or shareable projects. Subtitles support generation and language matching, offline/live translation among Chinese, English, Japanese and Korean, cached replay, unified or native ASS display, ASS/SSA/SRT/WebVTT editing, subtitle conversion, extraction in the embedded track's original format, style retention in MKV and burn-in.
 - **Screen recording**: On Windows, record screens, regions or a webcam, with live picture-in-picture preview. Recordings save automatically as MKV/MP4 with optional system audio, microphone audio or a mix of both.
 - **Online video**: Channel lists support groups, logos and multiple sources; webpage HLS and video extraction support format selection, downloads and caching, with a browser assistant on Windows.
@@ -78,7 +82,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 - Unity binary serialization, editing unknown properties, node connections and Shader generation are unsupported. Previews do not fully reproduce Unity rendering.
 - Built-in PDF/Office editing, free multitrack editing, encrypted documents, macro formats and Apple office formats are unsupported. Office files can open in LibreOffice; spreadsheet previews do not recalculate formulas or reproduce full formatting.
 - Word/presentation previews require LibreOffice and PDFium; media processing and webpage extraction require FFmpeg and yt-dlp respectively. Multicast channels require a network carrying those streams. The browser assistant does not transfer cookies; some sites or protected videos may not play.
-- Layered PSD editing covers 8-bit RGB pixel layers, groups, basic masks and supported horizontal type. Complex PSDs can be saved from the composite preview. Folder/image browsing and ICO compatibility have limits. Image watermark removal is unavailable; repeat tools do not repair seams automatically. Existing raised Tile projects are read-only.
+- Layered PSD editing covers 8-bit RGB pixel layers, groups, basic masks and supported horizontal type. Smart objects support movement, layer properties and rasterization. Their contents are read-only. Smart-object documents opened as a composite can be exported as flat images. Folder/image browsing and ICO compatibility have limits. Image watermark removal is unavailable; repeat tools do not repair seams automatically. Existing raised Tile projects are read-only.
 - In-place replacement changes source files; undo is not a permanent backup. Preview nine-slice replacements first or use `--dry-run`.
 
 ## 源码构建 / Build from source

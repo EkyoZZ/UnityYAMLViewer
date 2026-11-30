@@ -1,3 +1,33 @@
+# 1.4.0 发布准备
+
+2026-11-30，用户确认 v1.3.9 发布后讨论的改动已通过试用。主程序版本号已升至 1.4.0。[版本记录](docs/versions/1.4.0.md) · [发布说明草案](docs/releases/1.4.0.md)
+
+当前等待用户提交 Git 并另行通知发布。正式发布时，按用户指定的提交构建 Windows x64 附件，核对内嵌版本、大小与 SHA-256，再登记标签和远端附件信息。
+
+1.4.0 已通过 `cargo check --locked --offline --all-targets`。已核对关于窗口七语言摘要、最近两版的顺序和默认折叠配置，以及版本索引和本地文档链接。本轮仅检查源码和文档，正式附件待构建。
+
+## 1.4.0 开发期间的测试构建
+
+下列文件在 v1.3.9 发布之后生成，用于验证 1.4.0 的功能。文件版本与哈希按当时产物记录。
+
+- 2026-11-30 已将视频右键菜单的实时字幕设置侧边展开调整编入 Windows x64 测试版。编译前已检查进程和固定 EXE 的独占访问，Release 构建耗时 1 分 14 秒。`target/release/unity_yaml_viewer.exe` 为 AMD64，文件与产品版本均为 1.3.9，大小 38,904,832 字节，SHA-256 为 `F9CF504551BCEFB537E2EB2E4E76717CA27A152C9F8AEA4FF05296A8F0626229`。同目录校验文件已更新并回读。构建日志见 `target/v1.3.9-live-settings-menu-build.log`。
+
+- 2026-11-30 已将 PNG／TGA 预览原位 Alpha Bleed 与视频字幕控件调整编入 Windows x64 测试版。构建前已确认固定 EXE 未运行且可独占访问，Release 构建耗时 1 分 35 秒。`target/release/unity_yaml_viewer.exe` 为 AMD64，文件与产品版本均为 1.3.9，大小 38,918,144 字节，SHA-256 为 `634E9B71A0DB034F27C85F45E42334F66AC4B2E87BF9309B230C95F92CDA90B4`。同目录校验文件已更新并回读。构建日志见 `target/v1.3.9-preview-bleed-subtitles-build.log`。
+
+- 2026-11-30 已构建包含 `.uyatlas` 共享背景与关闭提示修复、八邻域 Alpha Bleed 的 Windows x64 本地测试版。固定 EXE 编译前通过进程与独占访问检查，Release 构建耗时 1 分 26 秒。已核验 `target/release/unity_yaml_viewer.exe` 为 AMD64，文件与产品版本均为 1.3.9，大小 39,048,192 字节，SHA-256 为 `177AFE66CBDA8857242F7FD222E36F7CE0F287BBBC15446222C5B791469C4CBE`，同目录校验文件已更新并回读。构建日志为 `target/v1.3.9-atlas-project-background-build.log`。
+
+- 2026-11-30 已构建整页 Alpha Bleed、Polygon 按源图矩形保留隐藏 RGB、清除时跳过透明源像素的 Windows x64 测试版。发布配置编译耗时 1 分 17 秒。固定 EXE 在编译前通过进程和独占访问检查，编译后核对了 AMD64 架构、文件版本与产品版本 1.3.9。产物 `target/release/unity_yaml_viewer.exe` 大小 38,984,192 字节，SHA-256 为 `AF7B0296E1AAD371085AB70166931D23D29FCF791BD857DD04B144468AC434FB`，同目录校验文件已回读。全量主程序回归 712 项通过，21 项忽略。构建日志为 `target/v1.3.9-atlas-page-bleed-build.log`。
+
+- 2026-11-27 已构建包含图集页签缩放、通道与线框、应用内导出提示、透明像素 RGB 清理和间距 Alpha Bleed 的 Windows x64 测试版。编译前已检查进程并独占打开固定 EXE。产物 `target/release/unity_yaml_viewer.exe` 已核验为 AMD64，文件版本与产品版本均为 1.3.9，大小 39,013,888 字节，SHA-256 为 `6568045611986024BAB4BC3B5E594ABDA3B973C29B7B752622DFA0E345A7A8FE`。同目录校验文件已更新并回读。Release 构建耗时 1 分 18 秒，日志为 `target/v1.3.9-atlas-preview-alpha-build.log`。
+
+- 2026-11-27 已构建含设置语言入口、独立 .uyatlas 工程、RGBA / A 预览、预乘 Alpha 导出与多边形斜边拟合改进的 Windows x64 测试版。编译前检查了主程序进程与固定 EXE 独占访问。产物 `target/release/unity_yaml_viewer.exe` 的 PE 架构为 AMD64，文件版本和产品版本均为 1.3.9，大小 38,914,560 字节，SHA-256 为 `47285C0676A1A58C7C541FDD4353C4A50296953880CFEEB8F517941427EF2D69`。同目录校验文件已更新并回读。构建耗时 1 分 21 秒，日志为 `target/v1.3.9-atlas-language-build.log`。
+
+- 2026-11-27 已构建包含图集目录拖入、透明扩边、可选 Alpha Bleed 和三个模式列表折叠按钮的 Windows x64 测试版。构建前已检查主程序进程及固定 EXE 独占访问。产物 `target/release/unity_yaml_viewer.exe` 的文件版本与产品版本均为 1.3.9，大小 38,633,984 字节，SHA-256 为 `FCD6205EF2FB82AA8D3FC2D3FBA06175F5E4A63F1A0C8516F4AEDBDCB30AC1AA`。已更新并回读同目录校验文件。Release 构建耗时 1 分 28 秒，日志为 `target/v1.3.9-atlas-folder-bleed-build.log`。
+
+- 2026-11-27 已构建包含画中画 FFmpeg 输入参数兼容修复、序列图集和多图切换居中的 Windows x64 测试版。编译前已确认主程序未运行且目标 EXE 可独占访问。产物 `target/release/unity_yaml_viewer.exe` 的文件版本和产品版本均为 1.3.9，大小 38,693,888 字节，SHA-256 为 `4FB2656763ECF90B80760EF93841D8D9822422AA0B8BD37140D26CC0380E80BF`。同目录校验文件已更新，构建日志为 `target/v1.3.9-atlas-pip-build.log`。用户已确认同事在原设备上复测画中画通过。Unity 编辑器实际导入待验证。
+
+- 2026-11-27 已构建 Windows x64 主程序，包含预览缩放、PSD 智能对象写回与栅格化、绘图填色以及 Prefab 动画采样修复。产物为 `target/release/unity_yaml_viewer.exe`，文件和产品版本均为 1.3.9，大小 38,480,384 字节。SHA-256 为 `899151482371019D9B30A0DC1C1438B756C59C6777206E76A907336AB6D69DCA`，同目录校验文件已同步。构建日志在 `target/v1.3.9-preview-smart-objects-build.log`。
+
 # 1.3.9 主程序正式发布
 
 - 北京时间 2026-11-27 15:22:42 已正式发布主程序 [v1.3.9](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.3.9)。GitHub Release ID 为 460274759，标题与标签一致。已核对标签指向用户提交 `05ff1295b151f608dd288ce01603c858fad9d929`，Latest 指向此正式版。[仓库发布说明](docs/releases/1.3.9.md)

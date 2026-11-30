@@ -5,7 +5,7 @@ enum ResultEvent { Loaded(Box<Editor>,RgbaImage), Rendered(RgbaImage), Failed(St
 pub(crate) struct ProjectPreview {
     editor: Option<Box<Editor>>,
     receiver: Option<mpsc::Receiver<ResultEvent>>,
-    texture: Option<egui::TextureHandle>,
+    texture: Option<CanvasTexture>,
     error: Option<String>,
     rendered_revision: u64,
     last_refresh:Option<std::time::Instant>,
@@ -22,7 +22,7 @@ impl ProjectPreview {
         Self{editor:None,receiver:Some(receive),texture:None,error:None,rendered_revision:0,last_refresh:None,pending_change:None}
     }
     pub fn active(&self)->bool {self.editor.as_ref().is_some_and(|e|e.active())}
-    fn poll(&mut self,ctx:&egui::Context,path:&Path){
+    fn poll(&mut self){
         let event=self.receiver.as_ref().and_then(|r|r.try_recv().ok());
         if let Some(event)=event {
             self.receiver=None;
@@ -31,11 +31,11 @@ impl ProjectPreview {
                 ResultEvent::Rendered(image)=>Some(image),
                 ResultEvent::Failed(error)=>{self.error=Some(error);None},
             };
-            if let Some(image)=image {let data=tile_preview_image(&image);if let Some(texture)=self.texture.as_mut(){texture.set(data,egui::TextureOptions::LINEAR);}else{self.texture=Some(ctx.load_texture(format!("tile-project-preview-{}",path.display()),data,egui::TextureOptions::LINEAR));}}
+            if let Some(image)=image {self.texture=Some(CanvasTexture::new(tile_preview_image(&image)));}
         }
     }
     pub fn show_editor(&mut self,ctx:&egui::Context,path:&Path){
-        self.poll(ctx,path);
+        self.poll();
         if let Some(editor)=&mut self.editor {
             editor.show(ctx,path,None);
             if editor.discard_requested {
@@ -62,7 +62,7 @@ impl ProjectPreview {
         }
     }
     pub fn show(&mut self,ui:&mut egui::Ui,path:&Path){
-        self.poll(ui.ctx(),path);
+        self.poll();
         ui.horizontal_wrapped(|ui|{
             ui.heading(path.file_name().unwrap_or_default().to_string_lossy());
             if ui.add_enabled(self.editor.as_ref().is_some_and(|e|!e.elevated),egui::Button::new(tr("绘Tile"))).clicked(){
@@ -84,7 +84,7 @@ impl ProjectPreview {
         let rect=Rect::from_center_size(area.center(),size*scale);
         let painter=ui.painter_at(area);
         editor.paint_background(&painter,rect,rect.min,Vec2::splat(1.));
-        painter.image(texture.id(),rect,Rect::from_min_max(Pos2::ZERO,Pos2::new(1.,1.)),Color32::WHITE);
+        texture.paint(&painter,rect);
     }
 }
 fn from_snapshot(state:Snapshot)->Editor {
@@ -99,14 +99,15 @@ fn render(editor:&Editor)->RgbaImage {
         let rect=if editor.elevated{Rect::from_min_size(egui::pos2(center.x-w as f32/2.,center.y+editor.footprint[1] as f32/2.-h as f32),egui::vec2(w as f32,h as f32))}else{ground};
         bounds=bounds.union(rect);instances.push((col,row,rect,ground));
     }}
-    let scale=(1600./bounds.width().max(bounds.height()).max(1.)).min(4.);
+    // Keep native tile pixels for the canvas sampler when the project fits the proxy.
+    let scale=(1600./bounds.width().max(bounds.height()).max(1.)).min(1.);
     let width=(bounds.width()*scale).ceil().max(1.) as u32;let height=(bounds.height()*scale).ceil().max(1.) as u32;
     let mut out=RgbaImage::new(width,height);
     if editor.elevated{instances.sort_by_key(|(col,row,_,_)|col+row);}
     for &(col,row,rect,_) in &instances {
         let mut image=editor.composite(editor.tile_at(col as i32,row as i32));
         for (x,y,pixel) in image.enumerate_pixels_mut(){if !editor.inside_tile(x as i32,y as i32,w,h){*pixel=Rgba([0;4]);}}
-        let scaled=image::imageops::resize(&image,(rect.width()*scale).round().max(1.) as u32,(rect.height()*scale).round().max(1.) as u32,image::imageops::FilterType::Nearest);
+        let scaled=if scale==1. {image} else {image::imageops::resize(&image,(rect.width()*scale).round().max(1.) as u32,(rect.height()*scale).round().max(1.) as u32,image::imageops::FilterType::Triangle)};
         image::imageops::overlay(&mut out,&scaled,((rect.left()-bounds.left())*scale).round() as i64,((rect.top()-bounds.top())*scale).round() as i64);
     }
     for (_,_,_,ground) in instances {
@@ -164,8 +165,8 @@ mod tests {
         let mut editor=Editor::default();editor.diamond=false;editor.multiple=true;editor.columns=2;editor.rows=3;
         editor.pixels=RgbaImage::from_pixel(8,4,Rgba([50,100,150,255]));editor.tiles=vec![editor.pixels.clone();6];
         for row in 0..3{for col in 0..2{editor.layout[row*8+col]=row*2+col;}}
-        let image=render(&editor);assert_eq!(image.dimensions(),(64,48));
-        assert_eq!(image.get_pixel(16,8).0,[50,100,150,255]);
-        assert_eq!(image.get_pixel(48,40).0,[50,100,150,255]);
+        let image=render(&editor);assert_eq!(image.dimensions(),(16,12));
+        assert_eq!(image.get_pixel(4,2).0,[50,100,150,255]);
+        assert_eq!(image.get_pixel(12,10).0,[50,100,150,255]);
     }
 }

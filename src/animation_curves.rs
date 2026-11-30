@@ -24,9 +24,45 @@ fn blocks(text: &str) -> Vec<Block> {
     } result
 }
 fn field<'a>(block: &'a Block, name: &str) -> &'a str { block.fields.iter().find(|(k,_)| k == name).map_or("",|(_,v)| v) }
+// Unity stores several curve channels in one YAML field. Slopes may be
+// infinite when a channel holds its value until the next keyframe.
+fn curve_component<'a>(raw: &'a str, axis: &str) -> Option<&'a str> {
+    let body = raw.trim().strip_prefix('{')?.strip_suffix('}')?;
+    let mut found = None;
+    for entry in body.split(',') {
+        let (name, value) = entry.split_once(':')?;
+        if name.trim() == axis {
+            if found.is_some() { return None; }
+            found = Some(value.trim());
+        }
+    }
+    found
+}
+
 fn number(block: &Block, name: &str, component: Option<&str>) -> Option<f64> {
-    let raw = field(block,name);
-    if let Some(c) = component { crate::inline_vector(raw,&[c]).and_then(|v| v.first().copied()) } else { raw.parse().ok() }
+    let raw = field(block, name);
+    match component {
+        Some(axis) => {
+            let value: f64 = curve_component(raw, axis)?.parse().ok()?;
+            (value.is_finite() || (value.is_infinite() && matches!(name, "inSlope" | "outSlope"))).then_some(value)
+        }
+        None => raw.parse().ok(),
+    }
+}
+
+fn tangent_field(raw: &str, component: Option<&str>, replacement: String) -> Option<String> {
+    let Some(axis) = component else { return Some(replacement); };
+    curve_component(raw, axis)?;
+    let mut fields = Vec::new();
+    for entry in raw.trim().strip_prefix('{')?.strip_suffix('}')?.split(',') {
+        let (name, _) = entry.split_once(':')?;
+        if name.trim() == axis {
+            fields.push(format!("{axis}: {replacement}"));
+        } else {
+            fields.push(entry.trim().to_owned());
+        }
+    }
+    Some(format!("{{{}}}", fields.join(", ")))
 }
 fn components(raw: &str) -> Vec<&str> { if raw.starts_with('{') { raw.trim_matches(['{','}']).split(',').filter_map(|s| s.trim().split_once(':').map(|(k,_)|k)).collect() } else { Vec::new() } }
 fn evaluate(a: &Block,b: &Block,time: f64,c: Option<&str>) -> Option<(f64,f64)> {
@@ -390,9 +426,8 @@ fn tangent(ui:&egui::Ui,bindings:&[&AnimationBinding],selected:&BTreeSet<usize>,
                     let name=if which==0{"inSlope"}else{"outSlope"};
                     let m=if mode=="Linear" {if which==0{left}else{right}}else{slope};
                     if mode!="Broken" && mode!="Weighted" && mode!="Weight" && (mode!="Free" || manual.is_some()) {
-                        let old=current(name,changes);let value=if let Some(c)=component {
-                            let cs=components(&old);let mut values=Vec::new();for name in cs {let v=if name==c{m}else{crate::inline_vector(&old,&[name])?.first().copied()?};values.push(format!("{name}: {}",if v.is_infinite(){"Infinity".into()}else{(v as f32).to_string()}))}format!("{{{}}}",values.join(", "))
-                        }else{if m.is_infinite(){"Infinity".into()}else{(m as f32).to_string()}};
+                        let replacement = if m.is_infinite() { "Infinity".into() } else { (m as f32).to_string() };
+                        let value = tangent_field(&current(name, changes), component, replacement)?;
                         if let Some(item)=changes.iter_mut().find(|(k,_)|k==name){item.1=value}else{changes.push((name.into(),value))}
                     }
                     if component.is_none() && mode!="Weight" && mode!="Weighted" {
@@ -403,7 +438,7 @@ fn tangent(ui:&egui::Ui,bindings:&[&AnimationBinding],selected:&BTreeSet<usize>,
                     if mode=="Weighted" || mode=="Weight" {
                         if mode=="Weight" {
                             let name=if which==0{"inWeight"}else{"outWeight"};let old=current(name,changes);let weight=manual?.clamp(0.0,1.0);
-                            let value=if let Some(c)=component {let mut values=Vec::new();for name in components(&old){let v=if name==c{weight}else{crate::inline_vector(&old,&[name])?.first().copied()?};values.push(format!("{name}: {}",v as f32))}format!("{{{}}}",values.join(", "))}else{(weight as f32).to_string()};
+                            let value = tangent_field(&old, component, (weight as f32).to_string())?;
                             if let Some(item)=changes.iter_mut().find(|(k,_)|k==name){item.1=value}else{changes.push((name.into(),value))}
                         }
                         let mut bits=current("weightedMode",changes).parse::<u32>().unwrap_or(0);bits|=1<<which;
@@ -555,6 +590,19 @@ pub(crate) fn show_parsed(ui: &mut egui::Ui, text: &str, data: &CurveData, bindi
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn vector_keyframes_sample_and_edit_tangents_per_axis() {
+        let clip = "m_Curve:\n- serializedVersion: 3\n  time: 0\n  value: {y: 4, x: 0}\n  outSlope: {y: Infinity, x: 8}\n- serializedVersion: 3\n  time: 1\n  value: {x: 8, y: 12}\n  inSlope: {x: 8, y: Infinity}\n";
+        let keys = blocks(clip);
+        let track: Vec<_> = keys.iter().collect();
+        assert_eq!(sample(&track, 0.5, Some("x")).unwrap().0, 4.);
+        assert_eq!(sample(&track, 0.5, Some("y")).unwrap().0, 4.);
+        assert_eq!(sample(&track, 1., Some("y")).unwrap().0, 12.);
+        assert!(sample(&track, 0.5, Some("z")).is_none());
+        assert_eq!(tangent_field(field(&keys[0], "outSlope"), Some("x"), "0".into()).as_deref(),
+            Some("{y: Infinity, x: 0}"));
+        assert!(tangent_field("{x: 0, x: 3}", Some("x"), "1".into()).is_none());
+    }
     #[test] fn hermite_and_step_sampling(){
         let text="    m_Curve:\n    - serializedVersion: 3\n      time: 0\n      value: 0\n      inSlope: 0\n      outSlope: 0\n    - serializedVersion: 3\n      time: 1\n      value: 1\n      inSlope: 0\n      outSlope: 0\n    m_PreInfinity: 2\n";
         let mut keys=blocks(text);assert_eq!(keys.len(),2);assert!((evaluate(&keys[0],&keys[1],0.25,None).unwrap().0-0.15625).abs()<1e-8);

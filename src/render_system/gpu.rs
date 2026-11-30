@@ -12,7 +12,8 @@ struct CachedMesh { vertices:Arc<[Vertex]>, indices:Arc<[u32]>, vao:glow::Vertex
 struct Snapshot {scene:Arc<super::scene::Scene>,projection:[[f32;4];4],viewport:[i32;4],style:u64,texture:glow::Texture,framebuffer:glow::Framebuffer,vao:glow::VertexArray}
 pub(crate) struct Gpu {
     video:Option<super::video::Renderer>,
-    image_preview:Option<super::video::Renderer>,
+    canvas_program:Arc<Program>,
+    canvas_bindings:Option<super::image_preview::Bindings>,
     gl: Arc<glow::Context>,
     programs: HashMap<usize, CachedProgram>,
     textures: HashMap<usize, CachedTexture>,
@@ -201,7 +202,7 @@ impl Gpu {
         let copy=Arc::new(Program{pipeline:super::scene::UnityPipeline::BuiltIn,revision:1,
             vertex:Arc::from("#version 330 core\nout vec2 uv;uniform vec2 preview_scale;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p;gl_Position=vec4((p*2.0-1.0)*preview_scale,0.0,1.0);}"),
             fragment:Arc::from("#version 330 core\nin vec2 uv;uniform sampler2D preview_image;out vec4 color;void main(){if(any(lessThan(uv,vec2(0.0)))||any(greaterThan(uv,vec2(1.0))))discard;color=texture(preview_image,uv);}")});
-        Self { video:None,image_preview:None,gl, programs: HashMap::new(), textures: HashMap::new(), meshes:HashMap::new(),failed:HashMap::new(),fallback,copy,snapshot:None,warnings:Vec::new() }
+        Self { video:None,canvas_program:super::image_preview::program(),canvas_bindings:None,gl, programs: HashMap::new(), textures: HashMap::new(), meshes:HashMap::new(),failed:HashMap::new(),fallback,copy,snapshot:None,warnings:Vec::new() }
     }
 
     unsafe fn mesh(&mut self,draw:&Draw)->Result<glow::VertexArray,String> {
@@ -268,10 +269,14 @@ impl Gpu {
     }
 
     pub unsafe fn texture(&mut self, source: &Arc<Texture>) -> Result<glow::Texture, String> {
+        unsafe { self.upload_texture(source, false) }
+    }
+
+    unsafe fn upload_texture(&mut self, source: &Arc<Texture>, mipmaps: bool) -> Result<glow::Texture, String> {
         let [width, height] = source.size;
         let bytes = (width as usize).checked_mul(height as usize).and_then(|n| n.checked_mul(4));
         if width == 0 || height == 0 || bytes != Some(source.rgba.len()) {
-            return Err("Invalid straight RGBA texture size".into());
+            return Err("Invalid RGBA texture size".into());
         }
         let key = Arc::as_ptr(source) as usize;
         if let Some(cached) = self.textures.get(&key) {
@@ -287,14 +292,23 @@ impl Gpu {
             let previous_texture=gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1);
-            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+            let min_filter = if mipmaps { glow::LINEAR_MIPMAP_LINEAR } else { glow::LINEAR };
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, min_filter as i32);
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, if source.repeat[0]{glow::REPEAT}else{glow::CLAMP_TO_EDGE} as i32);
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, if source.repeat[1]{glow::REPEAT}else{glow::CLAMP_TO_EDGE} as i32);
             gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, width as i32, height as i32, 0,
                 glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&source.rgba)));
+            if mipmaps { gl.generate_mipmap(glow::TEXTURE_2D); }
             gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, previous);
             gl.bind_texture(glow::TEXTURE_2D,previous_texture);
+            if mipmaps {
+                let error = gl.get_error();
+                if error != glow::NO_ERROR {
+                    gl.delete_texture(texture);
+                    return Err(format!("Canvas texture upload failed (OpenGL 0x{error:X})"));
+                }
+            }
             if let Some(old) = self.textures.insert(key, CachedTexture { source: source.clone(), handle: texture }) {
                 gl.delete_texture(old.handle);
             }
@@ -321,16 +335,30 @@ impl Gpu {
         if self.video.is_none(){self.video=Some(super::video::Renderer::new(&self.gl)?);}
         self.video.as_mut().unwrap().draw(&self.gl,frame,viewport,flip,crop)
     }}
-    pub unsafe fn draw_image_preview(&mut self,frame:&Arc<super::video::Frame>,viewport:[i32;4],crop:[f32;4])->Result<(),String>{unsafe{
-        if self.image_preview.is_none(){self.image_preview=Some(super::video::Renderer::new(&self.gl)?);}
-        self.image_preview.as_mut().unwrap().draw(&self.gl,frame,viewport,[false;2],crop)
-    }}
+    pub(super) unsafe fn canvas_resources(&mut self, source: &Arc<Texture>) -> Result<(&glow::Context, &super::image_preview::Bindings, glow::Texture), String> {
+        unsafe {
+            if self.canvas_bindings.is_none() {
+                let program = self.program(&self.canvas_program.clone())?;
+                self.canvas_bindings = Some(super::image_preview::Bindings::new(&self.gl, program)?);
+            }
+            let texture = self.upload_texture(source, true)?;
+            Ok((&self.gl, self.canvas_bindings.as_ref().unwrap(), texture))
+        }
+    }
+
+    pub(super) unsafe fn release_unused_textures(&mut self) {
+        self.textures.retain(|_, entry| {
+            if Arc::strong_count(&entry.source) > 1 { return true; }
+            unsafe { self.gl.delete_texture(entry.handle); }
+            false
+        });
+    }
 
     /// Explicit shutdown avoids GL calls after the context is destroyed.
     pub unsafe fn destroy(&mut self) {
         unsafe {
             if let Some(video)=self.video.take(){video.destroy(&self.gl);}
-            if let Some(renderer)=self.image_preview.take(){renderer.destroy(&self.gl);}
+            if let Some(bindings)=self.canvas_bindings.take(){bindings.destroy(&self.gl);}
             self.drop_snapshot();
             for (_, entry) in self.programs.drain() { self.gl.delete_program(entry.handle); }
             for (_, entry) in self.textures.drain() { self.gl.delete_texture(entry.handle); }

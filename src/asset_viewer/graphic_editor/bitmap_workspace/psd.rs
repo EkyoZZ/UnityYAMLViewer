@@ -4,6 +4,9 @@ use super::super::layer_properties::{Blend, Properties, effects::Light};
 use super::super::vector::{Geometry, Vector};
 use super::*;
 use std::io::{self, Read, Write};
+mod smart;
+pub(in crate::asset_viewer::graphic_editor) use smart::SmartObject;
+pub(super) use smart::may_contain_smart_objects;
 const BLENDS: [(&[u8; 4], Blend); 20] = [
     (b"norm", Blend::Normal),
     (b"mul ", Blend::Multiply),
@@ -82,6 +85,7 @@ fn blend_value(key: &[u8]) -> Result<Blend> {
         .ok_or_else(|| "Unsupported PSD blend mode".into())
 }
 struct Record {
+    smart: Option<smart::Placement>,
     divider: u32,
     locked: bool,
     rect: [i32; 4],
@@ -92,6 +96,7 @@ struct Record {
     mask: Option<([i32; 4], u8)>,
 }
 fn record(data: &mut Bytes, canvas: [u32; 2]) -> Result<Record> {
+    let start = data.0;
     let rect = data.rect()?;
     dimensions(rect)?;
     let count = data.word()?;
@@ -167,6 +172,7 @@ fn record(data: &mut Bytes, canvas: [u32; 2]) -> Result<Record> {
     let mut live_shape = None;
     let mut vector_origination_version = false;
     let mut has_shape_stroke = false;
+    let mut placement = smart::Placement::default();
     while extra.0.len() >= 12 {
         if extra.take(4)? != b"8BIM" {
             return Err("Unsupported PSD layer block".into());
@@ -174,7 +180,9 @@ fn record(data: &mut Bytes, canvas: [u32; 2]) -> Result<Record> {
         let key = extra.take(4)?;
         let mut block = extra.section()?;
         let len = block.0.len();
+        let offset = block.0.as_ptr() as usize - start.as_ptr() as usize;
         match key {
+            b"PlLd" | b"plLd" | b"SoLd" | b"SoLE" => placement.read(key, block.0, offset)?,
             b"luni" => {
                 let n = block.long()? as usize;
                 let wide = block.take(n.checked_mul(2).ok_or("Invalid layer name")?)?;
@@ -187,8 +195,9 @@ fn record(data: &mut Bytes, canvas: [u32; 2]) -> Result<Record> {
                 .trim_end_matches('\0')
                 .to_owned();
             }
-            b"iOpa" => settings.fill = pct(block.byte()?),
+            b"iOpa" => { placement.fill = Some(offset); settings.fill = pct(block.byte()?); }
             b"lspf" => {
+                placement.lock = Some(offset);
                 let flags = block.long()?;
                 if flags & !0x80000007 != 0 {
                     return Err("PSD protected layer".into());
@@ -304,6 +313,16 @@ fn record(data: &mut Bytes, canvas: [u32; 2]) -> Result<Record> {
         return Err("PSD shape missing its vector path".into());
     }
     Ok(Record {
+        smart: if placement.present {
+            if divider != 0 || settings.psd_native_text || settings.vector.is_some() {
+                return Err("Unsupported smart object layer combination".into());
+            }
+            if rect[0] != rect[2] && rect[1] != rect[3] && (0..3).any(|id| !channels.iter().any(|&(c, len)| c == id && len > 2)) {
+                return Err("Smart object has no usable RGB pixel cache".into());
+            }
+            placement.record = start[..start.len() - data.0.len()].to_vec();
+            Some(placement)
+        } else { None },
         divider,
         locked,
         rect,
@@ -578,7 +597,7 @@ pub(super) fn decode(
             }
             _ => {}
         }
-        if std::iter::once(r.rect)
+        if r.smart.is_none() && std::iter::once(r.rect)
             .chain(r.mask.map(|m| m.0))
             .any(|[t, l, b, rt]| t < 0 || l < 0 || b > h as i32 || rt > w as i32)
         {
@@ -587,6 +606,15 @@ pub(super) fn decode(
     }
     if parents.len() != 1 {
         return Err("Unclosed PSD group".into());
+    }
+    let mut smart_bytes = 0u64;
+    for r in records.iter().filter(|r| r.smart.is_some()) {
+        let (sw, sh) = dimensions(r.rect)?;
+        smart_bytes += (sw * sh * 4) as u64;
+        if let Some((rect, _)) = r.mask {
+            let (mw, mh) = dimensions(rect)?;
+            smart_bytes += (mw * mh) as u64;
+        }
     }
     if records.iter().filter(|r| r.divider != 3).count() > 32
         || records
@@ -601,6 +629,7 @@ pub(super) fn decode(
             .sum::<u64>()
             * u64::from(w)
             * u64::from(h)
+            + smart_bytes
             > 128 * 1024 * 1024
     {
         return Err("PSD layer memory limit".into());
@@ -613,6 +642,10 @@ pub(super) fn decode(
             }
             continue;
         }
+        let raw_channels = info.0;
+        let (sw, sh) = dimensions(r.rect)?;
+        let mut native = r.smart.as_ref().map(|_| RgbaImage::from_pixel(sw as u32, sh as u32, Rgba([0, 0, 0, 255])));
+        let mut native_mask = None;
         let mut im = RgbaImage::new(w, h);
         for y in r.rect[0].max(0)..r.rect[2].min(h as i32) {
             for x in r.rect[1].max(0)..r.rect[3].min(w as i32) {
@@ -630,6 +663,14 @@ pub(super) fn decode(
             };
             let (pw, ph) = dimensions(rect)?;
             let pixels = plane(info.take(n)?, pw, ph)?;
+            if let Some(native) = native.as_mut() {
+                if id == -2 {
+                    native_mask = image::GrayImage::from_raw(pw as u32, ph as u32, pixels.clone());
+                } else {
+                    let channel = if id == -1 { 3 } else { id as usize };
+                    for (pixel, &value) in native.pixels_mut().zip(&pixels) { pixel[channel] = value; }
+                }
+            }
             for y in rect[0].max(0)..rect[2].min(h as i32) {
                 for x in rect[1].max(0)..rect[3].min(w as i32) {
                     let v = pixels[(i64::from(y) - i64::from(rect[0])) as usize * pw
@@ -654,6 +695,12 @@ pub(super) fn decode(
                 r.settings.mask = Some(vec![raster.pixels().map(|p| p[3]).collect()]);
             }
         }
+        if let (Some(placement), Some(pixels)) = (r.smart, native) {
+            r.settings.smart = Some(std::sync::Arc::new(SmartObject::new(
+                placement, raw_channels[..raw_channels.len() - info.0.len()].to_vec(),
+                pixels, r.rect, native_mask.zip(r.mask), [w, h], &r.settings, &r.name,
+            )));
+        }
         result.push(Layer {
             settings: r.settings,
             locked: r.locked,
@@ -676,7 +723,7 @@ pub(super) fn decode(
         layers.take(4)?;
         let key = layers.take(4)?;
         let block = layers.section()?;
-        let pattern = matches!(key, b"Patt" | b"Pat2" | b"Pat3");
+        let pattern = matches!(key, b"Patt" | b"Pat2" | b"Pat3" | b"lnkD" | b"lnk2" | b"lnk3" | b"lnkE" | b"FEid" | b"FXid");
         let retained_metadata = retain_photoshop_metadata(key, block.0);
         let unwritten_metadata = !retained_metadata && matches!(key, b"CAI " | b"GenI" | b"cinf");
         has_unwritten_metadata |= unwritten_metadata;
@@ -759,6 +806,7 @@ fn rect(out: &mut Vec<u8>, w: u32, h: u32) {
 }
 fn global_blocks(
     source: &[u8],
+    retired: &smart::RetiredSources,
     keep_text_engine: bool,
     changes: &[(usize, &[u8])],
 ) -> Result<Vec<u8>> {
@@ -774,6 +822,7 @@ fn global_blocks(
                 blocks.take(1)?;
             }
         }
+        if retired.rewrite(key, payload, &mut output)? { continue; }
         if key != b"Txt2" || keep_text_engine {
             output.extend_from_slice(&start[..start.len() - blocks.0.len()]);
         } else if !changes.is_empty()
@@ -847,6 +896,9 @@ pub(super) fn write(out: &mut impl Write, e: &Editor, merged: &RgbaImage) -> Res
         tiles: vec![],
     };
     let flat_only = needs_merged(e);
+    if e.smart_composite_only || (flat_only && e.layers.iter().any(|l| l.settings.smart.is_some())) {
+        return Err(tr("无法完整保留智能对象，已停止写入 PSD。").into());
+    }
     let expanded;
     let layers = if flat_only {
         std::slice::from_ref(&flat)
@@ -921,9 +973,17 @@ pub(super) fn write(out: &mut impl Write, e: &Editor, merged: &RgbaImage) -> Res
         .filter_map(|l| l.settings.psd_layer_id)
         .collect();
     let mut used = std::collections::HashSet::new();
+    for id in layers.iter().filter(|l| l.settings.smart.is_some()).filter_map(|l| l.settings.psd_layer_id) {
+        if !used.insert(id) { return Err(tr("无法完整保留智能对象，已停止写入 PSD。").into()); }
+    }
     let mut next_id = 1;
     let mut text_index = 0;
     for (&(l, divider), original_tysh) in records.iter().zip(original_type_data) {
+        if let Some(smart) = &l.settings.smart {
+            table.extend(smart.encode_record(l, [w, h])?);
+            plane_bytes += smart.channels.len();
+            continue;
+        }
         let defaults = Properties::default();
         let p = if divider == 3 { &defaults } else { &l.settings };
         let pixels = if divider == 0 { w * h } else { 0 };
@@ -1075,7 +1135,7 @@ pub(super) fn write(out: &mut impl Write, e: &Editor, merged: &RgbaImage) -> Res
         .iter()
         .map(|(index, tysh)| (*index, tysh.as_slice()))
         .collect();
-    let global_data = global_blocks(&e.psd_patterns, keep_text_engine, &changes)?;
+    let global_data = global_blocks(&e.psd_patterns, &smart::RetiredSources::from_editor(e)?, keep_text_engine, &changes)?;
     let len = table.len() + plane_bytes;
     let resources = resources_with_light(&e.psd_resources, e.fx_light, merged)?;
     let mut write = || -> io::Result<()> {
@@ -1107,6 +1167,10 @@ pub(super) fn write(out: &mut impl Write, e: &Editor, merged: &RgbaImage) -> Res
             Ok::<_, io::Error>(())
         };
         for &(l, divider) in &records {
+            if let Some(smart) = &l.settings.smart {
+                out.write_all(&smart.channels)?;
+                continue;
+            }
             for c in 0..4 {
                 out.write_all(&[0; 2])?;
                 if divider == 0 {
