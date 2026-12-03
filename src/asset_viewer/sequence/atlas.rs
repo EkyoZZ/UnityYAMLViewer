@@ -11,6 +11,8 @@ use std::{
 };
 use crate::asset_viewer::alpha_bleed;
 mod maxrects;
+#[cfg(test)]
+mod concave_tests;
 
 pub(super) const MAX_SPRITES: usize = 4096;
 pub(super) mod polygon;
@@ -55,6 +57,8 @@ impl Algorithm {
 #[serde(default)]
 pub(super) struct Options {
     pub algorithm: Algorithm,
+    pub allow_concave: bool,
+    #[serde(default = "legacy_vertex_limit")]
     pub max_vertices: usize,
     pub min_width: u32,
     pub min_height: u32,
@@ -63,6 +67,7 @@ pub(super) struct Options {
     pub spacing: u32,
     pub edge_padding: u32,
     pub clear_transparent_rgb: bool,
+    #[serde(default)] // An omitted field in an older project means no bleed.
     pub alpha_bleed: bool,
     pub premultiply_alpha: bool,
     pub trim: bool,
@@ -72,11 +77,15 @@ pub(super) struct Options {
     pub power_of_two: bool,
 }
 
+// Projects that omitted the field originally used 16. New projects persist their own value.
+fn legacy_vertex_limit() -> usize { 16 }
+
 impl Default for Options {
     fn default() -> Self {
         Self {
             algorithm: Algorithm::Auto,
-            max_vertices: 16,
+            allow_concave: false,
+            max_vertices: 8,
             min_width: 16,
             min_height: 16,
             max_width: 1024,
@@ -84,7 +93,7 @@ impl Default for Options {
             spacing: 2,
             edge_padding: 2,
             clear_transparent_rgb: false,
-            alpha_bleed: false,
+            alpha_bleed: true,
             premultiply_alpha: false,
             trim: false,
             multiple_of_four: true,
@@ -118,6 +127,7 @@ impl Options {
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr("每个精灵最大顶点数"));
                 ui.add(egui::DragValue::new(&mut self.max_vertices).range(4..=64));
+                ui.checkbox(&mut self.allow_concave, tr("启用凹多边形"));
             });
         }
         egui::Grid::new("atlas_dimensions")
@@ -525,11 +535,7 @@ fn layout(
         return Err(too_large());
     }
     let area: u64 = if options.algorithm == Algorithm::Polygon {
-        profiles
-            .iter()
-            .flatten()
-            .map(|&(t, b)| u64::from(b.saturating_sub(t)))
-            .sum()
+        profiles.iter().map(polygon::Profile::area).sum()
     } else {
         sizes
             .iter()
@@ -540,13 +546,17 @@ fn layout(
         return Err(too_large());
     }
     let mut order: Vec<_> = (0..sizes.len()).collect();
-    order.sort_by_key(|&i| {
+    order.sort_by_cached_key(|&i| {
         let (w, h) = sizes[i];
-        Reverse((w.max(h), w * h, h))
+        let mesh_area = if options.algorithm == Algorithm::Polygon && options.allow_concave {
+            profiles[i].area()
+        } else { 0 };
+        Reverse((w.max(h), w * h, h, mesh_area))
     });
     let mut reverse_order = order.clone();
     reverse_order.reverse();
     let widest = sizes.iter().map(|s| s.0).max().unwrap();
+    let tallest = sizes.iter().map(|s| s.1).max().unwrap();
     let square = ((area as f64).sqrt().ceil() as u32).clamp(widest, options.max_width);
     let mut widths = vec![widest, square, options.max_width];
     let mut width = widest.next_power_of_two();
@@ -564,13 +574,16 @@ fn layout(
     let mut best = None;
     let mut best_score = (u32::MAX, u32::MAX, u32::MAX);
     for width in widths {
+        if area > u64::from(width) * u64::from(options.max_height) {
+            continue;
+        }
         for &algorithm in algorithms {
             let candidate = match algorithm {
                 Algorithm::Fast => pack(sizes, &order, width, options),
-                Algorithm::Polygon => [&order, &reverse_order]
-                    .into_iter()
-                    .filter_map(|indices| polygon::pack(sizes, profiles, indices, width, options))
-                    .min_by_key(|((w, h), _)| (w * h, w.abs_diff(*h), *h)),
+                Algorithm::Polygon => {
+                    let min_height = tallest.max(options.min_height).max(area.div_ceil(u64::from(width)) as u32);
+                    polygon::pack(sizes, profiles, [&order, &reverse_order], width, min_height, options)
+                }
                 _ => maxrects::pack(sizes, &order, width, options, algorithm),
             };
             if let Some(((w, h), positions)) = candidate {
@@ -596,14 +609,19 @@ fn place_polygon_sprite(
     crop: Rect,
     vertices: &[[u32; 2]],
 ) {
-    let spans = polygon::profile(vertices, crop.w);
+    let profile = polygon::Profile::from_outline(vertices, crop.w);
+    let mut in_mesh = vec![false; crop.w as usize];
     for y in 0..crop.h {
+        in_mesh.fill(false);
+        for range in profile.row(y) {
+            in_mesh[range.start as usize..range.end as usize].fill(true);
+        }
         let row = ((at.1 + y) * sheet.width() + at.0) as usize;
-        for (x, &(top, bottom)) in spans.iter().enumerate() {
+        for (x, &inside) in in_mesh.iter().enumerate() {
             let pixel = frame[(crop.x + x as u32, crop.y + y)];
             let priority = if pixel[3] != 0 {
                 3
-            } else if (top..bottom).contains(&y) {
+            } else if inside {
                 2
             } else {
                 u8::from(pixel.0 != [0; 4])
@@ -653,11 +671,8 @@ pub(super) fn render(
                     .copied()
                     .unwrap_or(options.max_vertices)
                     .clamp(4, 64);
-                let vertices = polygon::outline(&frame, crop, limit);
-                profiles.push(polygon::dilate(
-                    &polygon::profile(&vertices, crop.w),
-                    options.edge_padding,
-                ));
+                let vertices = polygon::outline(&frame, crop, limit, options.allow_concave);
+                profiles.push(polygon::Profile::from_outline(&vertices, crop.w).padded(options.edge_padding));
                 vertices
             } else {
                 Vec::new()
@@ -751,7 +766,8 @@ mod tests {
                 spacing: 0,
                 ..defaults
             };
-            let profiles = [vec![(0, 378); 164]];
+            let rectangle = |w, h| polygon::Profile::from_outline(&[[0, 0], [w, 0], [w, h], [0, h]], w);
+            let profiles = [rectangle(164, 378)];
             for (square, multiple_of_four, power_of_two, size) in [
                 (false, false, false, (164, 378)),
                 (false, true, false, (164, 380)),
@@ -784,13 +800,13 @@ mod tests {
                 ..opts
             };
             assert_eq!(
-                layout(&[(2, 3)], &[vec![(0, 3); 2]], small).unwrap().0,
+                layout(&[(2, 3)], &[rectangle(2, 3)], small).unwrap().0,
                 (28, 28)
             );
             assert!(
                 layout(
                     &[(2, 3)],
-                    &[vec![(0, 3); 2]],
+                    &[rectangle(2, 3)],
                     Options {
                         max_width: 26,
                         ..small
@@ -857,7 +873,7 @@ mod tests {
         };
         let mut counts = Vec::new();
         for limit in [4, 8, 16, 64] {
-            let vertices = polygon::outline(&img, crop, limit);
+            let vertices = polygon::outline(&img, crop, limit, true);
             counts.push(vertices.len());
             assert!((3..=limit).contains(&vertices.len()));
             for (x, y, _) in img.enumerate_pixels().filter(|(_, _, p)| p[3] > 0) {
@@ -1013,7 +1029,7 @@ mod tests {
         source.save(&path).unwrap();
         let files = std::slice::from_ref(&path);
         for trim in [false, true] {
-            let options = Options { algorithm: Algorithm::Polygon, trim, ..Default::default() };
+            let options = Options { algorithm: Algorithm::Polygon, trim, alpha_bleed: false, ..Default::default() };
             let (plain, sprites) = render(files, options, &BTreeMap::new()).unwrap();
             super::super::save(&plain, &output).unwrap();
             assert_eq!(decode(&output).unwrap(), plain);
@@ -1126,7 +1142,7 @@ mod tests {
                 defaults.edge_padding,
                 defaults.alpha_bleed
             ),
-            (2, 2, false)
+            (2, 2, true)
         );
         for algorithm in [Algorithm::Auto, Algorithm::Polygon] {
             let options = Options {

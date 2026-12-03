@@ -1,6 +1,8 @@
 use super::*;
 use crate::localization::tr;
 use std::time::{Duration, Instant};
+mod assets;
+use assets::{ACTION_LIMIT, Assets, same_path};
 
 pub(super) struct Action {
     path: PathBuf,
@@ -96,14 +98,36 @@ impl Action {
             })
             .collect();
         let mapped: std::collections::HashSet<_> = mapping.iter().map(|&(id, _, _)| id).collect();
-        let missing = model
+        let weighted: std::collections::HashSet<_> = model
             .meshes
             .iter()
             .flat_map(|mesh| mesh.skin_deformers.iter())
             .flat_map(|skin| skin.clusters.iter())
+            .filter(|cluster| cluster.weights.iter().any(|&weight| weight > 0.0))
             .filter_map(|cluster| cluster.bone_node.as_ref())
-            .find(|bone| !mapped.contains(&bone.element.typed_id));
-        if let Some(bone) = missing {
+            .map(|node| node.element.typed_id)
+            .collect();
+        let incompatible = model
+            .nodes
+            .iter()
+            .filter(|node| weighted.contains(&node.element.typed_id))
+            .find(|bone| {
+                if mapped.contains(&bone.element.typed_id) {
+                    return false;
+                }
+                // A partial action can omit a model-only child. Leaving it out of
+                // the overrides preserves its local rest pose under the animated
+                // skeleton. A conflicting source path or unrelated rig still fails.
+                let inherits =
+                    std::iter::successors(bone.parent.as_deref(), |node| node.parent.as_deref())
+                        .any(|node| {
+                            mapped.contains(&node.element.typed_id)
+                                && (node.bone.is_some()
+                                    || weighted.contains(&node.element.typed_id))
+                        });
+                names.contains_key(bone.element.name.as_ref()) || !inherits
+            });
+        if let Some(bone) = incompatible {
             return Err(format!(
                 "{} · {}",
                 tr("动作骨骼与模型不匹配"),
@@ -190,8 +214,7 @@ pub(super) struct Info {
 pub(super) struct Request {
     path: PathBuf,
     materials: Vec<Option<PathBuf>>,
-    textures: HashMap<usize, PathBuf>,
-    rendering: HashMap<usize, SlotRendering>,
+    assets: Arc<Assets>,
     action: Option<PathBuf>,
     time: f64,
     timeline: bool,
@@ -199,7 +222,7 @@ pub(super) struct Request {
     revision: u64,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 struct SlotRendering {
     opaque: bool,
     single_sided: bool,
@@ -295,9 +318,9 @@ fn render_pose(
         posed.is_some(),
         false,
         resources,
-        Some(&request.textures),
+        Some(&request.assets.textures),
     )?;
-    for (slot, settings) in request.rendering {
+    for (&slot, settings) in &request.assets.rendering {
         if let Some(material) = model.materials.get_mut(slot) {
             material.opaque = settings.opaque;
             material.cull_back = settings.single_sided;
@@ -327,7 +350,8 @@ pub(super) struct Setup {
     pub(super) expanded: bool,
     request: Request,
     slots: Vec<String>,
-    actions: Vec<PathBuf>,
+    cache_file: Option<PathBuf>,
+    cache_error: Option<String>,
     pub(super) dirty: bool,
     playing: bool,
     looping: bool,
@@ -370,18 +394,118 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "Set UYAV_CHILDREN_SLEEP_FBX to the children@sleep FBX regression fixture"]
+    fn rotation_draft_reduces_pelvis_keys_within_tolerance() {
+        let path = PathBuf::from(std::env::var_os("UYAV_CHILDREN_SLEEP_FBX").unwrap());
+        let draft = optimize_action(&path, 0.001).unwrap();
+        assert_eq!(draft.before, 6309);
+        assert!(draft.after < draft.before && draft.error <= 0.001);
+        let load = |bytes: &[u8]| {
+            ufbx::load_memory(bytes, crate::animation_workspace::fbx_preview_options()).unwrap()
+        };
+        let original = load(&draft.source);
+        let optimized = load(&draft.bytes);
+        let pelvis = |scene: &ufbx::Scene| {
+            let stack = &scene.anim_stacks[0];
+            let node = scene.find_node("Bip001 Pelvis").unwrap();
+            let prop = stack.layers[0]
+                .find_anim_prop(&node.element, "Lcl Rotation")
+                .unwrap();
+            prop.anim_value.curves.each_ref().map(|curve| {
+                let curve = curve.as_ref().unwrap();
+                let values = (0..=640)
+                    .map(|i| {
+                        let t = stack.time_begin
+                            + (stack.time_end - stack.time_begin) * i as f64 / 640.;
+                        ufbx::evaluate_curve(curve, t, 0.)
+                    })
+                    .collect::<Vec<_>>();
+                (curve.keyframes.len(), values)
+            })
+        };
+        for ((before, reference), (after, actual)) in
+            pelvis(&original).into_iter().zip(pelvis(&optimized))
+        {
+            assert_eq!((before, after), (41, 2));
+            assert!(
+                reference
+                    .iter()
+                    .zip(actual)
+                    .all(|(a, b)| (a - b).abs() <= draft.error + 1e-8)
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "Set UYAV_EGG_SKIN and UYAV_EGG_ROLL to the two FBX regression fixtures"]
+    fn partial_roll_keeps_added_child_bones_in_the_parent_frame() {
+        let model = PathBuf::from(std::env::var_os("UYAV_EGG_SKIN").unwrap());
+        let motion = PathBuf::from(std::env::var_os("UYAV_EGG_ROLL").unwrap());
+        let mut resources = Resources::default();
+        let (base, _) = resources.fbx(&model, false).unwrap();
+        let action = Action::load(motion.clone(), &base, None, 0).unwrap();
+        let stack = &action.scene.anim_stacks[0];
+        let duration = stack.time_end - stack.time_begin;
+        let entries = |m: &ufbx::Matrix| {
+            [
+                m.m00, m.m10, m.m20, m.m01, m.m11, m.m21, m.m02, m.m12, m.m22, m.m03, m.m13, m.m23,
+            ]
+        };
+        let mut setup = Setup::with_cache(&model, Vec::new(), None);
+        setup.select(Some(motion));
+        let catalog = HashMap::new();
+        let mut frames = Vec::new();
+        for fraction in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let time = fraction * duration;
+            let pose = action.pose(&base, time).unwrap();
+            for name in ["Bone008", "Bone009"] {
+                assert!(action.scene.find_node(name).is_none());
+                let rest = base.find_node(name).unwrap();
+                let child = pose.find_node(name).unwrap();
+                assert_eq!(
+                    child.parent.as_ref().unwrap().element.name.as_ref(),
+                    "Bone003"
+                );
+                let expected = ufbx::matrix_mul(
+                    &child.parent.as_ref().unwrap().node_to_world,
+                    &rest.node_to_parent,
+                );
+                for (actual, expected) in entries(&child.node_to_world)
+                    .into_iter()
+                    .zip(entries(&expected))
+                {
+                    assert!((actual - expected).abs() < 1e-6);
+                }
+            }
+            setup.request.time = time;
+            let preview = render(setup.request(), &catalog, &mut resources, None).unwrap();
+            let info = preview.standalone.unwrap();
+            assert!(info.error.is_none(), "{:?}", info.error);
+            assert_eq!(info.action.unwrap().0, duration);
+            assert!(!preview.model.triangles.is_empty());
+            frames.push(preview.model.triangles);
+        }
+        assert!(frames[1..].iter().any(|frame| {
+            frame
+                .iter()
+                .zip(&frames[0])
+                .any(|(a, b)| a.points != b.points)
+        }));
+    }
+
+    #[test]
     #[ignore = "Requires the local gingerbread FBX and TGA files"]
     fn gingerbread_actions_bind_to_flattened_skin() {
         let directory =
             PathBuf::from(std::env::var_os("USERPROFILE").unwrap()).join("Downloads/姜饼人");
         let model = directory.join("christmas2026_gingerbread_skin.FBX");
-        let mut setup = Setup::new(&model, Vec::new());
-        assert_eq!(setup.actions.len(), 4);
+        let mut setup = Setup::with_cache(&model, Vec::new(), None);
+        assert_eq!(setup.request.assets.actions.len(), 4);
         let mut resources = Resources::default();
         let catalog = HashMap::new();
         let rest = render(setup.request(), &catalog, &mut resources, None).unwrap();
         assert!(rest.model.materials[0].texture.is_some());
-        for action in setup.actions.clone() {
+        for action in setup.request.assets.actions.clone() {
             setup.select(Some(action));
             let first = render(
                 setup.request(),
@@ -470,13 +594,29 @@ fn optimize_action(path: &Path, tolerance: f64) -> Result<OptimizationDraft, Str
 }
 
 impl Setup {
+    pub(super) fn painting_texture(&self) -> Option<PathBuf> {
+        self.request.assets.textures.get(&0).cloned()
+            .or_else(||self.request.assets.textures.values().next().cloned())
+    }
     pub(super) fn new(path: &Path, materials: Vec<Option<PathBuf>>) -> Self {
+        let file = crate::app_cache::root().map(|root| assets::cache_file(&root, path));
+        Self::with_cache(path, materials, file)
+    }
+
+    fn with_cache(
+        path: &Path,
+        materials: Vec<Option<PathBuf>>,
+        cache_file: Option<PathBuf>,
+    ) -> Self {
+        let (assets, cache_error) = match cache_file.as_deref().map(Assets::load).transpose() {
+            Ok(assets) => (assets.unwrap_or_default(), None),
+            Err(error) => (Assets::default(), Some(error.to_string())),
+        };
         let mut setup = Self {
             request: Request {
-                path: path.to_owned(),
+                path: std::path::absolute(path).unwrap_or_else(|_| path.to_owned()),
                 materials,
-                textures: HashMap::new(),
-                rendering: HashMap::new(),
+                assets: Arc::new(assets),
                 action: None,
                 time: 0.0,
                 timeline: false,
@@ -485,7 +625,8 @@ impl Setup {
             },
             expanded: false,
             slots: vec![String::new()],
-            actions: Vec::new(),
+            cache_file,
+            cache_error,
             dirty: true,
             playing: false,
             looping: true,
@@ -535,18 +676,61 @@ impl Setup {
                 .unwrap_or_default()
                 .to_string_lossy()
                 .to_ascii_lowercase();
-            if extension(&path, &["fbx"]) && name.starts_with(&prefix) && self.actions.len() < 128 {
-                if !self.actions.contains(&path) {
-                    self.actions.push(path);
+            let assets = &self.request.assets;
+            if extension(&path, &["fbx"])
+                && name.starts_with(&prefix)
+                && assets.actions.len() < ACTION_LIMIT
+            {
+                if !assets
+                    .actions
+                    .iter()
+                    .chain(&assets.removed_actions)
+                    .any(|p| same_path(p, &path))
+                {
+                    Arc::make_mut(&mut self.request.assets).actions.push(path);
                 }
             } else if extension(&path, TEXTURES)
                 && (name == base || name == stem || name.strip_suffix("_t") == Some(base))
                 && self.request.materials.first().is_none_or(Option::is_none)
-                && !self.request.textures.contains_key(&0)
+                && !assets.skip_nearby_texture
+                && !assets.textures.contains_key(&0)
             {
-                self.request.textures.insert(0, path);
+                Arc::make_mut(&mut self.request.assets)
+                    .textures
+                    .insert(0, path);
                 self.dirty = true;
             }
+        }
+    }
+
+    fn rescan(&mut self) {
+        let assets = Arc::make_mut(&mut self.request.assets);
+        assets.removed_actions.clear();
+        assets.skip_nearby_texture = false;
+        self.detect();
+    }
+
+    fn set_texture(&mut self, slot: usize, texture: Option<PathBuf>) {
+        let assets = Arc::make_mut(&mut self.request.assets);
+        if slot == 0 {
+            assets.skip_nearby_texture = texture.is_none();
+        }
+        if let Some(path) = texture {
+            assets.textures.insert(slot, path);
+        } else {
+            assets.textures.remove(&slot);
+        }
+        self.dirty = true;
+    }
+
+    fn save_if_changed(&mut self, previous: &Arc<Assets>) {
+        if !Arc::ptr_eq(previous, &self.request.assets) {
+            self.cache_error = self
+                .cache_file
+                .as_ref()
+                .ok_or_else(|| "APPDATA is unavailable".to_owned())
+                .and_then(|path| self.request.assets.save(path).map_err(|e| e.to_string()))
+                .err();
         }
     }
 
@@ -571,18 +755,28 @@ impl Setup {
     }
 
     fn add_action(&mut self, path: PathBuf, replace: Option<&Path>) {
-        if !extension(&path, &["fbx"]) || path == self.request.path {
+        if !extension(&path, &["fbx"]) || same_path(&path, &self.request.path) {
             return;
         }
-        if let Some(old) = replace.filter(|old| *old != path) {
-            self.actions.retain(|p| p != old);
+        if let Some(old) = replace.filter(|old| !same_path(old, &path)) {
+            Arc::make_mut(&mut self.request.assets).forget_action(old, &self.request.path);
         }
-        if !self.actions.contains(&path) {
-            if self.actions.len() >= 128 {
-                return;
-            }
-            self.actions.push(path.clone());
+        if let Some(existing) = self
+            .request
+            .assets
+            .actions
+            .iter()
+            .find(|p| same_path(p, &path))
+        {
+            self.select(Some(existing.clone()));
+            return;
         }
+        if self.request.assets.actions.len() >= ACTION_LIMIT {
+            return;
+        }
+        let assets = Arc::make_mut(&mut self.request.assets);
+        assets.removed_actions.retain(|p| !same_path(p, &path));
+        assets.actions.push(path.clone());
         self.select(Some(path));
     }
 
@@ -599,14 +793,14 @@ impl Setup {
         else {
             return false;
         };
+        let previous = self.request.assets.clone();
         match target {
             DropTarget::Panel | DropTarget::Texture(_) if extension(path, TEXTURES) => {
                 let slot = match target {
                     DropTarget::Texture(slot) => slot,
                     _ => 0,
                 };
-                self.request.textures.insert(slot, path.to_owned());
-                self.dirty = true;
+                self.set_texture(slot, Some(path.to_owned()));
             }
             DropTarget::Panel | DropTarget::Actions | DropTarget::Action(_)
                 if extension(path, &["fbx"]) =>
@@ -619,6 +813,7 @@ impl Setup {
             }
             _ => return false,
         }
+        self.save_if_changed(&previous);
         true
     }
 
@@ -629,21 +824,35 @@ impl Setup {
     }
 
     pub(super) fn panel(&mut self, ui: &mut egui::Ui, bounds: egui::Rect) {
+        let previous = self.request.assets.clone();
         self.drop_targets.clear();
         self.drop_targets.push((bounds, DropTarget::Panel));
         egui::ScrollArea::vertical().show(ui, |ui| {
             if ui.button(tr("识别同目录素材")).clicked() {
-                self.detect();
+                self.rescan();
+            }
+            if let Some(error) = &self.cache_error {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    crate::lf!("缓存操作失败：{0}", error),
+                );
             }
             ui.separator();
             ui.heading(tr("贴图"));
             for slot in 0..self.slots.len() {
-                let path = self.request.textures.get(&slot).cloned();
+                let path = self.request.assets.textures.get(&slot).cloned();
                 let response = ui
                     .horizontal(|ui| {
                         ui.spacing_mut().interact_size.y = 22.0;
                         ui.menu_button(format!("mat{slot}"), |ui| {
-                            let settings = self.request.rendering.entry(slot).or_default();
+                            let original = self
+                                .request
+                                .assets
+                                .rendering
+                                .get(&slot)
+                                .copied()
+                                .unwrap_or_default();
+                            let mut settings = original;
                             ui.horizontal(|ui| {
                                 self.dirty |= ui
                                     .selectable_value(&mut settings.opaque, false, tr("透明"))
@@ -660,6 +869,11 @@ impl Setup {
                                     .selectable_value(&mut settings.single_sided, true, tr("单面"))
                                     .changed();
                             });
+                            if settings != original {
+                                Arc::make_mut(&mut self.request.assets)
+                                    .rendering
+                                    .insert(slot, settings);
+                            }
                         })
                         .response
                         .on_hover_text(&self.slots[slot]);
@@ -679,13 +893,11 @@ impl Setup {
                         if button.clicked()
                             && let Some(path) = self.dialog(tr("贴图"), TEXTURES).pick_file()
                         {
-                            self.request.textures.insert(slot, path);
-                            self.dirty = true;
+                            self.set_texture(slot, Some(path));
                         }
                         if path.is_some() && ui.button("−").on_hover_text(tr("移除")).clicked()
                         {
-                            self.request.textures.remove(&slot);
-                            self.dirty = true;
+                            self.set_texture(slot, None);
                         }
                     })
                     .response;
@@ -705,13 +917,15 @@ impl Setup {
                     }
                     if ui
                         .add_enabled(
-                            !self.actions.is_empty(),
+                            !self.request.assets.actions.is_empty(),
                             egui::Button::new(tr("查看时间轴")),
                         )
                         .clicked()
                     {
                         if self.request.action.is_none() {
                             let initial = self
+                                .request
+                                .assets
                                 .actions
                                 .iter()
                                 .find(|path| {
@@ -722,7 +936,7 @@ impl Setup {
                                             action.eq_ignore_ascii_case("idle")
                                         })
                                 })
-                                .or_else(|| self.actions.first())
+                                .or_else(|| self.request.assets.actions.first())
                                 .cloned();
                             self.select(initial);
                         }
@@ -750,7 +964,7 @@ impl Setup {
                 self.last = Instant::now();
                 self.dirty = true;
             }
-            for path in self.actions.clone() {
+            for path in self.request.assets.actions.clone() {
                 let row = ui
                     .horizontal(|ui| {
                         let selected = self.request.action.as_ref() == Some(&path);
@@ -773,7 +987,8 @@ impl Setup {
                             }
                         });
                         if ui.button("−").on_hover_text(tr("移除")).clicked() {
-                            self.actions.retain(|item| item != &path);
+                            Arc::make_mut(&mut self.request.assets)
+                                .forget_action(&path, &self.request.path);
                             if selected {
                                 self.select(None);
                             }
@@ -784,6 +999,7 @@ impl Setup {
                     .push((row.rect.intersect(bounds), DropTarget::Action(path)));
             }
         });
+        self.save_if_changed(&previous);
     }
 
     fn timeline_id(&self) -> egui::Id {
@@ -984,7 +1200,10 @@ impl Setup {
                     .range(0.0..=1000.0)
                     .speed(0.0001)
                     .max_decimals(6),
-            );
+            )
+            .on_hover_text(tr(
+                "FBX 欧拉旋转按每轴角度（°）检查误差，包含关键帧之间的插值。",
+            ));
             if ui
                 .add_enabled(
                     self.optimizing.is_none(),

@@ -31,6 +31,7 @@ pub(in super::super) struct Workspace {
     loading: Option<mpsc::Receiver<Result<OpenedImage, String>>>,
     load_failed: bool,
     seeded_tile: bool,
+    model_texture: Option<PathBuf>,
 }
 pub(super) const MAX_IMAGE_PIXELS: u64 = 16 * 1024 * 1024;
 pub(super) const MAX_IMAGE_SIDE: u32 = 8192;
@@ -148,8 +149,19 @@ fn open_image(path: &Path, max_side: u32) -> Result<OpenedImage, String> {
 }
 
 impl Workspace {
+    pub(in super::super) fn open_model(&mut self, model: &Path, texture: &Path) {
+        if self.image.model.as_ref().is_some_and(|document|document.path==model) {
+            self.open=true;
+            self.tile_mode=false;
+            self.image.model_mode=true;
+            return;
+        }
+        self.open_image_tab(texture);
+        self.tile_mode = false;
+        self.image.attach_model(model);
+    }
     pub(in super::super) fn open_image_tab(&mut self, path: &Path) {
-        if !self.open
+        if !self.active()
             && self.image.image_target.as_deref().is_some_and(|target| !same_file(path, target))
         {
             self.image = Editor::default();
@@ -160,7 +172,8 @@ impl Workspace {
     }
 
     pub(in super::super) fn active(&self) -> bool {
-        self.open || self.image.changed || self.tile.changed
+        self.open || self.image.changed || self.tile.changed || self.image.model.as_ref()
+            .is_some_and(|model|model.slots.values().any(|editor|editor.changed))
     }
     pub(in super::super) fn take_saved(&mut self) -> Option<std::path::PathBuf> {
         self.image.image_saved.take()
@@ -174,8 +187,10 @@ impl Workspace {
         if !self.open {
             return;
         }
+        let current = self.model_texture.clone().unwrap_or_else(||path.to_owned());
+        let path = current.as_path();
         let max_side = MAX_IMAGE_SIDE.min(ctx.input(|i| i.max_texture_side) as u32);
-        let eligible = (source.is_none() && super::super::is_psd(path))
+        let eligible = (source.is_none() && (super::super::is_psd(path) || self.image.model_mode))
             || source.is_some_and(|im| {
                 im.width().max(im.height()) <= max_side
                     && u64::from(im.width()) * u64::from(im.height()) <= MAX_IMAGE_PIXELS
@@ -250,6 +265,8 @@ impl Workspace {
             self.seeded_tile = true;
         }
         let was_tile = self.tile_mode;
+        let slot_dirty=self.image.model.as_ref().is_some_and(|model|model.slots.values().any(|editor|editor.changed));
+        if was_tile { self.tile.model = self.image.model.take(); self.tile.model_mode=self.image.model_mode; }
         let (active, other) = if was_tile {
             (&mut self.tile, &self.image)
         } else {
@@ -261,18 +278,42 @@ impl Workspace {
             path,
             source,
             Some(&mut self.tile_mode),
-            other.changed,
+            other.changed || slot_dirty,
             !was_tile && !self.loaded_image,
         );
-        if active.discard_requested {
+        let closed = !active.open;
+        let discarded = active.discard_requested;
+        let texture_request=active.model_texture_request.take();
+        let discard_texture=std::mem::take(&mut active.model_texture_discard);
+        if was_tile { self.image.model = self.tile.model.take(); self.image.model_mode=self.tile.model_mode; }
+        if let Some(texture)=texture_request {
+            self.image.finish_stroke();
+            if self.image.changed && !discard_texture {
+                self.image.model_texture_pending=Some(texture);
+            } else {
+                let model=self.image.model.take();
+                self.image=Editor::default();
+                self.image.model=model;
+                self.image.model_mode=true;
+                self.model_texture=Some(texture);
+                self.loaded_image=false;
+                self.loading=None;
+                self.load_failed=false;
+                self.tile_mode=false;
+                ctx.request_repaint();
+            }
+        }
+        self.switch_model_slot();
+        if discarded {
             *self = Self::default();
             return;
         }
-        if !active.open {
+        if closed {
             // A saved PNG is flat. Keep editable layers in memory while this bitmap tab is open.
             self.open = false;
             self.tile_mode = false;
         } else if was_tile != self.tile_mode {
+            let active = if was_tile { &mut self.tile } else { &mut self.image };
             active.finish_stroke();
             active.layer_detail = None;
             active.text_dialog = None;
@@ -280,6 +321,40 @@ impl Workspace {
             ctx.request_repaint();
             ctx.request_repaint_of(egui::ViewportId(egui::Id::new(("pixel_tile", path))));
         }
+    }
+
+    fn switch_model_slot(&mut self) {
+        if !self.image.model.as_ref().is_some_and(|model|model.switch_ready) {return;}
+        let mut model=self.image.model.take().unwrap();
+        let Some(slot)=model.pending_slot.take() else {
+            model.switch_ready=false;
+            self.image.model=Some(model);
+            return;
+        };
+        model.switch_ready=false;
+        self.image.finish_stroke();
+        model.surface.bind_texture(&self.image.composite(0));
+        let old_slot=model.surface.slot;
+        let mode=self.image.model_mode;
+        let dimensions=self.image.pixels.dimensions();
+        let previous=std::mem::take(&mut self.image);
+        let next=model.slots.remove(&slot).unwrap_or_else(|| {
+            let mut editor=Editor::default();
+            let pixels=model.surface.slot_texture(slot).unwrap_or_else(||std::sync::Arc::new(
+                RgbaImage::from_pixel(dimensions.0,dimensions.1,Rgba([255;4]))));
+            editor.init_image(&pixels);
+            editor
+        });
+        model.slots.insert(old_slot,previous);
+        model.surface.slot=slot;
+        self.image=next;
+        self.image.model=Some(model);
+        self.image.model_mode=mode;
+        self.model_texture=self.image.image_target.clone();
+        self.loaded_image=true;
+        self.loading=None;
+        self.load_failed=false;
+        self.tile_mode=false;
     }
 }
 
@@ -352,12 +427,13 @@ impl Editor {
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
-                    self.changed && !self.image_readonly && self.image_version.is_some(),
+                    self.changed && (!self.image_readonly || self.model.is_some()) && (self.image_version.is_some() || self.model.is_some()),
                     egui::Button::new(tr("保存")),
                 )
                 .clicked()
             {
-                self.save_image(path, false);
+                let draft=self.model.is_some() && self.image_target.as_ref().is_some_and(|p|!super::super::is_psd(p));
+                self.save_image(path, draft);
             }
             if ui.button(tr("另存为")).clicked() {
                 self.save_image(path, true);
@@ -379,6 +455,8 @@ impl Editor {
         }
     }
     pub(super) fn save_image(&mut self, source: &Path, choose_path: bool) {
+        let choose_path=choose_path || (self.model.is_some() &&
+            self.image_target.as_ref().is_none_or(|path|!super::super::is_psd(path)));
         self.finish_stroke();
         if !choose_path && !self.changed {
             return;
@@ -406,6 +484,11 @@ impl Editor {
             ];
             if let Some(index) = formats.iter().position(|(_, extensions)| extensions.contains(&extension.as_str())) {
                 formats[..=index].rotate_right(1);
+            }
+            if self.model.is_some() && extension!="psd" {
+                if let Some(index)=formats.iter().position(|(_, extensions)| extensions.contains(&"psd")) {
+                    formats[..=index].rotate_right(1);
+                }
             }
             let mut dialog = rfd::FileDialog::new()
                 .set_directory(current.parent().unwrap_or(Path::new(".")))
@@ -454,7 +537,7 @@ impl Editor {
             Err(err) => self.message = err.to_string(),
         }
     }
-    fn encode_image(&self, writer: &mut (impl Write + Seek), ext: &str) -> Result<(), String> {
+    pub(super) fn encode_image(&self, writer: &mut (impl Write + Seek), ext: &str) -> Result<(), String> {
         let mut out = self.composite(0);
         if ext == "psd" {
             return psd::write(writer, self, &out);
@@ -567,6 +650,297 @@ pub(super) fn write_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Set UYAV_MODEL_SWITCH_FBX to a local FBX model"]
+    fn model_zoom_drag_presets_and_fit_use_the_camera_without_changing_image_zoom() {
+        fn frame(ctx:&egui::Context,w:&mut Workspace,events:Vec<egui::Event>)->Vec<(String,Pos2)> {
+            let out=ctx.run(egui::RawInput {
+                screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(1200.,850.))),
+                focused:true,events,..Default::default()
+            },|ctx|w.show(ctx,Path::new("zoom-draft.psd"),None));
+            out.shapes.iter().filter_map(|s|match &s.shape {
+                egui::Shape::Text(t)=>Some((t.galley.job.text.clone(),t.pos+t.galley.size()*0.5)),_=>None
+            }).collect()
+        }
+        fn click(ctx:&egui::Context,w:&mut Workspace,label:&str) {
+            let mut pos=None;
+            for _ in 0..4 {
+                pos=frame(ctx,w,vec![]).into_iter().rev().find(|(t,_)|t==label).map(|(_,p)|p);
+                if pos.is_some(){break;}
+            }
+            let pos=pos.unwrap_or_else(||panic!("Missing {label}"));
+            for pressed in [true,false] { frame(ctx,w,vec![egui::Event::PointerMoved(pos),egui::Event::PointerButton {
+                pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE,
+            }]);}
+        }
+        let ctx=egui::Context::default();ctx.set_embed_viewports(true);
+        let mut w=Workspace::default();w.open=true;w.loaded_image=true;
+        w.image.init_image(&RgbaImage::from_pixel(32,32,Rgba([10,20,30,255])));
+        w.image.attach_model(&PathBuf::from(std::env::var_os("UYAV_MODEL_SWITCH_FBX").unwrap()));
+        assert!(w.image.model.is_some(),"{}",w.image.message);
+        w.image.zoom=0.5;w.image.tool=Tool::Zoom;
+        let original=w.image.composite(0);
+        for _ in 0..3 {frame(&ctx,&mut w,vec![]);}
+        let start=egui::pos2(650.,450.);let end=start+egui::vec2(60.,0.);
+        frame(&ctx,&mut w,vec![egui::Event::PointerMoved(start),egui::Event::PointerButton {
+            pos:start,button:egui::PointerButton::Primary,pressed:true,modifiers:egui::Modifiers::NONE,
+        }]);
+        frame(&ctx,&mut w,vec![egui::Event::PointerMoved(end)]);
+        frame(&ctx,&mut w,vec![egui::Event::PointerButton {
+            pos:end,button:egui::PointerButton::Primary,pressed:false,modifiers:egui::Modifiers::NONE,
+        }]);
+        assert!(w.image.current_zoom()>1.1);
+        assert_eq!(w.image.zoom,0.5);
+        let value=format!("{:.2}",w.image.current_zoom()*100.);
+        click(&ctx,&mut w,&format!("{}%",value.trim_end_matches('0').trim_end_matches('.')));
+        click(&ctx,&mut w,"200%");
+        assert_eq!(w.image.current_zoom(),2.);
+        click(&ctx,&mut w,"Image");assert_eq!(w.image.current_zoom(),0.5);
+        click(&ctx,&mut w,"Model");assert_eq!(w.image.current_zoom(),2.);
+        click(&ctx,&mut w,tr("适应画布"));assert_eq!(w.image.current_zoom(),1.);
+        assert_eq!(w.image.zoom,0.5);
+        assert_eq!(w.image.composite(0),original);
+        assert!(!w.image.changed && w.image.undo.is_empty());
+    }
+
+    #[test]
+    fn material_slots_keep_independent_documents_and_confirm_before_switching() {
+        fn frame(ctx:&egui::Context,w:&mut Workspace,path:&Path,events:Vec<egui::Event>)->Vec<(String,Pos2)> {
+            let out=ctx.run(egui::RawInput {
+                screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(1200.,850.))),
+                focused:true,events,..Default::default()
+            },|ctx|w.show(ctx,path,None));
+            out.shapes.iter().filter_map(|s|match &s.shape {
+                egui::Shape::Text(t)=>Some((t.galley.job.text.clone(),t.pos+t.galley.size()*0.5)),_=>None
+            }).collect()
+        }
+        fn choose(ctx:&egui::Context,w:&mut Workspace,path:&Path,label:&str) {
+            let mut pos=None;
+            for _ in 0..4 {
+                pos=frame(ctx,w,path,vec![]).into_iter().find(|(t,_)|t==label).map(|(_,p)|p);
+                if pos.is_some(){break;}
+            }
+            let pos=pos.unwrap_or_else(||panic!("Missing {label}"));
+            for pressed in [true,false] {
+                frame(ctx,w,path,vec![egui::Event::PointerMoved(pos),egui::Event::PointerButton {
+                    pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE
+                }]);
+            }
+        }
+        let ctx=egui::Context::default();
+        ctx.set_embed_viewports(true);
+        let root=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("material-slots-{}",std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let model=root.join("two-materials.fbx");
+        std::fs::write(&model,r#"; FBX 7.4.0 project file
+FBXHeaderExtension: {
+ FBXHeaderVersion: 1003
+ FBXVersion: 7400
+}
+Objects: {
+ Geometry: 1, "Geometry::Triangle", "Mesh" {
+  Vertices: *9 { a: -1,-1,0,1,-1,0,0,1,0 }
+  PolygonVertexIndex: *3 { a: 0,1,-3 }
+ }
+ Model: 2, "Model::Triangle", "Mesh" { Version: 232 }
+ Geometry: 5, "Geometry::Other", "Mesh" {
+  Vertices: *9 { a: 2,-1,0,4,-1,0,3,1,0 }
+  PolygonVertexIndex: *3 { a: 0,1,-3 }
+ }
+ Model: 6, "Model::Other", "Mesh" { Version: 232 }
+ Material: 3, "Material::First", "" { Version: 102 }
+ Material: 4, "Material::Second", "" { Version: 102 }
+}
+Connections: {
+ C: "OO",1,2
+ C: "OO",2,0
+ C: "OO",3,2
+ C: "OO",5,6
+ C: "OO",6,0
+ C: "OO",4,6
+}
+"#).unwrap();
+        let path=root.join("first.psd");
+        let mut w=Workspace::default();
+        w.open=true;w.loaded_image=true;
+        w.image.init_image(&RgbaImage::from_pixel(16,16,Rgba([10,20,30,255])));
+        w.image.image_target=Some(path.clone());
+        w.image.attach_model(&model);
+        assert!(w.image.model.is_some(),"{}",w.image.message);
+        let mut original=Cursor::new(Vec::new());
+        w.image.encode_image(&mut original,"psd").unwrap();
+        std::fs::write(&path,original.get_ref()).unwrap();
+        w.image.image_version=Some(FileVersion::from_bytes(original.get_ref()));
+        w.image.tool=Tool::Brush;w.image.soft_brush=false;w.image.brush_size=1;
+        w.image.color=[230,10,40,255];
+        w.image.plane_stroke((0,0),(0,0),false);w.image.finish_stroke();
+        let first=w.image.composite(0);
+        assert!(w.image.changed);
+        w.image.model.as_mut().unwrap().pending_slot=Some(1);
+        choose(&ctx,&mut w,&path,tr("取消"));
+        assert_eq!(w.image.model.as_ref().unwrap().surface.slot,0);
+        assert_eq!(w.image.composite(0),first);
+        w.image.model.as_mut().unwrap().pending_slot=Some(1);
+        choose(&ctx,&mut w,&path,tr("保存并切换"));
+        assert_eq!(w.image.model.as_ref().unwrap().surface.slot,1);
+        assert!(w.image.image_target.is_none());
+        assert!(w.image.undo.is_empty());
+        assert_eq!(open_image(&path,MAX_IMAGE_SIDE).unwrap().layers[0].tiles[0],first);
+        let second_path=root.join("second.psd");
+        let mut second_file=Cursor::new(Vec::new());
+        w.image.encode_image(&mut second_file,"psd").unwrap();
+        std::fs::write(&second_path,second_file.into_inner()).unwrap();
+        w.image.model_texture_request=Some(second_path.clone());
+        frame(&ctx,&mut w,&path,vec![]);
+        let (tx,rx)=mpsc::channel();
+        tx.send(Ok(open_image(&second_path,MAX_IMAGE_SIDE).unwrap())).unwrap();
+        w.loading=Some(rx);
+        frame(&ctx,&mut w,&path,vec![]);
+        assert!(w.loaded_image);
+        assert_eq!(w.image.image_target.as_ref(),Some(&second_path));
+        let empty=w.image.composite(0);
+        w.image.color=[30,200,90,255];
+        w.image.tool=Tool::Brush;w.image.soft_brush=false;w.image.brush_size=1;
+        w.image.plane_stroke((2,2),(2,2),false);w.image.finish_stroke();
+        let second=w.image.composite(0);
+        assert_ne!(second,empty);
+        w.image.model.as_mut().unwrap().pending_slot=Some(0);
+        choose(&ctx,&mut w,&path,tr("暂不保存"));
+        assert_eq!(w.image.model.as_ref().unwrap().surface.slot,0);
+        assert_eq!(w.image.composite(0),first);
+        assert!(!w.image.changed);
+        assert_eq!(w.image.image_target.as_ref(),Some(&path));
+        w.image.model.as_mut().unwrap().pending_slot=Some(1);
+        frame(&ctx,&mut w,&path,vec![]);
+        assert_eq!(w.image.model.as_ref().unwrap().surface.slot,1);
+        assert!(w.image.changed);
+        assert_eq!(w.image.composite(0),second);
+        assert_eq!(w.image.image_target.as_ref(),Some(&second_path));
+        w.image.history(false);assert_eq!(w.image.composite(0),empty);
+        w.image.history(true);assert_eq!(w.image.composite(0),second);
+        // An external edit makes saving fail. The current slot and draft stay active.
+        std::fs::write(&second_path,b"external change").unwrap();
+        w.image.model.as_mut().unwrap().pending_slot=Some(0);
+        choose(&ctx,&mut w,&path,tr("保存并切换"));
+        assert_eq!(w.image.model.as_ref().unwrap().surface.slot,1);
+        assert!(w.image.changed && !w.image.message.is_empty());
+        assert_eq!(w.image.composite(0),second);
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_file(second_path).unwrap();
+        std::fs::remove_file(model).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+
+    #[test]
+    #[ignore = "Set UYAV_MODEL_SWITCH_FBX to a local FBX model"]
+    fn image_model_tabs_share_layers_undo_and_reopened_psd() {
+        fn frame(ctx: &egui::Context, workspace: &mut Workspace, path: &Path, events: Vec<egui::Event>) -> Vec<(String, Pos2)> {
+            let output=ctx.run(egui::RawInput {
+                screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(1200.,850.))),
+                focused:true,events,..Default::default()
+            },|ctx|workspace.show(ctx,path,None));
+            output.shapes.iter().filter_map(|s|match &s.shape {
+                egui::Shape::Text(t)=>Some((t.galley.job.text.clone(),t.pos+t.galley.size()*0.5)),
+                _=>None,
+            }).collect()
+        }
+        fn tab(ctx:&egui::Context, workspace:&mut Workspace, path:&Path, name:&str) {
+            let mut labels=frame(ctx,workspace,path,vec![]);
+            for _ in 0..3 {
+                if labels.iter().any(|(text,_)|text==name) { break; }
+                labels=frame(ctx,workspace,path,vec![]);
+            }
+            let pos=labels.iter().find(|(text,_)|text==name).unwrap_or_else(||panic!("Missing {name}: {labels:?}")).1;
+            frame(ctx,workspace,path,vec![egui::Event::PointerMoved(pos),egui::Event::PointerButton {
+                pos,button:egui::PointerButton::Primary,pressed:true,modifiers:egui::Modifiers::NONE,
+            }]);
+            frame(ctx,workspace,path,vec![egui::Event::PointerButton {
+                pos,button:egui::PointerButton::Primary,pressed:false,modifiers:egui::Modifiers::NONE,
+            }]);
+        }
+        let ctx=egui::Context::default();
+        ctx.set_embed_viewports(true);
+        let root=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("model-tabs-{}",std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path=root.join("layers.psd");
+        let model=PathBuf::from(std::env::var_os("UYAV_MODEL_SWITCH_FBX").unwrap());
+        let mut workspace=Workspace::default();
+        workspace.open=true;
+        workspace.loaded_image=true;
+        workspace.image.init_image(&RgbaImage::from_pixel(16,16,Rgba([10,20,30,255])));
+        workspace.image.image_target=Some(path.clone());
+        workspace.image.layers[0].name="Base".into();
+        workspace.image.layers[0].visible=false;
+        assert!(workspace.image.insert_empty_layer(false));
+        workspace.image.layers[1].name="Paint".into();
+        workspace.image.layers[1].settings.opacity=63;
+        workspace.image.attach_model(&model);
+        assert!(workspace.image.model.is_some(),"{}",workspace.image.message);
+        workspace.image.model_mode=false;
+        workspace.image.tool=Tool::Brush;
+        workspace.image.soft_brush=false;
+        workspace.image.brush_size=1;
+        workspace.image.color=[200,40,60,255];
+        let base=workspace.image.composite(0);
+        workspace.image.plane_stroke((0,0),(0,0),false);
+        workspace.image.finish_stroke();
+        let image_paint=workspace.image.composite(0);
+        for _ in 0..3 {
+            tab(&ctx,&mut workspace,&path,"Model");
+            assert!(workspace.image.model_mode && !workspace.tile_mode);
+            assert_eq!(workspace.image.layers.len(),2);
+            assert_eq!(workspace.image.active_layer,1);
+            assert_eq!(workspace.image.composite(0),image_paint);
+            workspace.image.history(false);
+            assert_eq!(workspace.image.composite(0),base);
+            tab(&ctx,&mut workspace,&path,"Image");
+            assert!(!workspace.image.model_mode && !workspace.tile_mode);
+            workspace.image.history(true);
+            assert_eq!(workspace.image.composite(0),image_paint);
+        }
+        tab(&ctx,&mut workspace,&path,"Model");
+        let labels=frame(&ctx,&mut workspace,&path,vec![]);
+        let position=|label:&str|labels.iter().find(|(text,_)|text==label).unwrap_or_else(||panic!("Missing {label}")).1;
+        let model_name=model.file_name().unwrap().to_string_lossy();
+        assert!(position(&model_name).y>position(tr("加载模型")).y);
+        assert!(position("layers.psd").y>position(tr("加载贴图")).y);
+        assert!((position(&model_name).x-position("Model").x).abs()<300.);
+        workspace.image.color=[20,230,90,255];
+        workspace.image.plane_stroke((2,2),(2,2),false);
+        workspace.image.finish_stroke();
+        let both=workspace.image.composite(0);
+        tab(&ctx,&mut workspace,&path,"Image");
+        workspace.image.history(false);
+        assert_eq!(workspace.image.composite(0),image_paint);
+        workspace.image.history(true);
+        assert_eq!(workspace.image.composite(0),both);
+        workspace.image.sync_layer();
+        let mut encoded=Cursor::new(Vec::new());
+        workspace.image.encode_image(&mut encoded,"psd").unwrap();
+        std::fs::write(&path,encoded.into_inner()).unwrap();
+        let expected=workspace.image.layers.clone();
+        let doc=open_image(&path,MAX_IMAGE_SIDE).unwrap();
+        assert_eq!(doc.layers.len(),2);
+        assert!(doc.restriction.is_none());
+        let (tx,rx)=mpsc::channel();
+        tx.send(Ok(doc)).unwrap();
+        let mut reopened=Workspace::default();
+        reopened.open=true;
+        reopened.loading=Some(rx);
+        frame(&ctx,&mut reopened,&path,vec![]);
+        assert!(reopened.loaded_image,"{}",reopened.image.message);
+        for (a,b) in reopened.image.layers.iter().zip(&expected) {
+            assert_eq!(a.name,b.name);
+            assert_eq!(a.visible,b.visible);
+            assert_eq!(a.settings.opacity,b.settings.opacity);
+            assert_eq!(a.tiles,b.tiles);
+        }
+        assert_eq!(reopened.image.composite(0),both);
+        assert!(reopened.image.undo.is_empty());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
     #[test]
     fn alpha_output_fills_with_the_chosen_color_without_changing_editable_pixels() {
         let pixels = RgbaImage::from_fn(3, 1, |x, _| match x {

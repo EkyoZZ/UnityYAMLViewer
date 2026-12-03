@@ -867,7 +867,7 @@ impl Editor {
     }
     fn create_group(&mut self) {
         let i = self.active_layer;
-        if self.layers[i].material || self.layers[i].locked || self.ancestor_locked(i) {
+        if self.layers[i].material || self.ancestor_locked(i) {
             return;
         }
         let bytes = self.tiles.iter().map(|t| t.as_raw().len()).sum();
@@ -878,7 +878,7 @@ impl Editor {
         let selected = self.selected_roots();
         if selected
             .iter()
-            .any(|j| self.layers[*j].material || self.layers[*j].locked || self.ancestor_locked(*j))
+            .any(|j| self.layers[*j].material || self.ancestor_locked(*j))
         {
             return;
         }

@@ -291,6 +291,7 @@ mod tests {
             ..Default::default()
         };
         editor.atlas.algorithm = atlas::Algorithm::Polygon;
+        editor.atlas.allow_concave = true;
         editor.atlas.alpha_bleed = true;
         editor.atlas.spacing = 5;
         editor.atlas.power_of_two = true;
@@ -371,9 +372,17 @@ mod tests {
         let mut state = FileState::default();
         let mut doc = Document::capture(&Editor::default());
         assert!(doc.packing.multiple_of_four);
+        assert_eq!(doc.packing.max_vertices, 8);
         state.save(&path, doc.clone()).unwrap();
         assert!(read(&path).unwrap().0.sources.is_empty());
         let mut legacy = serde_json::to_value(&doc).unwrap();
+        assert!(doc.packing.alpha_bleed);
+        legacy["packing"].as_object_mut().unwrap().remove("allow_concave");
+        legacy["packing"].as_object_mut().unwrap().remove("alpha_bleed");
+        legacy["packing"].as_object_mut().unwrap().remove("max_vertices");
+        let old = serde_json::from_value::<Document>(legacy.clone()).unwrap().packing;
+        assert!(!old.alpha_bleed && !old.allow_concave);
+        assert_eq!(old.max_vertices, 16);
         legacy["packing"].as_object_mut().unwrap().remove("clear_transparent_rgb");
         assert!(!serde_json::from_value::<Document>(legacy.clone()).unwrap().packing.clear_transparent_rgb);
         legacy["packing"]
@@ -387,10 +396,13 @@ mod tests {
                 .multiple_of_four
         );
         doc.packing.multiple_of_four = false;
+        doc.packing.max_vertices = 64;
         doc.packing.trim = true;
+        doc.packing.alpha_bleed = false;
         doc.packing.premultiply_alpha = true;
         state.save(&path, doc.clone()).unwrap();
         let saved = read(&path).unwrap().0.packing;
+        assert_eq!(saved.max_vertices, 64);
         assert!(!saved.multiple_of_four);
         assert!(saved.trim && saved.premultiply_alpha && !saved.alpha_bleed);
         doc.packing.clear_transparent_rgb = true;

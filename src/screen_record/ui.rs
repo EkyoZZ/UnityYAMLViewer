@@ -6,7 +6,7 @@ fn pip_area(display: &str, monitors: &[displays::Display]) -> Area {
     monitors.iter().find(|monitor| monitor.key == display).map_or_else(|| screen(false), |monitor| monitor.area)
 }
 struct Preparation {
-    receiver: mpsc::Receiver<(Option<PathBuf>, Vec<&'static str>)>,
+    receiver: mpsc::Receiver<(Option<PathBuf>, Vec<&'static str>, Result<camera::Devices,String>)>,
     area: Area,
 }
 
@@ -30,6 +30,7 @@ pub struct Recorder {
     applying: bool,
     settings_error: Option<String>,
     devices: camera::Devices,
+    devices_checked: bool,
     camera_scan: Option<mpsc::Receiver<Result<camera::Devices, String>>>,
     camera_preview: Option<camera::Preview>,
     pip_preview: pip::View,
@@ -72,6 +73,7 @@ impl Default for Recorder {
             applying: false,
             settings_error,
             devices: Default::default(),
+            devices_checked: false,
             camera_scan: None,
             camera_preview: None,
             pip_preview: Default::default(),
@@ -115,6 +117,13 @@ impl Recorder {
         }
     }
     pub fn show(&mut self, ctx: &egui::Context) -> Option<PathBuf> {
+        if (self.open || self.settings_open || self.pending_select) && !self.devices_checked && self.camera_scan.is_none() {
+            self.scan_devices(ctx);
+        }
+        if let Some(result)=self.camera_scan.as_ref().and_then(|rx|rx.try_recv().ok()) {
+            self.camera_scan=None;
+            self.apply_devices(result);
+        }
         if self.shortcuts.is_none() {
             self.shortcuts = Some(Shortcuts::new(ctx, self.preferences.clone()));
         }
@@ -276,10 +285,11 @@ impl Recorder {
         if let Some(result) = prepared {
             self.preparing = None;
             match result {
-                Ok((area, (Some(ffmpeg), missing))) if missing.is_empty() => {
+                Ok((area, (Some(ffmpeg), missing, devices))) if missing.is_empty() => {
+                    self.apply_devices(devices);
                     self.begin_record(ctx, area, ffmpeg)
                 }
-                Ok((_, (_, missing))) => self.missing_tools = Some(missing),
+                Ok((_, (_, missing, _))) => self.missing_tools = Some(missing),
                 Err(error) => {
                     self.error = Some(error);
                     self.result_open = true;
@@ -612,16 +622,6 @@ impl Recorder {
         let mut open = true;
         let mut save = false;
         let mut cancel = false;
-        if let Some(result) = self.camera_scan.as_ref().and_then(|receiver| receiver.try_recv().ok()) {
-            self.camera_scan = None;
-            match result {
-                Ok(devices) => {
-                    self.devices = devices;
-                    self.settings_error = None;
-                }
-                Err(error) => self.settings_error = Some(error),
-            }
-        }
         crate::native_window::Window::new(tr("录屏设置")).id(egui::Id::new("screen_record_settings")).open(&mut open).default_width(480.0).default_height(570.0).resizable(true).always_on_top().show(ctx,|ui|{
             ui.small(tr("自动保存到用户下载目录，使用时间戳命名。"));
             ui.separator();
@@ -636,7 +636,8 @@ impl Recorder {
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.checkbox(&mut self.draft.system_audio, tr("录制系统声音"));
-                    ui.checkbox(&mut self.draft.microphone, tr("录制麦克风"));
+                    let available=self.devices_checked && self.devices.audio.iter().any(|(id,_)|id==&self.draft.microphone_device);
+                    ui.add_enabled(available,egui::Checkbox::new(&mut self.draft.microphone,tr("录制麦克风"))).on_disabled_hover_text(tr("未检测到可用麦克风，请连接设备后重新扫描。"));
                 });
                 ui.checkbox(&mut self.draft.capture_diagnostics, tr("录制诊断"))
                     .on_hover_text(tr("在成片旁保存混音前音频和采集时间戳。"));
@@ -692,23 +693,27 @@ impl Recorder {
     }
 
     fn device_settings(&mut self, ui: &mut egui::Ui) {
-        let select_device = |ui: &mut egui::Ui, id, label, devices: &[(String, String)], device: &mut String| {
+        let select_device = |ui: &mut egui::Ui, id, _label, devices: &[(String, String)], device: &mut String| {
             let selected = devices.iter().find(|(id, _)| id == device)
-                .map_or_else(|| if device.is_empty() { tr(label) } else { device.as_str() }, |(_, name)| name);
+                .map_or(tr("无"), |(_, name)| name);
             egui::ComboBox::from_id_salt(id).width(200.0).truncate().selected_text(selected).show_ui(ui, |ui| {
+                ui.selectable_value(device, String::new(), tr("无"));
                 for (id, name) in devices {
                     ui.selectable_value(device, id.clone(), name);
                 }
             });
         };
         ui.horizontal_wrapped(|ui| {
+            ui.label(tr("摄像头"));
             select_device(ui, "record_camera_device", "选择摄像头", &self.devices.video, &mut self.draft.camera.device);
             self.scan_devices_button(ui, "扫描摄像头");
         });
         ui.horizontal_wrapped(|ui| {
+            ui.label(tr("麦克风"));
             select_device(ui, "record_microphone", "选择麦克风", &self.devices.audio, &mut self.draft.microphone_device);
             self.scan_devices_button(ui, "扫描麦克风");
         });
+        if self.draft.microphone_device.is_empty() { self.draft.microphone=false; }
         ui.separator();
     }
 
@@ -786,15 +791,27 @@ impl Recorder {
         }
     }
 
+    fn microphone_available(&self) -> bool {
+        self.devices_checked && self.devices.audio.iter().any(|(id,_)|id==&self.preferences.microphone_device)
+    }
+    fn apply_devices(&mut self, result: Result<camera::Devices,String>) {
+        self.devices_checked=true;
+        match result {
+            Ok(devices)=>{self.devices=devices;self.settings_error=None;}
+            Err(error)=>{self.devices=Default::default();self.settings_error=Some(error);}
+        }
+        let present=|id:&str|self.devices.audio.iter().any(|(device,_)|device==id);
+        if !present(&self.preferences.microphone_device) {self.preferences.microphone=false;self.preferences.microphone_device.clear();}
+        if !present(&self.draft.microphone_device) {self.draft.microphone=false;self.draft.microphone_device.clear();}
+    }
+    fn scan_devices(&mut self, ctx:&egui::Context) {
+        let (send,receive)=mpsc::channel();let ctx=ctx.clone();
+        std::thread::spawn(move || {let _=send.send(camera::devices());ctx.request_repaint();});
+        self.camera_scan=Some(receive);
+    }
     fn scan_devices_button(&mut self, ui: &mut egui::Ui, label: &str) {
         if ui.add_enabled(self.camera_scan.is_none(), egui::Button::new(tr(label))).clicked() {
-            let (send, receive) = mpsc::channel();
-            let ctx = ui.ctx().clone();
-            std::thread::spawn(move || {
-                let _ = send.send(camera::devices());
-                ctx.request_repaint_of(egui::ViewportId::ROOT);
-            });
-            self.camera_scan = Some(receive);
+            self.scan_devices(ui.ctx());
         }
         if self.camera_scan.is_some() { ui.spinner(); }
     }
@@ -944,7 +961,8 @@ impl Recorder {
                 .as_ref()
                 .map(|error| error.lines().next().unwrap_or(error).to_owned()),
             system_audio: self.preferences.system_audio.then_some(!self.system_muted),
-            microphone: self.preferences.microphone.then_some(!self.microphone_muted),
+            microphone: Some(self.preferences.microphone && !self.microphone_muted && self.microphone_available()),
+            microphone_available: self.microphone_available(),
             show_screen_region: self.preferences.camera.source != camera::Source::Camera,
             items,
             selected,
@@ -1044,7 +1062,7 @@ impl Recorder {
             if ffprobe.is_none() {
                 missing.push("FFprobe");
             }
-            let _ = sender.send((ffmpeg, missing));
+            let _ = sender.send((ffmpeg, missing, camera::devices()));
             ctx.request_repaint();
         });
         self.preparing = Some(Preparation { receiver, area });
@@ -1074,7 +1092,7 @@ impl Recorder {
             mouse: self.preferences.mouse,
             system_audio: self.preferences.system_audio,
             capture_diagnostics: self.preferences.capture_diagnostics,
-            microphone: self.preferences.microphone.then(|| self.preferences.microphone_device.clone()),
+            microphone: (self.preferences.microphone && self.devices.audio.iter().any(|(id,_)|id==&self.preferences.microphone_device)).then(|| self.preferences.microphone_device.clone()),
             muted: [self.system_muted, self.microphone_muted],
             path: path.clone(),
         };

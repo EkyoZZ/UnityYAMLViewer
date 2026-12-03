@@ -46,8 +46,12 @@ fn segment_error(keys: &[ufbx::Keyframe], first: usize, last: usize) -> (usize, 
     (worst.0.clamp(first, last - 1), worst.1)
 }
 
-fn reduce(curve: &AnimCurve, start: f64, end: f64, tolerance: f64) -> Option<(Vec<usize>, f64)> {
-    let keys = curve.keyframes.as_ref();
+fn reduce(
+    keys: &[ufbx::Keyframe],
+    start: f64,
+    end: f64,
+    tolerance: f64,
+) -> Option<(Vec<usize>, f64)> {
     if !(3..=4096).contains(&keys.len())
         || keys.first()?.time < start - 1e-8
         || keys.last()?.time > end + 1e-8
@@ -86,7 +90,7 @@ fn reduce(curve: &AnimCurve, start: f64, end: f64, tolerance: f64) -> Option<(Ve
     (keep.len() < keys.len()).then_some((keep, error))
 }
 
-fn curves(stack: &AnimStack) -> impl Iterator<Item = (&AnimCurve, &str)> {
+fn curves(stack: &AnimStack) -> impl Iterator<Item = (&AnimCurve, &ufbx::AnimProp)> {
     stack
         .layers
         .iter()
@@ -97,7 +101,7 @@ fn curves(stack: &AnimStack) -> impl Iterator<Item = (&AnimCurve, &str)> {
                 .curves
                 .iter()
                 .flatten()
-                .map(move |curve| (&**curve, prop.prop_name.as_ref()))
+                .map(move |curve| (&**curve, prop))
         })
 }
 
@@ -144,6 +148,18 @@ pub(crate) fn optimize(
     let mut replacements = HashMap::new();
     let mut shared = HashSet::new();
     let mut seen = HashSet::new();
+    // A curve node may drive multiple properties through a single connection
+    // from its scalar curve. Their units or rotation modes need not agree.
+    for layer in &stack.layers {
+        for prop in &layer.anim_props {
+            for curve in prop.anim_value.curves.iter().flatten() {
+                if !seen.insert(curve.element.element_id) {
+                    shared.insert(curve.element.element_id);
+                }
+            }
+        }
+    }
+    seen.clear();
     for other in &scene.anim_stacks {
         for layer in &other.layers {
             for value in &layer.anim_values {
@@ -163,9 +179,30 @@ pub(crate) fn optimize(
             continue;
         }
         before += curve.keyframes.len();
-        let multiplier = match property {
+        let multiplier = match property.prop_name.as_ref() {
             "Lcl Translation" => scale.abs(),
             "Lcl Scaling" => 1.0,
+            "Lcl Rotation" => {
+                let node = &scene.nodes[property.element.typed_id as usize];
+                let driven = ufbx::PropFlags::ANIMATED | ufbx::PropFlags::CONNECTED;
+                if node.rotation_order == ufbx::RotationOrder::Spheric
+                    || property
+                        .element
+                        .props
+                        .find_prop("QuaternionInterpolate")
+                        .is_some_and(|p| p.value_int != 0 || p.flags.has_any(driven))
+                    || property
+                        .element
+                        .props
+                        .find_prop("RotationOrder")
+                        .is_some_and(|p| p.flags.has_any(driven))
+                {
+                    continue;
+                }
+                // Stored Euler channels are degrees. Interpolate their original
+                // values directly so a full turn cannot be mistaken for no motion.
+                1.0
+            }
             _ => continue,
         };
         if shared.contains(&curve.element.element_id) || curve.element.connections_src.len() != 1 {
@@ -175,7 +212,7 @@ pub(crate) fn optimize(
             continue;
         };
         let Some((keep, bound)) = reduce(
-            curve,
+            curve.keyframes.as_ref(),
             range.0,
             range.1,
             tolerance / multiplier.max(f64::MIN_POSITIVE),
@@ -372,4 +409,45 @@ fn replacement(name: &[u8], props: &[u8], count: usize, keep: &[usize]) -> Optio
     property.extend_from_slice(&(raw.len() as u32).to_le_bytes());
     property.extend_from_slice(&raw);
     Some(Some(property))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reducer_keeps_euler_turns_and_checks_cubic_error_between_keys() {
+        let keys = |values: [f64; 3]| {
+            values
+                .into_iter()
+                .enumerate()
+                .map(|(i, value)| ufbx::Keyframe {
+                    time: i as f64,
+                    value,
+                    interpolation: Interpolation::Linear,
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>()
+        };
+        let (indices, error) =
+            reduce(&keys([-133.32294, -133.32292, -133.32294]), 0., 2., 0.001).unwrap();
+        assert_eq!(indices, [0, 2]);
+        assert!(error > 0. && error <= 0.001);
+        assert_eq!(
+            reduce(&keys([0., 180., 360.]), 0., 2., 0.001).unwrap().0,
+            [0, 2]
+        );
+        assert!(reduce(&keys([0., 360., 0.]), 0., 2., 0.001).is_none());
+        let mut swing = keys([90., 90., 90.]);
+        swing[0].interpolation = Interpolation::Cubic;
+        swing[0].right = ufbx::Tangent {
+            dx: 1. / 3.,
+            dy: 2.,
+        };
+        swing[1].left = ufbx::Tangent {
+            dx: 1. / 3.,
+            dy: 0.,
+        };
+        assert!(reduce(&swing, 0., 2., 0.001).is_none());
+    }
 }

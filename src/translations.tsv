@@ -1143,6 +1143,7 @@ MaxRects 面积优先	MaxRects 面積優先	MaxRects – Best area fit	MaxRects 
 MaxRects 左下优先	MaxRects 左下優先	MaxRects – Bottom left	MaxRects 左下優先	MaxRects 왼쪽 아래 우선	MaxRects – Unten links	MaxRects – Bas gauche
 快速矩形排布	快速矩形排布	Fast rectangle packing	高速矩形配置	빠른 사각형 배치	Schnelle Rechteckpackung	Placement rectangulaire rapide
 Polygon 轮廓排布	Polygon 輪廓排布	Polygon packing	ポリゴン配置	폴리곤 배치	Polygonpackung	Placement polygonal
+启用凹多边形	啟用凹多邊形	Enable concave polygons	凹ポリゴンを有効にする	오목 다각형 사용	Konkave Polygone aktivieren	Activer les polygones concaves
 每个精灵最大顶点数	每個精靈最大頂點數	Max vertices per sprite	スプライトごとの最大頂点数	스프라이트당 최대 정점 수	Max. Eckpunkte pro Sprite	Sommets max. par sprite
 单独设置当前精灵	單獨設定目前精靈	Override for selected sprite	選択中のスプライトに個別設定	선택한 스프라이트에 개별 설정	Für ausgewähltes Sprite anpassen	Personnaliser le sprite sélectionné
 顶点数	頂點數	Vertices	頂点数	정점 수	Eckpunkte	Sommets
@@ -2644,6 +2645,7 @@ UI 布局层级无效	UI 版面層級無效	Invalid UI layout hierarchy	UI レ�
 下一关键帧	下一個關鍵影格	Next keyframe	次のキーフレーム	다음 키프레임	Nächstes Keyframe	Image clé suivante
 关键帧优化	關鍵影格最佳化	Optimize Keyframes	キーフレーム最適化	키프레임 최적화	Keyframes optimieren	Optimiser les clés
 误差阈值	誤差閾值	Error tolerance	誤差の許容値	오차 허용치	Fehlertoleranz	Tolérance d’erreur
+FBX 欧拉旋转按每轴角度（°）检查误差，包含关键帧之间的插值。	FBX 歐拉旋轉按各軸角度（°）檢查誤差，包含關鍵影格間的插值。	FBX Euler rotation error is checked in degrees per axis, including interpolation between keys.	FBX のオイラー回転の誤差は、キー間の補間も含めて各軸の角度（°）で判定します。	FBX 오일러 회전 오차는 키 사이의 보간을 포함해 각 축의 각도(°)로 검사합니다.	Bei FBX-Euler-Rotationen wird die Abweichung je Achse in Grad geprüft, auch zwischen den Keyframes.	Pour les rotations d’Euler du FBX, l’écart est vérifié en degrés sur chaque axe, y compris entre les clés.
 生成优化草稿	產生最佳化草稿	Generate draft	下書きを生成	초안 생성	Entwurf erstellen	Générer le brouillon
 预览优化草稿	預覽最佳化草稿	Preview draft	下書きをプレビュー	초안 미리보기	Entwurf anzeigen	Afficher le brouillon
 放弃草稿	捨棄草稿	Discard draft	下書きを破棄	초안 버리기	Entwurf verwerfen	Ignorer le brouillon
@@ -2717,3 +2719,21 @@ UI 布局层级无效	UI 版面層級無效	Invalid UI layout hierarchy	UI レ�
 无法完整保留智能对象，已停止写入 PSD。	無法完整保留智慧型物件，已停止寫入 PSD。	PSD saving stopped because the smart object could not be preserved.	スマートオブジェクトを保持できないため、PSD の保存を中止しました。	고급 개체를 보존할 수 없어 PSD 저장을 중단했습니다.	Das Speichern der PSD wurde gestoppt, da das Smartobjekt nicht erhalten werden konnte.	L’enregistrement du PSD a été interrompu car l’objet dynamique ne pouvait pas être conservé.
 此操作需要先栅格化智能对象。	此操作需要先點陣化智慧型物件。	Rasterize the smart object before using this operation.	この操作にはスマートオブジェクトのラスタライズが必要です。	이 작업을 하려면 먼저 고급 개체를 래스터화하세요.	Für diesen Vorgang muss das Smartobjekt zuerst gerastert werden.	Pixellisez d’abord l’objet dynamique pour effectuer cette opération.
 PSD（保留智能对象）	PSD（保留智慧型物件）	PSD (preserve smart objects)	PSD（スマートオブジェクトを保持）	PSD(고급 개체 유지)	PSD (Smartobjekte erhalten)	PSD (conserver les objets dynamiques)
+绘制贴图	繪製貼圖	Paint texture	テクスチャを描く	텍스처 그리기	Textur bemalen	Peindre la texture
+左键绘画 · Ctrl+左键/右键旋转 · Alt+左键取色 · 空格+左键/中键平移 · 滚轮缩放	左鍵繪畫 · Ctrl+左鍵/右鍵旋轉 · Alt+左鍵取色 · 空白鍵+左鍵/中鍵平移 · 滾輪縮放	Left paint · Ctrl+left/right rotate · Alt+left pick color · Space+left/middle pan · Wheel zoom	左で描画 · Ctrl＋左/右で回転 · Alt＋左で色取得 · Space＋左/中で移動 · ホイールで拡大縮小	왼쪽 그리기 · Ctrl+왼쪽/오른쪽 회전 · Alt+왼쪽 색 추출 · Space+왼쪽/가운데 이동 · 휠 확대	Links malen · Strg+Links/Rechts drehen · Alt+Links Farbe aufnehmen · Leertaste+Links/Mitte verschieben · Mausrad zoomen	Gauche pour peindre · Ctrl+gauche/droite pour tourner · Alt+gauche pour prélever la couleur · Espace+gauche/milieu pour déplacer · Molette pour zoomer
+此工具请切到 Image 使用	此工具請切到 Image 使用	Switch to Image to use this tool	このツールは Image で使用してください	이 도구는 Image에서 사용하세요	Für dieses Werkzeug zu Image wechseln	Passez à Image pour utiliser cet outil
+加载模型	載入模型	Load model	モデルを読み込む	모델 불러오기	Modell laden	Charger le modèle
+加载贴图	載入貼圖	Load texture	テクスチャを読み込む	텍스처 불러오기	Textur laden	Charger la texture
+请先保存当前贴图的修改，再加载另一张贴图。	請先儲存目前貼圖的修改，再載入另一張貼圖。	Save the current texture before loading another texture.	別のテクスチャを読み込む前に変更を保存してください。	다른 텍스처를 불러오기 전에 변경 사항을 저장하세요.	Vor dem Laden einer anderen Textur die Änderungen speichern.	Enregistrez les modifications avant de charger une autre texture.
+当前贴图有未保存的修改，是否保存后切换材质槽？	目前貼圖有未儲存的修改，是否儲存後切換材質槽？	The current texture has unsaved changes. Save before switching material slots?	現在のテクスチャに未保存の変更があります。保存してマテリアルスロットを切り替えますか？	현재 텍스처에 저장하지 않은 변경 사항이 있습니다. 저장 후 재질 슬롯을 전환할까요?	Die aktuelle Textur enthält ungespeicherte Änderungen. Vor dem Wechsel des Materialplatzes speichern?	La texture actuelle contient des modifications non enregistrées. Enregistrer avant de changer d’emplacement de matériau ?
+暂不保存	暫不儲存	Keep draft	後で保存	초안 유지	Entwurf behalten	Garder le brouillon
+保存并切换	儲存並切換	Save and switch	保存して切り替え	저장 후 전환	Speichern und wechseln	Enregistrer et changer
+
+添加UV层	新增UV圖層	Add UV layer	UVレイヤーを追加	UV 레이어 추가	UV-Ebene hinzufügen	Ajouter un calque UV
+分屏显示	分割顯示	Split view	分割表示	분할 보기	Geteilte Ansicht	Vue divisée
+线框	線框	Wireframe	ワイヤーフレーム	와이어프레임	Drahtgitter	Fil de fer
+当前贴图有未保存的修改，如何加载另一张贴图？	目前貼圖有未儲存的修改，如何載入另一張貼圖？	The current texture has unsaved changes. How would you like to load another texture?	現在のテクスチャに未保存の変更があります。別のテクスチャを読み込む方法を選択してください。	현재 텍스처에 저장하지 않은 변경 사항이 있습니다. 다른 텍스처를 어떻게 불러올까요?	Die aktuelle Textur hat ungespeicherte Änderungen. Wie möchten Sie eine andere Textur laden?	La texture actuelle contient des modifications non enregistrées. Comment charger une autre texture ?
+放弃修改并加载	放棄修改並載入	Discard changes and load	変更を破棄して読み込む	변경 사항을 버리고 불러오기	Änderungen verwerfen und laden	Abandonner les modifications et charger
+保存后加载	儲存後載入	Save and load	保存して読み込む	저장 후 불러오기	Speichern und laden	Enregistrer puis charger
+OBJ 缺少 UV，无法绘画或预览 UV；请先在建模软件中展开 UV 后重新导出。	OBJ 缺少 UV，無法繪畫或預覽 UV；請先在建模軟體中展開 UV 後重新匯出。	OBJ is missing UVs. Unwrap UVs in your modeling application and export again to enable painting and UV previews.	OBJ に UV がありません。モデリングソフトで UV を展開して再出力してください。	OBJ에 UV가 없습니다. 모델링 프로그램에서 UV를 펼친 후 다시 내보내세요.	Dem OBJ fehlen UVs. Bitte im Modellierungsprogramm UVs abwickeln und erneut exportieren.	Le fichier OBJ ne contient pas d’UV. Dépliez les UV dans votre logiciel de modélisation puis exportez à nouveau.
+未检测到可用麦克风，请连接设备后重新扫描。	未偵測到可用麥克風，請連接裝置後重新掃描。	No available microphone detected. Connect a device and scan again.	使用可能なマイクがありません。接続して再スキャンしてください。	사용 가능한 마이크가 없습니다. 연결 후 다시 검색하세요.	Kein verfügbares Mikrofon erkannt. Gerät anschließen und erneut suchen.	Aucun microphone disponible. Connectez un appareil et relancez la recherche.

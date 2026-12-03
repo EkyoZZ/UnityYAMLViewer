@@ -1,8 +1,39 @@
+# 1.4.1 Model 贴图绘制本地试用版
+
+- 2026-12-01 经用户确认并复查主程序进程与固定 EXE 独占访问，构建包含 Model 缩放修复的试用版。执行 `cargo build --release --locked --offline --bin unity_yaml_viewer`，耗时 1 分 48 秒，日志为 `target/v1.4.1-model-zoom-build.log`。文件与产品版本均为 1.4.1，架构 AMD64，大小 39,012,352 字节，SHA-256 为 `997D28E64D7625C84DBFE3B717F633E4DDCEFB12562CC6F59628FBAE82299CF7`。同目录校验文件已更新并回读。放大镜拖拽、百分比、适应窗口的独立窗口试用待用户确认。
+- 2026-12-01 经用户确认，检查主程序进程及固定 EXE 独占访问后，构建 Ctrl＋左键旋转试用版。执行 `cargo build --release --locked --offline --bin unity_yaml_viewer`，耗时 1 分 29 秒，日志为 `target/v1.4.1-ctrl-rotate-build.log`。文件与产品版本均为 1.4.1，架构 AMD64，大小 39,271,936 字节，SHA-256 为 `7289827EAADECF80AD79F89F2D200576753681124A62E45D0D41044E2B2CE529`。同目录校验文件已更新并回读。Ctrl 旋转、Alt 取色、空格平移的独立窗口操作待用户试用。
+- 2026-12-01 经用户确认并检查主程序进程及固定 EXE 独占访问，构建包含独立材质槽贴图文档、切换保存提示及空格平移的试用版。`cargo build --release --locked --offline --bin unity_yaml_viewer` 耗时 1 分 22 秒，日志为 `target/v1.4.1-material-slots-build.log`。文件与产品版本均为 1.4.1，架构 AMD64，大小 39,277,056 字节，SHA-256 为 `DD9942549B17AC4DA4AE0F89BEC1FC29B4EC75E0CE8BA587D11B4D876F895058`。同目录校验文件已更新并回读。独立窗口试用待用户确认。
+- 2026-12-01 经用户确认并复查主程序进程和固定 EXE 独占访问，构建包含 Model 画笔范围投影、左侧绑定区及文件名换行的新试用版。`cargo build --release --locked --offline --bin unity_yaml_viewer` 耗时 1 分 15 秒，日志为 `target/v1.4.1-model-cursor-build.log`。产物为 AMD64，文件与产品版本均为 1.4.1，大小 39,106,560 字节，SHA-256 为 `3BA3D29FA11AC2F575FBF4D42F049C3501478DCE3D3B4D836CA76F68F2C594DE`。同目录校验文件已更新并回读。窗口观感待用户试用。
+- 2026-12-01 用户明确授权重新编译供 Model 绘图、Tab 切换及 PSD 保存试用。检查主程序进程和固定 EXE 独占访问后构建成功，耗时 1 分 16 秒，日志为 `target/v1.4.1-model-trial-build.log`。本次产物为 AMD64，文件与产品版本均为 1.4.1，大小 39,224,832 字节，SHA-256 为 `F4B0257D3CE9BE150C72FAC95262CECC45130F43C2538DC34378E62F1FAED357`。校验文件已更新并回读。此前补测的三轮 Tab 切换、跨视图撤销及 PSD 分层重开已通过自动化测试，原生窗口试用待用户确认。
+- 2026-12-01 复查主程序进程与固定 EXE 独占访问后构建。最终执行 `cargo build --release --offline --locked --bin unity_yaml_viewer`，耗时 1 分 17 秒，日志为 `target/v1.4.1-model-paint-final-build.log`。
+- `target/release/unity_yaml_viewer.exe` 为 AMD64，文件与产品版本均为 1.4.1，大小 39,224,832 字节，SHA-256 为 `BAB492DF7141FED76E6383831849B942F6F38ABA1362AE240EAACA974D2F27B0`。同目录校验文件已更新并回读。
+- 已通过 147 项图像编辑测试和 2 项模型投射验证。实际 Ivy FBX 可加载并生成纹理预览。Model 和 Image 共用图层与撤销，模型页可更换 FBX 和贴图，支持 PNG/TGA 初始贴图另存为分层 PSD。CPU 模型视图的实机交互、接缝笔刷足迹与大模型性能待试用。
+
 # 1.4.0 主程序正式发布
 
 - 已于北京时间 2026-11-30 14:54:56 正式发布。[v1.4.0](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.0) 为主程序正式最新版。Release ID 为 463009037，标题与标签一致，标签指向用户提交 `9d5f386bec3a63f94a98e591effbc687c8179445`。[版本记录](docs/versions/1.4.0.md) · [发布说明](docs/releases/1.4.0.md)
 - Windows x64 附件 `UnityYAMLViewer-v1.4.0-windows-x64.exe` 的文件版本和产品版本均为 1.4.0，大小为 38,896,640 字节，SHA-256 为 `99098e4b40268b8910b5376b6dc490a7d461cd42ff1a9604eb7f568f5b1ea40b`。GitHub 返回的附件大小和哈希与本地构建一致。
 - 已复核 EXE 架构为 AMD64。构建日志位于 `target/v1.4.0-release-build.log`，本地校验单和远端核验记录位于 `target/releases/v1.4.0/`。
+
+## 1.4.0 图集顶点简化本地测试构建
+
+- 2026-11-30 经用户确认，检查主程序进程与固定 EXE 独占访问后，执行 `cargo build --release --locked --offline --bin unity_yaml_viewer`。构建耗时 1 分 45 秒，日志为 `target/v1.4.0-atlas-corner-build.log`。
+- `target/release/unity_yaml_viewer.exe` 为 AMD64，文件与产品版本均为 1.4.0，大小为 39,161,856 字节，SHA-256 为 `79265384DC1A80BC262C670507E785E205A46E3B0872BD6D2720E049A12F6A65`。同目录校验文件已更新并回读。用原 `atlas2.uyatlas` 复跑 43 项序列、图集和导出测试，全部通过。主程序界面与 Unity 导入待试用。
+
+## 1.4.0 FBX 预览缓存本地测试构建
+
+- 2026-11-30 用户关闭主程序并确认后，复查主程序进程与固定 EXE 独占访问，通过后执行 `cargo build --release --locked --offline --bin unity_yaml_viewer`。Cargo 耗时 1 分 22 秒，日志为 `target/v1.4.0-fbx-preview-cache-build.log`。
+- `target/release/unity_yaml_viewer.exe` 为 AMD64，文件版本与产品版本均为 1.4.0，大小为 39,148,032 字节，SHA-256 为 `6502C5DB71696B2FD625C27CA9BE8D2ECC5B1792C57E42E2EE5B3ECCDD40C7B4`。同目录校验文件已更新并回读。已通过 4 项独立 FBX 测试、16 项模型预览测试和 3 项缓存测试。原生界面重开模型待试用。
+
+## 1.4.0 图集与 FBX 本地测试构建
+
+- 2026-11-30 经用户确认并检查主程序进程及固定 EXE 的独占访问后，执行 `cargo build --release --locked --offline --bin unity_yaml_viewer`。本次 Windows x64 测试版包含 Polygon 凹轮廓优化、旧动作对子骨骼的兼容，以及 FBX 欧拉旋转减键。Cargo 报告耗时 1 分 31 秒，日志为 `target/v1.4.0-atlas-fbx-test-build.log`。
+- 已核对 `target/release/unity_yaml_viewer.exe` 的 PE 架构为 AMD64，文件版本与产品版本均为 1.4.0。大小为 39,258,112 字节，SHA-256 为 `86D8909AF04D364D006427ECF453CD9A0FF1275EE565731699E9737DA3DD1EAE`。同目录的 `.sha256` 已更新并回读，主程序界面待试用。
+
+## 1.4.0 发布后的 Polygon 本地测试构建
+
+- 2026-11-30 已将图集凹多边形和密集排布修复编入 Windows x64 主程序。经用户确认，检查主程序进程及固定 EXE 独占访问后，执行 `cargo build --release --locked --offline --bin unity_yaml_viewer`，耗时 1 分 25 秒。
+- `target/release/unity_yaml_viewer.exe` 为 AMD64，文件和产品版本均为 1.4.0，大小 39,110,144 字节，SHA-256 为 `E6875144A7A7B3EE14104426CA058005159F320E3163FDBDFC481C7AD2367F5D`。相邻的 `.sha256` 文件已更新并回读。日志位于 `target/v1.4.0-polygon-concave-build.log`。本地试用工程位于 `ref/atlas_test2/1024x512/atlas_test2.uyatlas`，关联素材和 Unity 回归结果见[版本记录](docs/versions/1.4.0.md)。
 
 ## 1.4.0 开发期间的测试构建
 
@@ -5018,3 +5049,69 @@ mask_enabled=false时缩略图加红色斜线，启用即移除，不改数据�
 
 - 用户关闭主程序后，进程和固定 EXE 独占检查通过。Release 构建用时 1 分 33 秒。产物 `target/release/unity_yaml_viewer.exe` 的文件版本和产品版本均为 1.3.9，大小为 38,572,544 字节，SHA-256 为 `89C05055B50EBA20EAE00FAA7A7B5F0AA5E07A83FFBAA071ED38A424D417A305`。相邻校验文件已更新，构建日志位于 `target/pip-capture-pacing-1.3.9-build.log`。
 - 已在产物中核对独立采集滤镜标记。用户确认双音源画中画实录流畅、开销低、拍手音画同步，实时预览无可感延迟。此次 1080p NVENC 成片为 9.575 秒、261 帧，首个帧间隔为 142 毫秒，之后最长约 67 毫秒。详细测量见 `docs/versions/1.3.9.md`。
+
+## 2026-12-02 Model 分屏控制构建
+
+- 用户授权后检查主程序进程和固定 EXE 独占占用，均通过。cargo build --release --offline 成功，用时 1 分 18 秒。
+- 产物：target/release/unity_yaml_viewer.exe；文件版本 1.4.1，产品版本 1.4.1，大小 39252992 字节；SHA-256 31E0ADA12ED83EF5CCD0FA4E472826950D68D8537AF9BCBB8E051BD70F21E650。相邻校验文件已更新。日志：target/model-split-controls-release-build.log。
+- 包含网格颜色、1 像素且默认锁定的 UV 图层、可拖动分屏及同排独立 Image/Model 适应和比例控制；单视图保留原单组控制。运行交互待用户测试，未发布。
+
+
+## 2026-12-02 Model 与锁定图层控件构建
+
+- 用户授权后检查主程序进程及固定 EXE 独占占用，通过后执行 cargo build --release --offline，构建成功，用时 1 分 44 秒。
+- 产物 target/release/unity_yaml_viewer.exe；文件与产品版本均为 1.4.1；大小 39508992 字节；SHA-256 067C514BF992E7EFE6D854A41CF40EA68C3D11544FF921A1F46113DD6143E3D1，相邻 .sha256 已写入并回读核验。日志 target/model-layer-controls-release-build.log。
+- 包含侧栏单排布局、共用浮动工具栏、细分隔线、分屏矢量按钮、移除重复适应入口、线框名称，以及锁定图层的调整图层/编组/新建入口；文件夹左键直接将选中图层编组并保持锁定状态。运行交互待用户测试，未发布。
+
+
+## 2026-12-02 UV 预览与贴图确认构建
+
+- 用户授权后，主程序进程与固定 EXE 独占占用检查通过，cargo build --release --offline 成功，用时 1 分 24 秒。
+- 产物 target/release/unity_yaml_viewer.exe；文件与产品版本均为 1.4.1；大小 39322624 字节；SHA-256 0A08B7D36758CF79284724F0CE9AF6E5ABCE0E5158BBE36701371E897FEB6F23；相邻 .sha256 已更新并回读核验。日志 target/model-uv-overlay-release-build.log。
+- 包含加载贴图时取消/放弃修改并加载/保存后加载确认，以及 Model、Image 独立线框开关和共用颜色；Image 为矢量 UV 预览叠加，不占图层、不参与导出。添加 UV 图层原功能不变。实际交互待用户测试，未发布。
+
+
+## 2026-12-02 OBJ 与 UV 边界构建
+
+- 用户授权后，主程序进程与固定 EXE 独占检查通过，cargo build --release --offline 成功，用时 1 分 18 秒。
+- 产物 target/release/unity_yaml_viewer.exe；文件与产品版本均为 1.4.1；大小 39486976 字节；SHA-256 00D6E779BE8FE1F32E13C02F1634964D4B5E661C0F1A6A3158987858BAEECFF7；相邻 .sha256 已写入并回读核验。日志 target/obj-uv-boundary-release-build.log。
+- 包含带 UV 的 OBJ 模型加载绘画、UV 预览以及 Model/Image UV 边界模式；分屏按钮移回添加 UV 层之后。C4D 与 MAX 按用户决定不支持，不增加对应组件入口。运行交互待用户测试，未发布。
+
+
+## 2026-12-02 独立线框与边界构建
+
+- 用户授权后，主程序进程与固定 EXE 独占检查通过；cargo build --release --offline 成功，用时 1 分 20 秒。
+- 产物 target/release/unity_yaml_viewer.exe；文件与产品版本均为 1.4.1；大小 39544832 字节；SHA-256 ADECEC5C47A7B44785F4A418FCB3E5A2D1AA708B4373DAA90C622D630EC0BCEF；相邻 .sha256 已更新并回读核验。日志 target/independent-borders-release-build.log。
+- 包含独立两排线框/边界 Model 与 Image 开关和颜色、粗边界下层与细线框上层叠加、同侧折叠 UV 边界保留。实际粗细、层级、遮挡与用户示例缺口待测试，未发布。
+
+
+## 2026-12-02 绿色上层边界构建
+
+- 用户授权后，主程序进程与固定 EXE 独占检查通过；cargo build --release --offline 成功，用时 1 分 31 秒。
+- 产物 target/release/unity_yaml_viewer.exe；文件与产品版本均为 1.4.1；大小 39544832 字节；SHA-256 403EDB3236F5F830DF703F008BF9130B8502D5007C713ED2EF95210183B28FB8；相邻 .sha256 已更新并回读核验。日志 target/green-border-top-release-build.log。
+- 包含默认绿色 UV 边界、Image/Model 边界绘制在线框上层，同时开启时继续加粗且 Model 保留深度遮挡。实际界面效果待用户测试，未发布。
+
+
+## 2026-12-03 1.4.1 发布文档准备
+
+- 用户确认当前测试版验证通过，要求先整理文档，待其提交 Git 后另行通知发布。本次不提交、不推送、不创建标签或 GitHub Release，不上传附件。版本保持 1.4.1。
+- 发布说明已整理到 docs/releases/1.4.1.md；正文只含面向用户的功能更新与修复，限制、验证和后续核验安排独立保留。版本记录及索引同步为“测试通过，待发布”，不标记已发布。
+- 当前候选 EXE 为 target/release/unity_yaml_viewer.exe，39,544,832 字节，文件及产品版本 1.4.1，SHA-256 403EDB3236F5F830DF703F008BF9130B8502D5007C713ED2EF95210183B28FB8。本次重新核验但未重建；相邻校验文件保留。
+- 待用户提交后检查目标提交与构建源码/嵌入资源对应关系，再按其发布指令处理。Release 标题/标签 v1.4.1；公开附件仅程序，上传后核对大小及 GitHub 哈希；不额外上传校验附件。
+
+## 2026-12-03 发布前录屏设备补充修复
+
+- 新增摄像头/麦克风“无”、友好名称显示、无设备麦克风关闭与禁用、启动前重新枚举。当前仅 cargo check --offline --tests 通过，未构建 EXE，设备缺失/恢复与区域录制需用户复测。系统声音报错根因尚无日志证实，勿宣称已全面解决。
+- 源码与嵌入关于摘要已变化，前一候选 EXE 不包含此修复。最终发布须在另获授权后检查占用并重建复测，再更新大小/哈希；继续等待用户提交和后续发布通知。
+
+## 2026-12-03 录屏设备修复试用构建
+
+- 用户授权后检查进程与固定 EXE 独占占用，通过后 cargo build --release --offline 成功，用时 1 分 24 秒。
+- 产物 target/release/unity_yaml_viewer.exe，文件/产品版本均为 1.4.1，大小 39,224,320 字节，SHA-256 845A5CD136044A2F218649FBC6FF557DEC99C10190D2D89899F979C92234E51D；相邻校验文件已回读核对。日志 target/record-device-none-release-build.log。
+- 包含设备名称、无设备选项、麦克风关闭与禁用和开始前重新枚举。区域录制与系统声音错误仍待用户复测，未发布。后续发布以最新经确认的产物为准，旧产物哈希仅作历史记录。
+
+## 2026-12-03 最终候选复测通过，等待提交与发布通知
+
+- 用户确认最新录屏修复构建验证通过，要求更新发布文档，待其提交 Git 后另行通知发布。当前 1.4.1 整体状态为测试通过、待发布；上文构建前及待复测内容为历史记录。
+- 已统一 docs/releases/1.4.1.md 与版本记录顶部的候选信息：target/release/unity_yaml_viewer.exe，39,224,320 字节，文件/产品版本 1.4.1，SHA-256 845A5CD136044A2F218649FBC6FF557DEC99C10190D2D89899F979C92234E51D。本次重新核对，未重新构建，未修改源码或嵌入关于摘要。
+- 保持 Release 标题/标签 v1.4.1，附件 UnityYAMLViewer-v1.4.1-windows-x64.exe；后续按用户通知核对提交与产物、上传后核对大小/哈希，不公开重复校验附件。当前未提交、未推送、未建标签、未创建 Release 或上传。

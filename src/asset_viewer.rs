@@ -411,6 +411,7 @@ pub struct Assets {
     network_downloads: HashMap<(PathBuf, String), crate::remote_file::Download>,
     network_errors: HashMap<(PathBuf, String), String>,
     models: HashMap<PathBuf, crate::model_preview::Preview>,
+    model_painting: HashMap<PathBuf, (PathBuf, graphic_editor::bitmap_workspace::Workspace)>,
     images: HashMap<PathBuf, ImageTab>,
     pdfs: HashMap<PathBuf, pdf_preview::Preview>,
     spreadsheets:HashMap<PathBuf,spreadsheet_preview::Preview>,
@@ -598,6 +599,9 @@ impl Assets {
         crate::native_window::wake(ctx,egui::Id::new(("nine_slice",path)));true
     }
     pub fn show_slice_previews(&mut self,ctx:&egui::Context) {
+        for (texture, workspace) in self.model_painting.values_mut() {
+            workspace.show(ctx, texture, None);
+        }
         self.atlas_projects.show_editors(ctx);
         for (path,preview) in &mut self.tile_projects {preview.show_editor(ctx,path);}
         self.tile_editor.show(ctx,Path::new(""),None);
@@ -808,9 +812,26 @@ impl Assets {
             self.playlists.show_creator(ui,path,preview);
             return;
         }
-        if !is_text(path) && !is_browsable_image(path) && !is_office_document(path) && !matches!(extension(path).as_str(), "csv" | "tsv" | "psv"){file_context_menu(&ui.heading(path.file_name().unwrap_or_default().to_string_lossy()),path);}
+        if !crate::model_preview::is_model(path) && !is_text(path) && !is_browsable_image(path) && !is_office_document(path) && !matches!(extension(path).as_str(), "csv" | "tsv" | "psv"){file_context_menu(&ui.heading(path.file_name().unwrap_or_default().to_string_lossy()),path);}
         self.models.retain(|other,_|other==path);
         if crate::model_preview::is_model(path) {
+            let paint=ui.horizontal(|ui| {
+                file_context_menu(&ui.heading(path.file_name().unwrap_or_default().to_string_lossy()),path);
+                ui.button(crate::localization::tr("绘制贴图")).clicked()
+            }).inner;
+            if paint {
+                let bound = self.models.get(path).and_then(|preview|preview.painting_texture());
+                if let Some(texture) = bound.or_else(||rfd::FileDialog::new().add_filter("Texture", &["psd", "png", "tga", "jpg", "jpeg", "bmp"]).pick_file()) {
+                    let entry = self.model_painting.entry(path.to_owned())
+                        .or_insert_with(|| (texture.clone(), Default::default()));
+                    if entry.0 != texture && entry.1.active() {
+                        entry.1.open = true;
+                    } else {
+                        entry.0 = texture.clone();
+                        entry.1.open_model(path, &texture);
+                    }
+                }
+            }
             let refresh=ui.ctx().data_mut(|d|d.remove_temp::<PathBuf>(egui::Id::new("model_refresh")));
             if refresh.as_deref()==Some(path){self.models.remove(path);}
             let reload=self.models.entry(path.to_owned()).or_insert_with(||crate::model_preview::Preview::new(ui.ctx(),path)).show(ui);

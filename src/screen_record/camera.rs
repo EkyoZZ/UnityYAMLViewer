@@ -373,6 +373,10 @@ pub(super) fn devices() -> Result<Devices, String> {
         .output()
         .map_err(|error| error.to_string())?;
     let stderr = String::from_utf8_lossy(&output.stderr);
+    parse_devices(&stderr)
+}
+
+fn parse_devices(stderr: &str) -> Result<Devices,String> {
     let mut devices = Devices::default();
     let mut kind = None;
     for line in stderr.lines() {
@@ -409,7 +413,9 @@ pub(super) fn devices() -> Result<Devices, String> {
             }
         }
     }
-    if devices.video.is_empty() && devices.audio.is_empty() {
+    if devices.video.is_empty() && devices.audio.is_empty()
+        && !stderr.contains("Could not enumerate") && !stderr.contains("none found")
+    {
         return Err(format!("{}\n{}", tr("未找到摄像头或麦克风"), stderr.trim()));
     }
     Ok(devices)
@@ -692,5 +698,27 @@ impl Preview {
 impl Drop for Preview {
     fn drop(&mut self) {
         self.release_device();
+    }
+}
+
+#[cfg(test)]
+mod device_list_tests {
+    use super::*;
+    #[test]
+    fn friendly_names_are_separate_from_capture_ids() {
+        let text=r#"[dshow] "USB Camera" (video)
+[dshow] Alternative name "@device_pnp_camera"
+[dshow] "Microphone (USB Audio)" (audio)
+[dshow] Alternative name "@device_cm_microphone"
+Error opening input file dummy."#;
+        let list=parse_devices(text).unwrap();
+        assert_eq!(list.video,vec![("@device_pnp_camera".into(),"USB Camera".into())]);
+        assert_eq!(list.audio,vec![("@device_cm_microphone".into(),"Microphone (USB Audio)".into())]);
+    }
+    #[test]
+    fn empty_device_lists_are_valid_but_backend_errors_are_not() {
+        let list=parse_devices("Could not enumerate video devices (or none found).\nCould not enumerate audio only devices (or none found).").unwrap();
+        assert!(list.audio.is_empty() && list.video.is_empty());
+        assert!(parse_devices("Unknown input format: dshow").is_err());
     }
 }

@@ -500,8 +500,11 @@ impl Workspace {
         use crate::localization::tr;
         let clip = self.clip;
         ui.label(tr("误差阈值"));
-        ui.add(egui::DragValue::new(&mut self.optimization_tolerance)
+        let threshold = ui.add(egui::DragValue::new(&mut self.optimization_tolerance)
             .range(0.0..=1_000.0).speed(0.0001).max_decimals(6));
+        if self.assets[clip].imported() {
+            threshold.on_hover_text(tr("FBX 欧拉旋转按每轴角度（°）检查误差，包含关键帧之间的插值。"));
+        }
         let mut changed = false;
         if ui.button(tr("生成优化草稿")).clicked() && let Some(source) = self.assets[clip].clip() {
             let asset = &self.assets[clip];

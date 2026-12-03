@@ -4,6 +4,7 @@ use image::RgbaImage;
 use crate::localization::tr;
 
 mod atlas;
+pub(super) use atlas::polygon::triangulate;
 mod export;
 mod folder_import;
 mod item_list;

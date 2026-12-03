@@ -736,6 +736,8 @@ impl Editor {
                         self.message = tr("图层数量或内存已达上限，无法导入新图层。").into();
                     }
                 }
+            });
+            ui.add_enabled_ui(!material, |ui| {
                 panel_menu(ui, PanelIcon::Adjust, "调整", |ui| {
                     for kind in [
                         Adjustment::Brightness {
@@ -768,21 +770,23 @@ impl Editor {
                     }
                 });
 
-                panel_menu(ui, PanelIcon::Folder, "组", |ui| {
+                let folder = panel_button(ui, PanelIcon::Folder, false, "编组");
+                if folder.clicked() { queue_panel(ui, 3, 0); }
+                folder.context_menu(|ui| {
                     if ui.button(tr("编组")).clicked() {
                         queue_panel(ui, 3, 0);
                         ui.close_menu();
                     }
                     if p.group_id != 0
                         && ui
-                            .button(tr("解散组"))
+                            .add_enabled(!locked, egui::Button::new(tr("解散组")))
                             .on_hover_text(tr("解散后移除组蒙版和组样式，保留成员图层。"))
                             .clicked()
                     {
                         queue_panel(ui, 4, 0);
                         ui.close_menu();
                     }
-                    ui.menu_button(tr("移动到组"), |ui| {
+                    ui.add_enabled_ui(!locked, |ui| { ui.menu_button(tr("移动到组"), |ui| {
                         if ui.button(tr("无分组")).clicked() {
                             queue_panel(ui, 5, 0);
                             ui.close_menu();
@@ -805,6 +809,7 @@ impl Editor {
                         }
                     });
                 });
+            });
             });
             if ui
                 .add_enabled_ui(self.layers.len() < 32, |ui| {

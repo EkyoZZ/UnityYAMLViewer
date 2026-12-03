@@ -279,6 +279,7 @@ mod tests {
             assert!(draw(vec![]).contains_key(next));
         }
         assert!(!labels.contains_key("不限制"));
+        assert!(!labels.contains_key(tr("启用凹多边形")));
         for (upper, lower) in [
             ("最小宽", "最小高"),
             ("最小高", "最大宽"),
@@ -302,12 +303,16 @@ mod tests {
         };
         click(&mut workspace, "正方形");
         click(&mut workspace, "4 的倍数");
+        workspace.editors[0].1.atlas.algorithm = atlas::Algorithm::Polygon;
+        assert!(!workspace.editors[0].1.atlas.allow_concave);
+        click(&mut workspace, "启用凹多边形");
+        assert!(workspace.editors[0].1.atlas.allow_concave);
         let flags = |options: atlas::Options| {
             (options.premultiply_alpha, options.alpha_bleed, options.clear_transparent_rgb)
         };
-        assert_eq!(flags(workspace.editors[0].1.atlas), (false, false, false));
+        assert_eq!(flags(workspace.editors[0].1.atlas), (false, true, false));
         for (label, expected) in [
-            ("减少边缘色晕（Alpha Bleed）", (false, true, false)),
+            ("减少边缘色晕（Alpha Bleed）", (false, false, false)),
             ("预乘 Alpha", (true, false, false)),
             ("清除透明像素 RGB", (false, false, true)),
             ("减少边缘色晕（Alpha Bleed）", (false, true, false)),

@@ -2,6 +2,7 @@
 use std::{path::{Path,PathBuf},sync::{Arc,mpsc},collections::HashMap};
 use eframe::egui::{self,Color32};
 mod standalone;
+pub(crate) mod painting;
 pub(crate) fn is_model(path:&Path)->bool {path.extension().and_then(|s|s.to_str()).is_some_and(|s|matches!(s.to_ascii_lowercase().as_str(),"fbx"|"obj"))}
 pub(crate) fn component_button(ui:&mut egui::Ui,text:&str) {
     let Some(reference)=crate::static_preview::field(text,"m_Mesh") else{return};
@@ -517,6 +518,9 @@ pub(crate) struct Preview {
     gpu:Option<GpuModel>,gpu_error:Arc<std::sync::Mutex<Option<String>>>,camera:Camera,background:String,rgb:[u8;3],
 }
 impl Preview {
+    pub(crate) fn painting_texture(&self) -> Option<PathBuf> {
+        self.standalone.as_ref().and_then(|setup| setup.painting_texture())
+    }
     pub(crate) fn new_scene(ctx:&egui::Context,documents:Vec<crate::Document>,flags:HashMap<String,crate::hierarchy_controls::Flags>,catalog:Arc<HashMap<String,PathBuf>>, label: Option<&'static str>)->Self {
         let (send,recv)=mpsc::channel();let ctx=ctx.clone();
         let resources = Arc::new(std::sync::Mutex::new(Resources::default()));
@@ -869,13 +873,21 @@ fn render_mode(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::
 }
 #[allow(clippy::too_many_arguments)]
 fn render_raw(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::Vec2,depth_direction:f32,mode:&str,line_scale:f32)->egui::ColorImage {
+    render_raw_colored(model,size,yaw,pitch,zoom,pan,depth_direction,mode,line_scale,[30,170,255])
+}
+#[allow(clippy::too_many_arguments)]
+fn render_raw_colored(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::Vec2,depth_direction:f32,mode:&str,line_scale:f32,rgb:[u8;3])->egui::ColorImage {
+    render_raw_edges(model,size,yaw,pitch,zoom,pan,depth_direction,mode,line_scale,rgb,None,None)
+}
+#[allow(clippy::too_many_arguments)]
+fn render_raw_edges(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::Vec2,depth_direction:f32,mode:&str,line_scale:f32,rgb:[u8;3],edges:Option<&[[bool;3]]>,borders:Option<(&[[bool;3]],[u8;3],f32)>)->egui::ColorImage {
     let mut image=egui::ColorImage{size,pixels:vec![Color32::TRANSPARENT;size[0]*size[1]]};let mut depth=vec![f32::NEG_INFINITY;image.pixels.len()];
     let scale=size[0].min(size[1]) as f32*0.75*zoom;
     let sorted_layers = model.materials.iter().any(|material| material.sorting != (0, 0));
     let mut layer_pixels = sorted_layers.then(|| vec![(usize::MAX, Color32::TRANSPARENT); image.pixels.len()]);
     let mut group = 0;
     let mut sorting = None;
-    for t in &model.triangles {
+    for (triangle_index,t) in model.triangles.iter().enumerate() {
         let material = model.materials.get(t.material);
         let next_sorting = material.map_or((0, 0), |material| material.sorting);
         if sorted_layers && sorting != Some(next_sorting) {
@@ -891,17 +903,27 @@ fn render_raw(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::V
                 pixels[i] = (group, image.pixels[i]);
                 depth[i] = f32::NEG_INFINITY;
             }
-            if z>depth[i]{let uv=std::array::from_fn(|a|(0..3).map(|j|w[j]*t.uv[j][a]).sum());let c=sample(material,uv);if mode!="wire" && c.a()==0{continue;}let distance=(0..3).map(|j|w[j]*heights[j]).fold(f32::INFINITY,f32::min);depth[i]=z;let color = wire_pixel(c,distance/line_scale,zoom,mode);
+            if z>depth[i]{let uv=std::array::from_fn(|a|(0..3).map(|j|w[j]*t.uv[j][a]).sum());let c=sample(material,uv);if mode!="wire" && c.a()==0{continue;}let distance=(0..3).filter(|&j|edges.is_none_or(|edges|edges[triangle_index][j])).map(|j|w[j]*heights[j]).fold(f32::INFINITY,f32::min);depth[i]=z;let mut base=wire_pixel_color(c,distance/line_scale,zoom,mode,rgb);
+                if let Some((mask,border_rgb,width))=borders {
+                    let d=(0..3).filter(|&j|mask[triangle_index][j]).map(|j|w[j]*heights[j]/line_scale).fold(f32::INFINITY,f32::min);
+                    let coverage=(width*0.5+0.5-d).clamp(0.,1.);
+                    let line=Color32::from_rgba_unmultiplied(border_rgb[0],border_rgb[1],border_rgb[2],(coverage*255.).round() as u8);
+                    base=crate::render_system::source_over(line,Color32::WHITE,base);
+                }
+                let color = base;
                 image.pixels[i] = layer_pixels.as_ref().map_or(color, |pixels| {
                     crate::render_system::source_over(color, Color32::WHITE, pixels[i].1)
                 });}}}
     }image
 }
 fn wire_pixel(base:Color32,distance:f32,zoom:f32,mode:&str)->Color32 {
+    wire_pixel_color(base,distance,zoom,mode,[30,170,255])
+}
+fn wire_pixel_color(base:Color32,distance:f32,zoom:f32,mode:&str,rgb:[u8;3])->Color32 {
     if mode=="solid" {return base;}
     let half_width=(0.35*zoom.min(1.0).max(0.0).sqrt()).max(0.12);
     let coverage=(half_width+0.5-distance).clamp(0.0,1.0);
-    let line=crate::asset_viewer::preview_color([30,170,255,(coverage*255.0).round() as u8]);
+    let line=crate::asset_viewer::preview_color([rgb[0],rgb[1],rgb[2],(coverage*255.0).round() as u8]);
     if mode=="wire" {return line;}
     crate::render_system::source_over(line,Color32::WHITE,base)
 }

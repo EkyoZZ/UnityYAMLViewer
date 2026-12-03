@@ -7,6 +7,8 @@ use std::path::Path;
 mod ps_plugin;
 mod materials;
 mod pressure;
+mod model;
+use std::path::PathBuf;
 mod selection;
 mod subgroup;
 mod brush_stroke;
@@ -499,6 +501,11 @@ impl Default for ToolbarPlacement {
     fn default()->Self {Self{offset:Vec2::splat(4.),size:egui::vec2(44.,270.),loaded:false,dragging:false,horizontal:false}}
 }
 pub(super) struct Editor {
+    model: Option<model::Document>,
+    model_mode: bool,
+    model_texture_request: Option<PathBuf>,
+    model_texture_pending: Option<PathBuf>,
+    model_texture_discard: bool,
     image_alpha: bool,
     image_size_draft: Option<image_size::Draft>,
     pending_tile_size: Option<[u32; 2]>,
@@ -633,6 +640,11 @@ pub(super) struct Editor {
 impl Default for Editor {
     fn default() -> Self {
         Self {
+            model: None,
+            model_mode: false,
+            model_texture_request: None,
+            model_texture_pending: None,
+            model_texture_discard: false,
             split_preview: false, split_grid: [1, 1],
             image_alpha: true, image_size_draft: None,
             pending_tile_size: None,
@@ -1921,9 +1933,9 @@ impl Editor {
             else if Shortcut::ZoomOut.take(ctx, true) { -1 } else { 0 };
         if zoom_step != 0 {
             self.finish_stroke();
-            let next = (self.zoom * 1.25_f32.powi(zoom_step)).clamp(self.minimum_zoom(), 64.0);
-            self.pan *= next / self.zoom;
-            self.zoom = next;
+            let minimum=if self.model_mode {0.01} else {self.minimum_zoom()};
+            let next = (self.current_zoom() * 1.25_f32.powi(zoom_step)).clamp(minimum, 64.0);
+            self.set_current_zoom(next);
             ctx.request_repaint();
             return;
         }
@@ -2682,6 +2694,9 @@ impl Editor {
                     self.selected
                 };
                 self.textures[index].paint(&painter, rect);
+                if self.plain_image {
+                    if let Some(model) = &self.model { model.surface.paint_uv_overlay(&painter, rect); }
+                }
                 if self.grid || self.hex != 0 {
                     self.tile_outline(&painter, rect, Color32::from_white_alpha(85));
                 }
@@ -3547,7 +3562,7 @@ impl Editor {
                 self.transform_switch(ui);
             });true},
             Tool::Eyedropper=>{ui.horizontal(|ui|{tool_icon(ui,crate::icons::Icon::Eyedropper,"吸管");ui.label(tr("取样所有可见图层"));let(rect,_)=ui.allocate_exact_size(egui::vec2(30.,20.),egui::Sense::hover());super::seamless::checker_background(ui.painter(),rect,rect.min,Vec2::splat(1.),&super::ImageBackground::Checkerboard,None);ui.painter().rect_filled(rect,0.,Color32::from_rgba_unmultiplied(self.color[0],self.color[1],self.color[2],self.color[3]));ui.label(format!("#{:02X}{:02X}{:02X} · {} {:.0}%",self.color[0],self.color[1],self.color[2],tr("不透明度"),self.color[3]as f32/255.*100.));});true},
-            Tool::Zoom=>{ui.horizontal(|ui|{tool_icon(ui,crate::icons::Icon::Search,"缩放");ui.label(tr("左右拖拽缩放"));let value=format!("{:.2}",self.zoom*100.);egui::ComboBox::from_id_salt("tile_zoom_presets").width(90.).height(260.).selected_text(format!("{}%",value.trim_end_matches('0').trim_end_matches('.'))).show_ui(ui,|ui|{for percent in [25,50,75,100,150,200,300,400,500,800,1000,1600,3200,6400]{let next=percent as f32/100.;if ui.selectable_label((self.zoom-next).abs()<0.0001,format!("{percent}%")).clicked(){self.pan*=next/self.zoom.max(0.001);self.zoom=next;}}});});true},
+            Tool::Zoom=>{ui.horizontal(|ui|{tool_icon(ui,crate::icons::Icon::Search,"缩放");ui.label(tr("左右拖拽缩放"));let zoom=self.current_zoom();let value=format!("{:.2}",zoom*100.);egui::ComboBox::from_id_salt("tile_zoom_presets").width(90.).height(260.).selected_text(format!("{}%",value.trim_end_matches('0').trim_end_matches('.'))).show_ui(ui,|ui|{for percent in [25,50,75,100,150,200,300,400,500,800,1000,1600,3200,6400]{let next=percent as f32/100.;if ui.selectable_label((zoom-next).abs()<0.0001,format!("{percent}%")).clicked(){self.set_current_zoom(next);}}});});true},
             _=>false
         }
     }
@@ -3728,6 +3743,9 @@ impl Editor {
         painter.galley(label.min+egui::vec2(4.,2.),galley,foreground);
     }
     fn floating_tools(&mut self, ui: &egui::Ui, area: Rect) -> Rect {
+        if let Some(rect) = self.model.as_ref().and_then(|model|model.shared_toolbar) {
+            return rect;
+        }
         let area=area.intersect(ui.clip_rect());
         if !area.is_positive() { return Rect::NOTHING; }
         let ctx = ui.ctx().clone();
@@ -4051,13 +4069,13 @@ impl Editor {
         let revision = self.revision;
         let view_state = (self.preview_detached, self.repeat_zoom, self.preview_grid, self.repeat_pan);
         let mut open = true;
-        let min_zoom=self.minimum_zoom();
+        let min_zoom=if self.model_mode {0.01} else {self.minimum_zoom()};
         let display_path = if self.plain_image {
             self.image_target.as_deref().unwrap_or(path)
         } else {
             self.project_target.as_ref().map_or(path, |(target, _)| target.as_path())
         };
-        let mut title = if tab.is_some(){format!("{} · {}",if self.plain_image {"Image"} else {"Tile"},display_path.file_name().unwrap_or_default().to_string_lossy())}else if display_path.as_os_str().is_empty() {
+        let mut title = if tab.is_some(){format!("{} · {}",if self.model_mode && self.plain_image {"Model"} else if self.plain_image {"Image"} else {"Tile"},display_path.file_name().unwrap_or_default().to_string_lossy())}else if display_path.as_os_str().is_empty() {
             tr("绘Tile").to_owned()
         } else {
             format!(
@@ -4066,6 +4084,9 @@ impl Editor {
                 display_path.file_name().unwrap_or_default().to_string_lossy()
             )
         };
+        if self.model_mode && self.image_target.is_none() {
+            if let Some(model)=&self.model { title=format!("Model · mat{}",model.surface.slot); }
+        }
         if self.changed {
             title.push('*');
         }
@@ -4119,13 +4140,16 @@ impl Editor {
                 let mut switch_tab = None;
                 settings.horizontal_wrapped(|ui| {
                     if let Some(mode) = tab.as_deref_mut() {
-                        let mut selection = if *mode { "tile" } else { "image" }.to_owned();
+                        let mut selection = if *mode { "tile" } else if self.model_mode { "model" } else { "image" }.to_owned();
                         let changed = ui.add_enabled_ui(
                             !self.confirm_close && self.pending_open.is_none()
                                 && self.text_dialog.as_ref().is_none_or(|dialog| dialog.target.is_some()),
-                            |ui| crate::theme::compact_selector(ui, &mut selection, [("image", "Image"), ("tile", "Tile")]),
+                            |ui| crate::theme::compact_selector(ui, &mut selection, [("image", "Image"), ("model", "Model"), ("tile", "Tile")]),
                         ).inner;
-                        if changed { switch_tab = Some(selection == "tile"); }
+                        if changed {
+                            self.model_mode = selection == "model";
+                            switch_tab = Some(selection == "tile");
+                        }
                     }
                     if ui.add_enabled(!self.confirm_close, egui::Button::new(tr("快捷键设置"))).clicked() {
                         shortcuts::open(ui.ctx());
@@ -4139,6 +4163,10 @@ impl Editor {
                     return;
                 }
                 settings.separator();
+                if self.model_mode && self.plain_image {
+                    self.model_bindings(&mut settings);
+                    settings.separator();
+                }
                 if self.transform.is_some(){settings.disable();}
                 settings.set_clip_rect(left.intersect(ui.clip_rect()));
                 egui::ScrollArea::vertical()
@@ -4191,20 +4219,27 @@ impl Editor {
                     let fit_shortcut = !unavailable && !self.confirm_close && !self.canvas_confirmation_open() && self.inline_text.is_none()
                         && self.text_dialog.is_none() && !Self::text_input_active(ui.ctx())
                         && !shortcuts::is_open(ui.ctx()) && Shortcut::Fit.take(ui.ctx(), false);
+                    if !self.model_split_controls(ui, fit_shortcut) {
                     if ui.button(tr("适应画布")).on_hover_text(Shortcut::Fit.label_key()).clicked() || fit_shortcut {
+                        if self.model_mode {
+                            if let Some(model)=&mut self.model {model.surface.set_view(1.,Vec2::ZERO);}
+                        } else {
                         self.pan = Vec2::ZERO;
                         let size = self.edit_size();
                         self.zoom = ((center.width() - 20.) / size.x)
                             .min((ui.ctx().screen_rect().height() - 70.) / size.y)
                             .max(min_zoom)
                             * ui.ctx().pixels_per_point();
+                        }
                     }
 
-                    let mut zoom_percent = self.zoom * 100.;
+                    let mut zoom_percent = self.current_zoom() * 100.;
                     if ui.add(egui::DragValue::new(&mut zoom_percent)
                         .range(min_zoom*100.0..=6400.0).speed(25.0).max_decimals(2).suffix("%"))
                         .changed() {
-                        self.zoom = zoom_percent / 100.;
+                        if self.model_mode {self.set_current_zoom(zoom_percent/100.);}
+                        else {self.zoom = zoom_percent / 100.;}
+                    }
                     }
 
                     if ui
@@ -4225,7 +4260,10 @@ impl Editor {
                 if !unavailable {self.drawing_tools(ui);}
                 });
                 });
-                if !unavailable {self.merged_canvas(&mut paint);}
+                if !unavailable {
+                    if self.model_mode { self.model_workspace(&mut paint); }
+                    else { self.merged_canvas(&mut paint); }
+                }
                 }
                 if !self.confirm_close {self.text_dialog_ui(ui);}
                 if !self.confirm_close { self.transform_exit_confirmation(ui); }

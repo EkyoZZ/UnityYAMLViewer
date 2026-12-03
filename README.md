@@ -12,9 +12,9 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 **Unity 相关**
 
 - **资源查看与编辑**：浏览 Prefab、Scene、Asset 的层级和引用，预览 Prefab 动画，编辑已识别属性并校验、保存与撤销修改。
-- **材质与场景预览**：查看材质、Shader、场景、模型、Spine 和部分粒子效果。独立 FBX 可搭配贴图和兼容动作预览，并支持对比减键效果及保存受支持的 FBX 和 Unity .anim 草稿。
+- **材质与场景预览**：查看材质、Shader、场景、模型、Spine 和部分粒子效果。独立 FBX 按模型记住贴图设置和动作列表，支持后加子骨骼播放旧动作、欧拉旋转减键对比，以及保存受支持的 FBX 和 Unity .anim 草稿。 Model 和 Image 按材质槽共用独立的贴图图层与撤销记录，可加载带 UV 的 FBX / OBJ，支持模型线框、UV 边界预览与 UV 图层、二维与模型分屏编辑，保存分层 PSD 或导出 PNG、TGA。
 - **目录与图片浏览**：多根目录、同目录等比缩略图和自动居中切图，自动恢复目录并保留页签修改。
-- **序列与精灵图集**：拆分或合成序列，用矩形或多边形排布制作 `.uyatlas` 工程并查看精灵轮廓。导出 PNG 时可设置透明像素的颜色处理，并生成 Unity TexturePacker Importer 使用的 `.tpsheet`。
+- **序列与精灵图集**：拆分或合成序列，制作支持矩形和多边形排布的 `.uyatlas` 工程，可查看精灵轮廓，开启凹多边形后会简化轮廓近点，并可将小图排进凹口。导出 PNG 时可设置透明像素的颜色处理，并生成 Unity TexturePacker Importer 使用的 `.tpsheet`。
 - **图片工具**：按倍率自动调整预览采样，支持通道查看、PNG／TGA 原位 Alpha Bleed、九宫格、Sprite Border、去底色、多格式导出和 PNG 批量优化。
 - **Image 与绘 Tile**：支持调整画布尺寸、分层绘制、像素标尺、辅助线及矢量路径编辑。Image 可缩放图像并原位保存，分层 PSD 可保留受支持的样式、横排文字、复合矢量形状和智能对象。
 
@@ -52,9 +52,9 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 **Unity features**
 
 - **Asset browsing and editing**: Inspect Prefab, Scene and Asset hierarchies and references, preview Prefab animations, and edit recognized properties with validation, saving and undo.
-- **Materials and scenes**: View materials, shaders, scenes, models, Spine and supported particle effects. Standalone FBX previews accept textures and compatible motions, and animation tools compare keyframe reduction and save supported FBX and Unity .anim drafts.
+- **Materials and scenes**: View materials, shaders, scenes, models, Spine and supported particle effects. Standalone FBX previews remember texture settings and motion lists per model, play older clips on skeletons with added child bones, compare keyframe reduction including Euler rotations, and save supported FBX and Unity .anim drafts. Model and Image share texture layers and undo history independently for each material slot, loading FBX / OBJ models with UVs, model wireframes, UV border previews and UV layers, side-by-side 2D and model editing, layered PSD saves, and PNG or TGA export.
 - **Folders and images**: Browse multiple roots, browse proportional thumbnails and recenter images when switching, and restore folders while retaining tab edits.
-- **Sequences and sprite atlases**: Split or combine frames, pack sprites into `.uyatlas` projects using rectangles or polygons, and inspect sprite outlines. Choose how to handle transparent pixels on PNG export and optionally write `.tpsheet` metadata for TexturePacker Importer for Unity.
+- **Sequences and sprite atlases**: Split or combine frames, pack sprites into `.uyatlas` projects using rectangles or polygons, and inspect sprite outlines. Concave packing simplifies closely spaced corners and fits smaller sprites into notches. PNG export includes transparent pixel handling and optional `.tpsheet` metadata for TexturePacker Importer for Unity.
 - **Image tools**: Previews adjust filtering to the zoom level. Inspect channels, apply Alpha Bleed in place to PNG and TGA files, use nine-slice and Sprite Border, remove backgrounds, export in multiple formats and optimize PNGs in batches.
 - **Image and Tile editors**: Resize canvases, draw in layers, use pixel rulers and guides, and edit vector paths. Image can resample and save images in place, and preserve supported styles, horizontal type, compound vector shapes and smart objects in layered PSDs.
 

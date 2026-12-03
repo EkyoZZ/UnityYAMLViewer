@@ -12,6 +12,7 @@ pub(super) struct Toolbar {
     pub can_start: bool,
     pub system_audio: Option<bool>,
     pub microphone: Option<bool>,
+    pub microphone_available: bool,
     pub show_screen_region: bool,
     pub status: String,
     pub result: Option<PathBuf>,
@@ -356,7 +357,7 @@ impl View {
                                                 ui,
                                                 on,
                                                 microphone,
-                                                controls.can_start || recording,
+                                                (controls.can_start || recording) && (!microphone || controls.microphone_available),
                                             )
                                             .clicked()
                                         {

@@ -46,8 +46,12 @@ pub(super) fn encode(texture:&Path,size:(u32,u32),files:&[PathBuf],bounds:&[Spri
             if n<3 || sprite.vertices.iter().any(|&[vx,vy]| vx>w || vy>h) {return Err("Invalid sprite mesh".into());}
             write!(text,"{n}").unwrap();
             for &[vx,vy] in &sprite.vertices {write!(text,";{vx};{}",h-vy).unwrap();}
-            write!(text,";{}",n-2).unwrap();
-            for i in 1..n-1 {write!(text,";0;{i};{}",i+1).unwrap();}
+            let triangles = super::sequence::triangulate(&sprite.vertices)
+                .ok_or_else(|| "Invalid sprite mesh".to_owned())?;
+            write!(text,";{}",triangles.len()).unwrap();
+            for [a, b, c] in triangles {
+                write!(text, ";{a};{b};{c}").unwrap();
+            }
             text.push('\n');
         }
     }

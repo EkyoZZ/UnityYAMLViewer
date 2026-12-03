@@ -1,9 +1,11 @@
-use super::{Options, Rect};
+use super::Rect;
 use image::RgbaImage;
 
+mod contour;
+mod packing;
+mod slopes;
+pub(super) use packing::{Profile, pack};
 type Point = [u32; 2];
-type Span = (u32, u32); // Half-open vertical span in one pixel column.
-pub(super) type Profile = Vec<Span>;
 
 fn cross(a: Point, b: Point, c: Point) -> i64 {
     let dx = |p: Point| i64::from(p[0]) - i64::from(a[0]);
@@ -101,14 +103,20 @@ fn cut_corners(exact: &[Point], mut outer: Vec<Point>, limit: usize) -> Vec<Poin
     outer
 }
 
-// Fit a convex integer mesh around the complete squares of every nonzero-alpha pixel.
-pub(super) fn outline(image: &RgbaImage, crop: Rect, limit: usize) -> Vec<Point> {
+pub(super) fn outline(
+    image: &RgbaImage,
+    crop: Rect,
+    limit: usize,
+    allow_concave: bool,
+) -> Vec<Point> {
     let mut rows = Vec::new();
+    let mut visible = 0;
     for y in 0..crop.h {
         let mut left = crop.w;
         let mut right = 0;
         for x in 0..crop.w {
             if image[(crop.x + x, crop.y + y)][3] > 0 {
+                visible += 1;
                 left = left.min(x);
                 right = x + 1;
             }
@@ -120,6 +128,28 @@ pub(super) fn outline(image: &RgbaImage, crop: Rect, limit: usize) -> Vec<Point>
     if rows.is_empty() {
         return vec![[0, 0], [crop.w, 0], [crop.w, crop.h], [0, crop.h]];
     }
+    let convex = convex_outline(&rows, limit, allow_concave.then_some([crop.w, crop.h]));
+    if !allow_concave {
+        return convex;
+    }
+    let fitted = if twice_area(&convex) == 2 * visible {
+        convex
+    } else {
+        contour::fit(image, crop, limit, convex)
+    };
+    // The exact hull and the pixel-grid fallback can already fit the budget
+    // while still containing raster steps. Clean the finished outline with
+    // a pixel-scale tolerance so long, gently sloped faces stay inclined.
+    slopes::simplify(
+        &fitted,
+        [crop.w, crop.h],
+        2 * i64::from(crop.w) * i64::from(crop.h),
+        limit,
+        1.5,
+    )
+}
+
+fn convex_outline(rows: &[(u32, u32, u32)], limit: usize, bounds: Option<Point>) -> Vec<Point> {
     let mut band_height = 1;
     let mut exact = Vec::new();
     loop {
@@ -150,11 +180,34 @@ pub(super) fn outline(image: &RgbaImage, crop: Rect, limit: usize) -> Vec<Point>
             let bbox = vec![[left, top], [right, top], [right, bottom], [left, bottom]];
             let from_box = cut_corners(&exact, bbox, limit);
             let from_bands = cut_corners(&exact, polygon, limit);
-            return if twice_area(&from_box) < twice_area(&from_bands) {
+            let enclosing = if twice_area(&from_box) < twice_area(&from_bands) {
                 from_box
             } else {
                 from_bands
             };
+            // The exact convex hull of a sloped sprite often has a few extra
+            // lattice corners. Merging those can fit a small budget more
+            // closely than the row bands used by the original fast packer.
+            if let Some(bounds) = bounds
+                && exact.len() <= limit.max(16) * 2
+            {
+                let reduced = hull(slopes::simplify(
+                    &exact,
+                    bounds,
+                    twice_area(&enclosing),
+                    limit,
+                    10.0,
+                ));
+                if reduced.len() <= limit
+                    && twice_area(&reduced) <= twice_area(&enclosing)
+                    && exact
+                        .iter()
+                        .all(|p| contains(&reduced, p.map(|v| v as f32)))
+                {
+                    return reduced;
+                }
+            }
+            return enclosing;
         }
         if band_height == 1 {
             exact = polygon;
@@ -164,18 +217,128 @@ pub(super) fn outline(image: &RgbaImage, crop: Rect, limit: usize) -> Vec<Point>
 }
 
 pub(in crate::asset_viewer::sequence) fn contains(vertices: &[Point], point: [f32; 2]) -> bool {
-    vertices
-        .iter()
-        .zip(vertices.iter().cycle().skip(1))
-        .all(|(a, b)| {
-            (b[0] as f32 - a[0] as f32) * (point[1] - a[1] as f32)
-                >= (b[1] as f32 - a[1] as f32) * (point[0] - a[0] as f32)
-        })
+    let [x, y] = point.map(f64::from);
+    let mut inside = false;
+    for (a, b) in vertices.iter().zip(vertices.iter().cycle().skip(1)) {
+        let [ax, ay] = a.map(f64::from);
+        let [bx, by] = b.map(f64::from);
+        let side = (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+        if side == 0.0
+            && (ax.min(bx)..=ax.max(bx)).contains(&x)
+            && (ay.min(by)..=ay.max(by)).contains(&y)
+        {
+            return true;
+        }
+        if (ay > y) != (by > y) && (side > 0.0) == (by > ay) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+// The input winds positively in image coordinates. Preserve that order so the
+// exported triangles wind clockwise after conversion to Unity's bottom-left origin.
+pub(in crate::asset_viewer) fn triangulate(vertices: &[Point]) -> Option<Vec<[usize; 3]>> {
+    let n = vertices.len();
+    if n >= 3
+        && (0..n).all(|i| cross(vertices[i], vertices[(i + 1) % n], vertices[(i + 2) % n]) > 0)
+    {
+        return Some((1..n - 1).map(|i| [0, i, i + 1]).collect());
+    }
+    let mut ring: Vec<_> = (0..vertices.len()).collect();
+    let mut triangles = Vec::new();
+    while ring.len() >= 3 {
+        let n = ring.len();
+        let ear = (0..n).find_map(|i| {
+            let indices = [ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]];
+            let [a, b, c] = indices.map(|j| vertices[j]);
+            if cross(a, b, c) <= 0
+                || ring.iter().any(|j| {
+                    let p = vertices[*j];
+                    !indices.contains(j)
+                        && cross(a, b, p) >= 0
+                        && cross(b, c, p) >= 0
+                        && cross(c, a, p) >= 0
+                })
+            {
+                return None;
+            }
+            Some((i, indices))
+        })?;
+        triangles.push(ear.1);
+        ring.remove(ear.0);
+    }
+    (!triangles.is_empty()).then_some(triangles)
 }
 
 #[cfg(test)]
 mod outline_tests {
     use super::*;
+
+    #[test]
+    fn raster_bevel_merges_below_the_vertex_limit_but_a_deeper_cut_remains() {
+        let crop = Rect {
+            x: 0,
+            y: 0,
+            w: 24,
+            h: 20,
+        };
+        for bevel in [1, 6] {
+            let image = RgbaImage::from_fn(crop.w, crop.h, |x, y| {
+                image::Rgba([0, 200, 120, u8::from(crop.w - 1 - x + y >= bevel)])
+            });
+            let original = outline(&image, crop, 12, false);
+            assert_eq!(original.len(), 5);
+            let fitted = outline(&image, crop, 12, true);
+            assert_eq!(fitted.len(), if bevel == 1 { 4 } else { 5 });
+            assert_eq!(contains(&fitted, [24., 0.]), bevel == 1);
+            assert!(
+                original
+                    .iter()
+                    .all(|p| contains(&fitted, p.map(|v| v as f32)))
+            );
+        }
+    }
+
+    #[test]
+    fn limited_mesh_preserves_islands_and_reserves_closed_holes() {
+        let crop = Rect {
+            x: 3,
+            y: 2,
+            w: 32,
+            h: 31,
+        };
+        let image = RgbaImage::from_fn(40, 36, |x, y| {
+            let frame = (4..29).contains(&x)
+                && (4..25).contains(&y)
+                && !((8..25).contains(&x) && (7..21).contains(&y));
+            let island = (30..33).contains(&x) && (27..30).contains(&y);
+            image::Rgba([70, 30, 110, u8::from(frame || island)])
+        });
+        for limit in [4, 6, 8, 16, 64] {
+            let ring = outline(&image, crop, limit, true);
+            assert!(ring.len() <= limit);
+            assert!(contains(&ring, [12.5, 12.5]));
+            let triangles = triangulate(&ring).unwrap();
+            let area: i64 = triangles
+                .iter()
+                .map(|&[a, b, c]| {
+                    let area = cross(ring[a], ring[b], ring[c]);
+                    assert!(area > 0);
+                    area
+                })
+                .sum();
+            assert_eq!(area, twice_area(&ring));
+            for (x, y, _) in image.enumerate_pixels().filter(|(_, _, p)| p[3] != 0) {
+                for [dx, dy] in [[0, 0], [1, 0], [1, 1], [0, 1]] {
+                    assert!(contains(
+                        &ring,
+                        [(x - crop.x + dx) as f32, (y - crop.y + dy) as f32]
+                    ));
+                }
+            }
+        }
+    }
 
     #[test]
     fn eight_vertices_follow_bevels_and_preserve_faint_edges() {
@@ -186,93 +349,18 @@ mod outline_tests {
             image::Rgba([80, 54, 42, if dx + 2 * dy >= 66 { 1 } else { 0 }])
         });
         let crop = Rect { x: 0, y: 0, w, h };
-        let exact = outline(&image, crop, usize::MAX);
-        let fitted = outline(&image, crop, 8);
+        let fitted = outline(&image, crop, 8, true);
         assert!(fitted.len() <= 8);
-        for &p in &exact {
-            assert!(contains(&fitted, [p[0] as f32, p[1] as f32]));
+        // Use the actual pixel squares as the reference. An unlimited fitted
+        // outline can itself include transparent space around merged corners.
+        let mut visible = 0;
+        for (x, y, _) in image.enumerate_pixels().filter(|(_, _, p)| p[3] > 0) {
+            visible += 1;
+            for [dx, dy] in [[0, 0], [1, 0], [1, 1], [0, 1]] {
+                assert!(contains(&fitted, [(x + dx) as f32, (y + dy) as f32]));
+            }
         }
         // All four long diagonal faces should survive the vertex budget.
-        assert!(twice_area(&fitted) * 100 <= twice_area(&exact) * 102);
+        assert!(twice_area(&fitted) * 100 <= 2 * visible * 102);
     }
-}
-
-pub(super) fn profile(vertices: &[Point], width: u32) -> Profile {
-    let mut spans = vec![(u32::MAX, 0); width as usize];
-    for (&a, &b) in vertices.iter().zip(vertices.iter().cycle().skip(1)) {
-        let (a, b) = if a[0] <= b[0] { (a, b) } else { (b, a) };
-        let dx = i64::from(b[0] - a[0]);
-        let dy = i64::from(b[1]) - i64::from(a[1]);
-        for x in a[0]..b[0] {
-            let y0 = i64::from(a[1]) * dx + i64::from(x - a[0]) * dy;
-            let y1 = y0 + dy;
-            let span = &mut spans[x as usize];
-            span.0 = span.0.min((y0.min(y1) / dx) as u32);
-            span.1 = span.1.max(((y0.max(y1) + dx - 1) / dx) as u32);
-        }
-    }
-    spans
-}
-
-pub(super) fn dilate(spans: &[Span], edge: u32) -> Profile {
-    let mut result = vec![(u32::MAX, 0); spans.len() + 2 * edge as usize];
-    for (x, &(top, bottom)) in spans.iter().enumerate().filter(|(_, s)| s.0 < s.1) {
-        for target in &mut result[x..=x + 2 * edge as usize] {
-            target.0 = target.0.min(top);
-            target.1 = target.1.max(bottom + 2 * edge);
-        }
-    }
-    result
-}
-
-pub(super) fn pack(
-    sizes: &[(u32, u32)],
-    profiles: &[Profile],
-    order: &[usize],
-    width: u32,
-    options: Options,
-) -> Option<((u32, u32), Vec<(u32, u32)>)> {
-    let mut skyline = vec![0u32; width as usize];
-    let mut positions = vec![(0, 0); sizes.len()];
-    let (mut used_w, mut used_h) = (0, 0);
-    for &i in order {
-        let (w, h) = sizes[i];
-        let spans = &profiles[i];
-        let last_x = width.checked_sub(w)?;
-        let step = (last_x / 512).max(1) as usize;
-        let mut best = None;
-        for x in (0..=last_x).step_by(step).chain(std::iter::once(last_x)) {
-            let mut y = 0;
-            for (dx, &(top, bottom)) in spans.iter().enumerate() {
-                if top < bottom {
-                    y = y.max(skyline[x as usize + dx].saturating_sub(top));
-                }
-            }
-            if y + h > options.max_height {
-                continue;
-            }
-            let score = (used_h.max(y + h), y, used_w.max(x + w), x);
-            if best.is_none_or(|previous| score < previous) {
-                best = Some(score);
-            }
-        }
-        let (height, y, extent, x) = best?;
-        used_w = extent;
-        used_h = height;
-        positions[i] = (x, y);
-        for (dx, &(top, bottom)) in spans.iter().enumerate() {
-            if top >= bottom {
-                continue;
-            }
-            let column = x + dx as u32;
-            let left = column.saturating_sub(options.spacing) as usize;
-            let right = (column + options.spacing).min(width - 1) as usize;
-            for value in &mut skyline[left..=right] {
-                *value = (*value).max(y + bottom + options.spacing);
-            }
-        }
-    }
-    options
-        .output_size(used_w, used_h)
-        .map(|size| (size, positions))
 }
