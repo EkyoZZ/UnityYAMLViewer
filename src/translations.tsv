@@ -1,4 +1,30 @@
 设置	設定	Settings	設定	설정	Einstellungen	Paramètres
+停止加载	停止載入	Stop loading	読み込みを停止	불러오기 중지	Laden stoppen	Arrêter le chargement
+已停止加载	已停止載入	Loading stopped	読み込みを停止しました	불러오기를 중지했습니다	Laden gestoppt	Chargement arrêté
+正在后台刷新缓存…	正在背景更新快取…	Refreshing cached content…	キャッシュをバックグラウンド更新中…	캐시를 백그라운드에서 새로 고치는 중…	Zwischenspeicher wird aktualisiert…	Actualisation du contenu en cache…
+刷新失败，继续显示缓存	更新失敗，繼續顯示快取	Refresh failed; showing cached content	更新失敗、キャッシュを表示中	새로 고침 실패, 캐시 표시 중	Aktualisierung fehlgeschlagen; Cache wird angezeigt	Échec de l’actualisation ; affichage du cache
+站点未返回内容，继续显示缓存	站點未傳回內容，繼續顯示快取	No content returned; keeping cached content	内容が返されなかったためキャッシュを保持	콘텐츠가 반환되지 않아 캐시 유지	Keine Inhalte erhalten; Cache bleibt erhalten	Aucun contenu reçu ; cache conservé
+点击编辑工程标题	點擊編輯工程標題	Click to edit the project title	クリックしてプロジェクト名を編集	클릭하여 프로젝트 제목 편집	Klicken, um den Projekttitel zu bearbeiten	Cliquez pour modifier le titre du projet
+返回影视	返回影視	Back to films	映像一覧に戻る	영상으로 돌아가기	Zur Filmansicht	Retour aux vidéos
+主页	主頁	Home	ホーム	홈	Startseite	Accueil
+豆瓣推荐	豆瓣推薦	Douban recommendations	豆瓣のおすすめ	더우반 추천	Douban-Empfehlungen	Suggestions Douban
+正在解析订阅地址…	正在解析訂閱位址…	Resolving subscription address…	購読アドレスを解決中…	구독 주소 확인 중…	Abonnement-Adresse wird ermittelt…	Résolution de l’adresse d’abonnement…
+正在检查订阅更新…	正在檢查訂閱更新…	Checking subscription updates…	購読の更新を確認中…	구독 업데이트 확인 중…	Abonnement-Updates werden geprüft…	Vérification des mises à jour de l’abonnement…
+正在下载订阅更新…	正在下載訂閱更新…	Downloading subscription updates…	購読の更新をダウンロード中…	구독 업데이트 다운로드 중…	Abonnement-Updates werden heruntergeladen…	Téléchargement des mises à jour de l’abonnement…
+正在恢复订阅缓存…	正在恢復訂閱快取…	Restoring subscription cache…	購読キャッシュを復元中…	구독 캐시 복원 중…	Abonnement-Cache wird wiederhergestellt…	Restauration du cache de l’abonnement…
+正在启动订阅服务…	正在啟動訂閱服務…	Starting subscription service…	購読サービスを起動中…	구독 서비스 시작 중…	Abonnement-Dienst wird gestartet…	Démarrage du service d’abonnement…
+正在验证订阅服务…	正在驗證訂閱服務…	Checking subscription service…	購読サービスを検証中…	구독 서비스 검증 중…	Abonnement-Dienst wird geprüft…	Vérification du service d’abonnement…
+正在读取站点列表…	正在讀取站點清單…	Reading site list…	サイト一覧を読み込み中…	사이트 목록 읽는 중…	Anbieterliste wird gelesen…	Lecture de la liste des sources…
+正在加载站点内容…	正在載入站點內容…	Loading site content…	サイトの内容を読み込み中…	사이트 콘텐츠 불러오는 중…	Anbieterinhalte werden geladen…	Chargement du contenu de la source…
+正在加载影片详情…	正在載入影片詳情…	Loading film details…	作品の詳細を読み込み中…	영상 상세 정보 불러오는 중…	Filmdetails werden geladen…	Chargement des détails du film…
+正在加载更多影片…	正在載入更多影片…	Loading more films…	作品を追加読み込み中…	추가 영상 불러오는 중…	Weitere Filme werden geladen…	Chargement de vidéos supplémentaires…
+正在搜索影片…	正在搜尋影片…	Searching films…	作品を検索中…	영상 검색 중…	Filme werden gesucht…	Recherche de vidéos…
+正在加载海报…	正在載入海報…	Loading posters…	ポスターを読み込み中…	포스터 불러오는 중…	Poster werden geladen…	Chargement des affiches…
+加载失败	載入失敗	Loading failed	読み込み失敗	불러오기 실패	Laden fehlgeschlagen	Échec du chargement
+加载超时，请重试或更换站点	載入逾時，請重試或更換站點	Loading timed out. Retry or switch sites.	読み込みがタイムアウトしました。再試行するかサイトを変更してください。	불러오기 시간이 초과되었습니다. 다시 시도하거나 사이트를 변경하세요.	Zeitüberschreitung beim Laden. Erneut versuchen oder Anbieter wechseln.	Délai de chargement dépassé. Réessayez ou changez de source.
+当前视频源加载较慢，建议更换其他视频源。	目前影片來源載入較慢，建議更換其他影片來源。	This video source is loading slowly. Try another source.	この動画ソースの読み込みが遅いため、別のソースをお試しください。	현재 영상 소스의 로딩이 느립니다. 다른 소스를 사용해 보세요.	Diese Videoquelle lädt langsam. Versuchen Sie eine andere Quelle.	Cette source vidéo se charge lentement. Essayez une autre source.
+历史保留	歷史保留	Retained site	保持されたサイト	보존된 사이트	Beibehaltener Anbieter	Source conservée
+当前订阅未返回或未启用，已保留旧配置；接口是否可用取决于源服务。	目前訂閱未傳回或未啟用，已保留舊設定；介面是否可用取決於來源服務。	This site is absent or disabled in the current subscription. Its saved configuration is retained; availability depends on the source service.	現在の購読に含まれないか無効なため、以前の設定を保持しています。利用可否は配信元によります。	현재 구독에서 없거나 비활성화된 사이트의 이전 설정을 보존했습니다. 사용 가능 여부는 원본 서비스에 따라 달라집니다.	Der Anbieter fehlt im aktuellen Abonnement oder ist deaktiviert. Die gespeicherte Konfiguration bleibt erhalten; die Verfügbarkeit hängt vom Quelldienst ab.	Cette source est absente ou désactivée dans l’abonnement actuel. Sa configuration est conservée ; sa disponibilité dépend du service source.
 无音轨	無音軌	No audio	音声なし	오디오 없음	Keine Audiospur	Sans audio
 无字幕	無字幕	No subtitles	字幕なし	자막 없음	Keine Untertitel	Sans sous-titres
 音轨{0}	音軌{0}	Audio {0}	音声{0}	오디오 {0}	Audiospur {0}	Piste audio {0}
@@ -2743,3 +2769,142 @@ OBJ 缺少 UV，无法绘画或预览 UV；请先在建模软件中展开 UV 后
 已悬浮显示	已浮動顯示	Playing in a floating window	フローティングウィンドウで表示中	플로팅 창에 표시 중	Im schwebenden Fenster angezeigt	Affiché dans une fenêtre flottante
 拖动移动窗口	拖曳移動視窗	Drag to move the window	ドラッグしてウィンドウを移動	드래그하여 창 이동	Zum Verschieben des Fensters ziehen	Faire glisser pour déplacer la fenêtre
 关闭悬浮窗口并暂停	關閉浮動視窗並暫停	Close floating window and pause	フローティングウィンドウを閉じて一時停止	플로팅 창을 닫고 일시 정지	Schwebendes Fenster schließen und pausieren	Fermer la fenêtre flottante et mettre en pause
+Clip 关键帧批量优化	Clip 關鍵影格批次最佳化	Batch Clip keyframe optimization	Clip キーフレームの一括最適化	Clip 키프레임 일괄 최적화	Clip-Keyframes stapelweise optimieren	Optimisation par lot des images clés
+Clip 关键帧批量优化…	Clip 關鍵影格批次最佳化…	Batch Clip keyframe optimization…	Clip キーフレームの一括最適化…	Clip 키프레임 일괄 최적화…	Clip-Keyframes stapelweise optimieren…	Optimisation par lot des images clés…
+支持多个 .anim、多个 FBX 及 FBX 内所有 Clip。输出副本及 JSON / CSV 报告。	支援多個 .anim、多個 FBX 及 FBX 內所有 Clip。輸出副本及 JSON / CSV 報告。	Supports multiple .anim and FBX files and all FBX Clips. Exports copies and JSON / CSV reports.	複数の .anim、FBX と全 Clip に対応。コピーと JSON / CSV レポートを出力します。	여러 .anim, FBX와 모든 FBX Clip을 지원하며 사본과 JSON / CSV 보고서를 만듭니다。	Mehrere .anim- und FBX-Dateien mit allen Clips. Exportiert Kopien und JSON-/CSV-Berichte.	Plusieurs fichiers .anim et FBX avec tous leurs Clips. Copies et rapports JSON / CSV.
+添加目录…	新增目錄…	Add directory…	ディレクトリを追加…	디렉터리 추가…	Verzeichnis hinzufügen…	Ajouter un dossier…
+清空列表	清空清單	Clear list	一覧を消去	목록 비우기	Liste leeren	Vider la liste
+递归扫描子目录	遞迴掃描子目錄	Scan subdirectories	サブディレクトリも検索	하위 디렉터리 검색	Unterverzeichnisse durchsuchen	Parcourir les sous-dossiers
+沿用单 Clip 的误差单位与保守跳过规则；FBX 旋转误差单位为度。	沿用單 Clip 的誤差單位與保守略過規則；FBX 旋轉誤差單位為度。	Uses single-Clip tolerance units and conservative skip rules; FBX rotation tolerance is in degrees.	単一 Clip と同じ誤差単位・除外規則を使用。FBX 回転誤差は度単位です。	단일 Clip의 오차 단위와 보수적인 제외 규칙을 사용하며 FBX 회전 오차는 도 단위입니다。	Gleiche Fehlereinheiten und konservative Regeln wie bei Einzel-Clips; FBX-Rotation in Grad.	Unités et règles conservatrices des Clips individuels ; rotation FBX en degrés.
+选择输出位置…	選擇輸出位置…	Choose output location…	出力先を選択…	출력 위치 선택…	Ausgabeort wählen…	Choisir la destination…
+开始批量优化	開始批次最佳化	Start batch optimization	一括最適化を開始	일괄 최적화 시작	Stapeloptimierung starten	Lancer l’optimisation par lot
+正在处理…	正在處理…	Processing…	処理中…	처리 중…	Verarbeitung…	Traitement…
+支持多个 .anim、多个 FBX 及 FBX 内所有 Clip。原位替换，另存 JSON / CSV 报告。	支援多個 .anim、多個 FBX 及 FBX 內所有 Clip。原位取代，另存 JSON / CSV 報告。	Multiple .anim and FBX files with all Clips. Replaces in place; saves JSON / CSV reports separately.	複数の .anim・FBX と全 Clip を原位置で置換し、JSON / CSV レポートを別途保存します。	여러 .anim 및 FBX와 모든 Clip을 원본 위치에 교체하고 JSON / CSV 보고서를 따로 저장합니다。	Mehrere .anim/FBX mit allen Clips direkt ersetzen; JSON-/CSV-Berichte separat speichern.	Remplace sur place plusieurs .anim/FBX et tous leurs Clips ; rapports JSON / CSV séparés.
+选择报告位置…	選擇報告位置…	Choose report location…	レポート先を選択…	보고서 위치 선택…	Berichtsort wählen…	Choisir le dossier des rapports…
+批量优化将原位替换文件，不创建备份；报告另存，元文件保持不变。	批次最佳化將原位取代檔案，不建立備份；報告另存，元檔保持不變。	Batch optimization replaces files in place without backups. Reports are separate; metadata is unchanged.	元ファイルを上書きし、バックアップは作成しません。レポートは別保存、メタデータは保持します。	백업 없이 원본을 교체합니다. 보고서는 따로 저장하며 메타데이터는 유지됩니다。	Dateien ohne Sicherung direkt ersetzen. Berichte separat, Metadaten unverändert.	Remplace les fichiers sur place sans sauvegarde. Rapports séparés, métadonnées inchangées.
+Clip批量优化	Clip批次最佳化	Batch Clip optimization	Clip一括最適化	Clip 일괄 최적화	Clip-Stapeloptimierung	Optimisation des Clips par lot
+输出到其他目录	輸出到其他目錄	Export to another directory	別のディレクトリへ出力	다른 디렉터리로 출력	In anderes Verzeichnis exportieren	Exporter vers un autre dossier
+选择输出目录…	選擇輸出目錄…	Choose output directory…	出力ディレクトリを選択…	출력 디렉터리 선택…	Ausgabeverzeichnis wählen…	Choisir le dossier de sortie…
+输出到其他目录必须设置一个目录地址.	輸出到其他目錄必須設定一個目錄位址.	Exporting to another directory requires a directory path.	別のディレクトリへ出力するには出力先を設定してください。	다른 디렉터리로 출력하려면 디렉터리 경로를 설정해야 합니다.	Für den Export muss ein Ausgabeverzeichnis angegeben werden.	Un dossier de destination doit être défini pour exporter.
+跟随最新进度	跟隨最新進度	Follow latest progress	最新の進捗を追従	최신 진행 상황 따라가기	Neueste Fortschritte verfolgen	Suivre la progression récente
+待处理文件	待處理檔案	Input files	処理対象ファイル	처리 대상 파일	Eingabedateien	Fichiers à traiter
+目录优先；单选文件查看时间轴	目錄優先；單選檔案查看時間軸	Directories first; select a file to view its timeline	ディレクトリ優先。ファイルを選択するとタイムラインを表示	디렉터리 우선, 파일을 선택하면 타임라인 표시	Verzeichnisse zuerst; Datei für Zeitleiste auswählen	Dossiers en premier ; sélectionner un fichier pour sa chronologie
+添加文件或目录以开始	新增檔案或目錄以開始	Add files or directories to begin	ファイルまたはディレクトリを追加してください	파일이나 디렉터리를 추가하세요	Dateien oder Verzeichnisse hinzufügen	Ajouter des fichiers ou des dossiers pour commencer
+处理进度	處理進度	Processing progress	処理の進捗	처리 진행 상황	Verarbeitungsfortschritt	Progression du traitement
+等待开始	等待開始	Ready to start	開始待ち	시작 대기	Bereit zum Start	Prêt à démarrer
+正在扫描文件…	正在掃描檔案…	Scanning files…	ファイルを検索中…	파일 검색 중…	Dateien werden gesucht…	Recherche des fichiers…
+正在写入报告…	正在寫入報告…	Writing reports…	レポートを保存中…	보고서 저장 중…	Berichte werden geschrieben…	Écriture des rapports…
+处理完成	處理完成	Processing complete	処理完了	처리 완료	Verarbeitung abgeschlossen	Traitement terminé
+批量处理失败	批次處理失敗	Batch processing failed	一括処理に失敗	일괄 처리 실패	Stapelverarbeitung fehlgeschlagen	Échec du traitement par lot
+处理结果将在这里实时显示	處理結果將在這裡即時顯示	Results will appear here as files finish	ファイルごとの処理結果をここに表示します	파일 처리가 끝나면 결과가 여기에 표시됩니다	Dateiergebnisse erscheinen hier fortlaufend	Les résultats apparaîtront ici au fil du traitement
+时间轴（只读）	時間軸（唯讀）	Timeline (read-only)	タイムライン（読み取り専用）	타임라인(읽기 전용)	Zeitleiste (schreibgeschützt)	Chronologie (lecture seule)
+正在加载时间轴…	正在載入時間軸…	Loading timeline…	タイムラインを読み込み中…	타임라인 로드 중…	Zeitleiste wird geladen…	Chargement de la chronologie…
+处理中	處理中	Processing	処理中	처리 중	In Bearbeitung	En cours
+已优化	已最佳化	Optimized	最適化済み	최적화됨	Optimiert	Optimisé
+无变化	無變化	Unchanged	変更なし	변경 없음	Unverändert	Inchangé
+批量优化	批次最佳化	Batch optimization	一括最適化	일괄 최적화	Stapeloptimierung	Optimisation par lot
+报告	報告	Report	レポート	보고서	Bericht	Rapport
+关闭快捷键	關閉快捷鍵	Close shortcut	閉じるショートカット	닫기 단축키	Schließen-Tastenkürzel	Raccourci de fermeture
+关闭快捷键不可用	關閉快捷鍵無法使用	Close shortcut unavailable	閉じるショートカットを使用できません	닫기 단축키를 사용할 수 없습니다	Schließen-Tastenkürzel nicht verfügbar	Raccourci de fermeture indisponible
+请按快捷键…	請按快捷鍵…	Press a shortcut…	ショートカットを押してください…	단축키를 누르세요…	Tastenkombination drücken…	Appuyez sur le raccourci…
+悬浮窗口存在时全局生效；设置时按 Esc 取消。	懸浮視窗存在時全域生效；設定時按 Esc 取消。	Global while the floating window exists; press Esc to cancel editing.	小窓表示中はグローバルに有効。設定中は Esc でキャンセル。	플로팅 창이 있는 동안 전역 적용되며 설정 중 Esc로 취소합니다.	Global, solange das schwebende Fenster existiert; Esc bricht die Eingabe ab.	Global tant que la fenêtre flottante existe ; Échap annule la saisie.
+请选择 Ctrl／Alt 组合键或功能键；F11 需组合键，F12 不可使用。	請選擇 Ctrl／Alt 組合鍵或功能鍵；F11 需組合鍵，F12 不可使用。	Use Ctrl/Alt combinations or function keys; F11 requires modifiers and F12 is unavailable.	Ctrl/Alt の組み合わせか機能キーを選択。F11 は修飾キーが必要、F12 は使用不可。	Ctrl/Alt 조합 또는 기능 키를 선택하세요. F11은 조합 키가 필요하고 F12는 사용할 수 없습니다.	Ctrl/Alt-Kombination oder Funktionstaste wählen; F11 nur mit Zusatztaste, F12 nicht verfügbar.	Choisissez une combinaison Ctrl/Alt ou une touche de fonction ; F11 nécessite un modificateur, F12 est indisponible.
+默认原位替换	預設原位取代	In-place replacement by default	既定で元ファイルを置換	기본값: 원본 교체	Standardmäßig direkt ersetzen	Remplacement sur place par défaut
+添加或拖入文件／目录以开始	新增或拖入檔案／目錄以開始	Add or drop files/directories to begin	ファイル／ディレクトリを追加またはドロップ	파일/디렉터리를 추가하거나 끌어 놓으세요	Dateien/Verzeichnisse hinzufügen oder ablegen	Ajouter ou déposer des fichiers/dossiers
+仅支持目录和 .anim／FBX 文件	僅支援目錄和 .anim／FBX 檔案	Only directories and .anim/FBX files are supported	ディレクトリと .anim／FBX のみ対応	디렉터리와 .anim/FBX 파일만 지원합니다	Nur Verzeichnisse und .anim/FBX-Dateien werden unterstützt	Dossiers et fichiers .anim/FBX uniquement
+松开以加入列表，供下一批处理	放開以加入清單，供下一批處理	Drop to add to the next batch	ドロップして次のバッチに追加	놓아서 다음 일괄 처리 목록에 추가	Ablegen, um zum nächsten Stapel hinzuzufügen	Déposer pour ajouter au prochain lot
+松开以添加目录或 .anim／FBX 文件	放開以新增目錄或 .anim／FBX 檔案	Drop to add directories or .anim/FBX files	ドロップしてディレクトリや .anim／FBX を追加	놓아서 디렉터리 또는 .anim/FBX 파일 추가	Verzeichnisse oder .anim/FBX-Dateien hier ablegen	Déposer des dossiers ou fichiers .anim/FBX
+没有可预览的时间轴	沒有可預覽的時間軸	No timeline available to preview	プレビューできるタイムラインがありません	미리 볼 수 있는 타임라인이 없습니다	Keine Zeitleiste zur Vorschau verfügbar	Aucune chronologie à prévisualiser
+总耗时	總耗時	Elapsed	所要時間	총 소요 시간	Gesamtdauer	Durée totale
+分钟	分鐘	min	分	분	Minuten	min
+原文件已更新，旧优化草稿已失效。	原檔已更新，舊最佳化草稿已失效。	The source was updated; the previous optimization draft is no longer valid.	元ファイルが更新され、以前の最適化ドラフトは無効になりました。	원본이 업데이트되어 이전 최적화 초안이 무효화되었습니다.	Quelldatei aktualisiert; der bisherige Optimierungsentwurf ist ungültig.	Source mise à jour ; le brouillon d’optimisation précédent est invalidé.
+正在读取文件信息…	正在讀取檔案資訊…	Reading file information…	ファイル情報を読み取り中…	파일 정보 읽는 중…	Dateiinformationen werden gelesen…	Lecture des informations du fichier…
+新建TvBox	新增TvBox	New TvBox	TvBoxを新規作成	새 TvBox	Neues TvBox	Nouveau TvBox
+影视项目	影視專案	Film project	映像プロジェクト	영상 프로젝트	Filmprojekt	Projet vidéo
+影视	影視	Films	映像	영상	Filme	Vidéos
+收藏	收藏	Favorites	お気に入り	즐겨찾기	Favoriten	Favoris
+观看历史	觀看歷史	Watch history	視聴履歴	시청 기록	Wiedergabeverlauf	Historique
+订阅设置	訂閱設定	Subscription settings	購読設定	구독 설정	Abonnement-Einstellungen	Paramètres d’abonnement
+刷新订阅	重新整理訂閱	Refresh subscription	購読を更新	구독 새로 고침	Abonnement aktualisieren	Actualiser l’abonnement
+源配置中心	來源設定中心	Source configuration	ソース設定	소스 설정	Quellenkonfiguration	Configuration de la source
+导入影视订阅	匯入影視訂閱	Import film subscription	映像の購読を読み込む	영상 구독 가져오기	Film-Abonnement importieren	Importer un abonnement vidéo
+粘贴 JS 订阅或接口导航地址；每次打开工程自动更新，失败使用缓存。	貼上 JS 訂閱或介面導覽網址；每次開啟專案自動更新，失敗時使用快取。	Paste a JS subscription or directory URL. Updates on every project open; uses cached files if updating fails.	JS 購読または案内ページの URL を入力。プロジェクトを開くたびに更新し、失敗時はキャッシュを使用します。	JS 구독 또는 안내 주소를 입력하세요. 프로젝트를 열 때마다 갱신하며 실패하면 캐시를 사용합니다.	JS-Abonnement- oder Verzeichnis-URL einfügen. Aktualisiert bei jedem Öffnen; bei Fehlern wird der Cache verwendet.	Collez l’URL de l’abonnement JS ou de son annuaire. Actualisation à chaque ouverture ; cache utilisé en cas d’échec.
+导入订阅	匯入訂閱	Import subscription	購読を読み込む	구독 가져오기	Abonnement importieren	Importer l’abonnement
+下载 Node.js 组件	下載 Node.js 元件	Download Node.js component	Node.js をダウンロード	Node.js 구성 요소 다운로드	Node.js herunterladen	Télécharger Node.js
+选择 Node.js…	選擇 Node.js…	Select Node.js…	Node.js を選択…	Node.js 선택…	Node.js auswählen…	Sélectionner Node.js…
+实际订阅	實際訂閱	Resolved subscription	検出された購読	확인된 구독	Erkanntes Abonnement	Abonnement détecté
+当前支持 CatPaw JS 订阅；安卓 JAR、普通 JS Spider 和网页解析暂不支持。	目前支援 CatPaw JS 訂閱；暫不支援 Android JAR、一般 JS Spider 及網頁解析。	Supports CatPaw JS subscriptions. Android JAR, ordinary JS spiders and webpage resolvers are not supported.	CatPaw JS 購読に対応。Android JAR、通常の JS Spider、Web 解析には未対応です。	CatPaw JS 구독을 지원합니다. Android JAR, 일반 JS Spider 및 웹 페이지 해석은 지원하지 않습니다.	Unterstützt CatPaw-JS-Abonnements. Android-JAR, gewöhnliche JS-Spider und Webseiten-Auflösung werden nicht unterstützt.	Abonnements JS CatPaw pris en charge. JAR Android, spiders JS ordinaires et résolution de pages non pris en charge.
+搜索影片	搜尋影片	Search films	作品を検索	영상 검색	Filme suchen	Rechercher des vidéos
+搜索	搜尋	Search	検索	검색	Suchen	Rechercher
+站点	站點	Sites	サイト	사이트	Quellen	Sites
+首页	首頁	Home	ホーム	홈	Startseite	Accueil
+暂无内容，请选择分类或搜索影片	暫無內容，請選擇分類或搜尋影片	No content yet. Choose a category or search for films.	内容がありません。カテゴリを選択するか検索してください。	내용이 없습니다. 분류를 선택하거나 영상을 검색하세요.	Noch keine Inhalte. Kategorie auswählen oder Filme suchen.	Aucun contenu. Choisissez une catégorie ou recherchez une vidéo.
+上一页	上一頁	Previous page	前のページ	이전 페이지	Vorherige Seite	Page précédente
+下一页	下一頁	Next page	次のページ	다음 페이지	Nächste Seite	Page suivante
+返回列表	返回清單	Back to list	一覧に戻る	목록으로 돌아가기	Zurück zur Liste	Retour à la liste
+取消收藏	取消收藏	Remove favorite	お気に入りから削除	즐겨찾기 해제	Favorit entfernen	Retirer des favoris
+收藏影片	收藏影片	Add to favorites	お気に入りに追加	즐겨찾기에 추가	Zu Favoriten hinzufügen	Ajouter aux favoris
+播放线路	播放線路	Playback source	再生ソース	재생 소스	Wiedergabequelle	Source de lecture
+正在更新订阅…	正在更新訂閱…	Updating subscription…	購読を更新中…	구독 업데이트 중…	Abonnement wird aktualisiert…	Actualisation de l’abonnement…
+正在加载…	正在載入…	Loading…	読み込み中…	불러오는 중…	Wird geladen…	Chargement…
+正在下载 Node.js…	正在下載 Node.js…	Downloading Node.js…	Node.js をダウンロード中…	Node.js 다운로드 중…	Node.js wird heruntergeladen…	Téléchargement de Node.js…
+正在获取播放地址…	正在取得播放網址…	Resolving playback URL…	再生 URL を取得中…	재생 주소 가져오는 중…	Wiedergabe-URL wird ermittelt…	Résolution de l’URL de lecture…
+订阅已更新	訂閱已更新	Subscription updated	購読を更新しました	구독이 업데이트되었습니다	Abonnement aktualisiert	Abonnement actualisé
+订阅更新失败，正在使用上次可用缓存	訂閱更新失敗，正在使用上次可用快取	Subscription update failed; using the last working cache	更新に失敗したため、前回のキャッシュを使用しています	구독 업데이트 실패. 이전에 사용한 캐시를 사용합니다	Aktualisierung fehlgeschlagen; letzter funktionierender Cache wird verwendet	Échec de l’actualisation ; utilisation du dernier cache fonctionnel
+请先下载或选择 Node.js 组件	請先下載或選擇 Node.js 元件	Download or select the Node.js component first	先に Node.js をダウンロードまたは選択してください	먼저 Node.js 구성 요소를 다운로드하거나 선택하세요	Zuerst Node.js herunterladen oder auswählen	Téléchargez ou sélectionnez d’abord Node.js
+请输入有效的 HTTP 或 HTTPS 地址	請輸入有效的 HTTP 或 HTTPS 網址	Enter a valid HTTP or HTTPS URL	有効な HTTP または HTTPS URL を入力してください	올바른 HTTP 또는 HTTPS 주소를 입력하세요	Gültige HTTP- oder HTTPS-URL eingeben	Saisissez une URL HTTP ou HTTPS valide
+请选择 Node.js 22 或更高版本	請選擇 Node.js 22 或更新版本	Select Node.js 22 or later	Node.js 22 以降を選択してください	Node.js 22 이상을 선택하세요	Node.js 22 oder neuer auswählen	Sélectionnez Node.js 22 ou ultérieur
+未找到影片详情	找不到影片詳細資料	Film details not found	作品の詳細が見つかりません	영상 상세 정보를 찾을 수 없습니다	Filmdetails nicht gefunden	Détails de la vidéo introuvables
+该影片的站点已不在当前订阅中	此影片的站點已不在目前訂閱中	This film’s site is no longer in the subscription	この作品のサイトは現在の購読に含まれていません	이 영상의 사이트가 현재 구독에 없습니다	Die Quelle dieses Films ist nicht mehr im Abonnement	Le site de cette vidéo ne figure plus dans l’abonnement
+该线路需要网页解析，当前暂不支持	此線路需要網頁解析，目前暫不支援	This source requires unsupported webpage resolution	このソースには未対応の Web 解析が必要です	이 소스에는 지원되지 않는 웹 페이지 해석이 필요합니다	Diese Quelle benötigt eine nicht unterstützte Webseiten-Auflösung	Cette source nécessite une résolution de page non prise en charge
+不支持的影视工程格式或版本	不支援的影視專案格式或版本	Unsupported film project format or version	未対応のプロジェクト形式またはバージョン	지원되지 않는 영상 프로젝트 형식 또는 버전	Nicht unterstütztes Filmprojektformat oder Version	Format ou version du projet vidéo non pris en charge
+影视工程文件过大	影視專案檔案過大	Film project file is too large	プロジェクトファイルが大きすぎます	영상 프로젝트 파일이 너무 큽니다	Filmprojektdatei ist zu groß	Fichier du projet vidéo trop volumineux
+工程已被其他程序修改，请重载后再操作	專案已被其他程式修改，請重新載入後再操作	Another program changed this project. Reload it before continuing.	別のプログラムが変更しました。再読み込みしてください。	다른 프로그램이 프로젝트를 수정했습니다. 다시 불러오세요.	Ein anderes Programm hat das Projekt geändert. Bitte neu laden.	Un autre programme a modifié le projet. Rechargez-le avant de continuer.
+影视后台任务意外结束	影視背景工作意外結束	Film background task ended unexpectedly	映像のバックグラウンド処理が予期せず終了しました	영상 백그라운드 작업이 예기치 않게 종료되었습니다	Film-Hintergrundaufgabe wurde unerwartet beendet	La tâche vidéo en arrière-plan s’est arrêtée inopinément
+JS 服务未返回站点配置	JS 服務未傳回站點設定	JS service returned no site configuration	JS サービスがサイト設定を返しませんでした	JS 서비스가 사이트 설정을 반환하지 않았습니다	JS-Dienst lieferte keine Quellenkonfiguration	Le service JS n’a renvoyé aucune configuration de sites
+没有可用的 CatPaw 站点	沒有可用的 CatPaw 站點	No available CatPaw sites	利用可能な CatPaw サイトがありません	사용 가능한 CatPaw 사이트가 없습니다	Keine verfügbaren CatPaw-Quellen	Aucun site CatPaw disponible
+JS 订阅刷新或启动失败，未找到可用缓存或服务不兼容	JS 訂閱更新或啟動失敗，沒有可用快取或服務不相容	JS subscription refresh/start failed; no working cache or incompatible service	JS 購読の更新または起動に失敗。キャッシュがないかサービスが非互換です	JS 구독 갱신 또는 시작 실패. 사용 가능한 캐시가 없거나 서비스가 호환되지 않습니다	JS-Abonnement konnte nicht aktualisiert/gestartet werden; kein Cache oder inkompatibler Dienst	Échec de l’actualisation ou du démarrage JS ; cache absent ou service incompatible
+JS 订阅服务启动超时	JS 訂閱服務啟動逾時	JS subscription service startup timed out	JS サービスの起動がタイムアウトしました	JS 구독 서비스 시작 시간이 초과되었습니다	Zeitüberschreitung beim Start des JS-Dienstes	Délai de démarrage du service JS dépassé
+JS 订阅服务已退出	JS 訂閱服務已結束	JS subscription service exited	JS サービスが終了しました	JS 구독 서비스가 종료되었습니다	JS-Abonnementdienst wurde beendet	Le service d’abonnement JS s’est arrêté
+影视工程已关闭	影視專案已關閉	Film project closed	映像プロジェクトを閉じました	영상 프로젝트가 닫혔습니다	Filmprojekt geschlossen	Projet vidéo fermé
+无法读取 JS 服务状态	無法讀取 JS 服務狀態	Cannot read JS service status	JS サービスの状態を読み取れません	JS 서비스 상태를 읽을 수 없습니다	JS-Dienststatus kann nicht gelesen werden	Impossible de lire l’état du service JS
+响应文件过大	回應檔案過大	Response file is too large	応答ファイルが大きすぎます	응답 파일이 너무 큽니다	Antwortdatei ist zu groß	Fichier de réponse trop volumineux
+创建失败	建立失敗	Creation failed	作成に失敗しました	생성 실패	Erstellung fehlgeschlagen	Échec de la création
+Node.js 22 版本信息无效	Node.js 22 版本資訊無效	Invalid Node.js 22 version information	Node.js 22 のバージョン情報が無効です	Node.js 22 버전 정보가 올바르지 않습니다	Ungültige Node.js-22-Versionsinformationen	Informations de version Node.js 22 invalides
+Node.js 版本信息无效	Node.js 版本資訊無效	Invalid Node.js version information	Node.js のバージョン情報が無効です	Node.js 버전 정보가 올바르지 않습니다	Ungültige Node.js-Versionsinformationen	Informations de version Node.js invalides
+Node.js 校验信息缺失	缺少 Node.js 校驗資訊	Missing Node.js checksum information	Node.js のチェックサム情報がありません	Node.js 체크섬 정보가 없습니다	Node.js-Prüfsummen fehlen	Informations de contrôle Node.js manquantes
+Node.js SHA-256 校验失败	Node.js SHA-256 校驗失敗	Node.js SHA-256 verification failed	Node.js の SHA-256 検証に失敗しました	Node.js SHA-256 검증에 실패했습니다	Node.js-SHA-256-Prüfung fehlgeschlagen	Échec de la vérification SHA-256 de Node.js
+Node.js 文件过大	Node.js 檔案過大	Node.js file is too large	Node.js ファイルが大きすぎます	Node.js 파일이 너무 큽니다	Node.js-Datei ist zu groß	Fichier Node.js trop volumineux
+Node.js 许可文件过大	Node.js 授權檔案過大	Node.js license file is too large	Node.js ライセンスファイルが大きすぎます	Node.js 라이선스 파일이 너무 큽니다	Node.js-Lizenzdatei ist zu groß	Fichier de licence Node.js trop volumineux
+Node.js 组件安装锁不可用	Node.js 元件安裝鎖無法使用	Node.js component installation lock unavailable	Node.js インストールロックを取得できません	Node.js 구성 요소 설치 잠금을 사용할 수 없습니다	Node.js-Installationssperre nicht verfügbar	Verrou d’installation du composant Node.js indisponible
+更新失败	更新失敗	Update failed	更新失敗	업데이트 실패	Aktualisierung fehlgeschlagen	Échec de l’actualisation
+更新成功	更新成功	Updated	更新完了	업데이트 완료	Aktualisiert	Actualisé
+影视接口未返回影片列表	影視介面未傳回影片清單	Film API returned no movie list	映像 API が作品一覧を返しませんでした	영상 API가 영상 목록을 반환하지 않았습니다	Film-API lieferte keine Filmliste	L’API vidéo n’a renvoyé aucune liste
+搜索站点	搜尋站點	Search sites	サイトを検索	사이트 검색	Quellen suchen	Rechercher des sites
+没有匹配的站点	沒有符合的站點	No matching sites	一致するサイトがありません	일치하는 사이트가 없습니다	Keine passenden Quellen	Aucun site correspondant
+第{0}集	第{0}集	Episode {0}	第{0}話	{0}화	Folge {0}	Épisode {0}
+上次看到{0}	上次看到{0}	Last watched: {0}	前回視聴：{0}	마지막 시청: {0}	Zuletzt gesehen: {0}	Dernier visionnage : {0}
+未找到播放剧集	找不到播放劇集	No playable episodes found	再生可能なエピソードがありません	재생 가능한 회차가 없습니다	Keine abspielbaren Folgen gefunden	Aucun épisode à lire
+选集	選集	Episodes	エピソード	회차	Folgen	Épisodes
+删除历史记录	刪除歷史記錄	Remove from history	履歴から削除	시청 기록 삭제	Aus Verlauf entfernen	Supprimer de l’historique
+搜索历史	搜尋歷史	Search history	検索履歴	검색 기록	Suchverlauf	Historique de recherche
+暂无搜索记录	暫無搜尋記錄	No search history yet	検索履歴はありません	검색 기록이 없습니다	Noch kein Suchverlauf	Aucun historique de recherche
+热门搜索	熱門搜尋	Popular searches	人気の検索	인기 검색	Beliebte Suchanfragen	Recherches populaires
+老板键	老闆鍵	Boss key	ボスキー	보스 키	Boss-Taste	Touche patron
+老板键不可用	老闆鍵無法使用	Boss key unavailable	ボスキーを使用できません	보스 키를 사용할 수 없습니다	Boss-Taste nicht verfügbar	Touche patron indisponible
+老板键已最小化并暂停	老闆鍵已最小化並暫停	Minimized and paused by boss key	ボスキーで最小化・一時停止中	보스 키로 최소화 및 일시 정지됨	Per Boss-Taste minimiert und pausiert	Réduit et mis en pause par la touche patron
+使用当前播放时间设置片尾	使用目前播放時間設定片尾	Set outro from current position	現在位置から末尾を設定	현재 위치로 엔딩 설정	Outro ab aktueller Position setzen	Définir la fin depuis la position actuelle
+全部显示	全部顯示	Show all	すべて表示	모두 표시	Alle anzeigen	Tout afficher
+地区	地區	Region	地域	지역	Region	Région
+导演	導演	Director	監督	감독	Regie	Réalisation
+已加载 {0} 部	已載入 {0} 部	{0} titles loaded	{0}作品読み込み済み	{0}개 작품 불러옴	{0} Titel geladen	{0} titres chargés
+年份	年份	Year	年	연도	Jahr	Année
+快速搜索	快速搜尋	Quick search	クイック検索	빠른 검색	Schnellsuche	Recherche rapide
+搜索失败，未能取得站点结果	搜尋失敗，無法取得站點結果	Search failed; no site results received	検索に失敗し、サイトの結果を取得できませんでした	검색 실패: 사이트 결과를 받지 못했습니다	Suche fehlgeschlagen; keine Quellenergebnisse	Échec de recherche ; aucun résultat des sites
+来源	來源	Source	ソース	출처	Quelle	Source
+没有支持搜索的站点	沒有支援搜尋的站點	No sites support searching	検索対応サイトがありません	검색을 지원하는 사이트가 없습니다	Keine Quellen unterstützen die Suche	Aucun site ne prend en charge la recherche
+源接口请求失败	來源介面請求失敗	Source request failed	ソースへの要求に失敗	소스 요청 실패	Quellenanfrage fehlgeschlagen	Échec de la requête à la source
+演员	演員	Cast	出演	출연	Besetzung	Distribution
+重试加载	重試載入	Retry loading	再読み込み	불러오기 재시도	Erneut laden	Réessayer le chargement
+
+清空历史	清空歷史	Clear history	履歴を消去	기록 지우기	Verlauf löschen	Effacer l’historique

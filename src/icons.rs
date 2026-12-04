@@ -3,7 +3,7 @@ use eframe::egui;
 use eframe::emath::GuiRounding;
 
 #[derive(Clone, Copy)]
-pub enum Icon { Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Close, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
+pub enum Icon { Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Close, Return, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
 
 pub(crate) fn paint_layer_button(ui: &egui::Ui, rect: egui::Rect, color: egui::Color32, add: bool) {
     let dpi = ui.ctx().pixels_per_point();
@@ -23,6 +23,7 @@ pub(crate) fn paint_layer_button(ui: &egui::Ui, rect: egui::Rect, color: egui::C
 }
 
 pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) {
+    if matches!(icon,Icon::Return){paint_return(ui,rect,color);return;}
     if matches!(icon,Icon::Play|Icon::Pause|Icon::Stop|Icon::Next|Icon::Previous|Icon::TriangleRight|Icon::TriangleDown|Icon::ChevronLeft|Icon::ChevronRight){
         paint_playback(ui,icon,rect,color);
         return;
@@ -204,6 +205,7 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
         Icon::Minus => egui::include_image!("../assets/icons/minus.svg"),
         Icon::Search => egui::include_image!("../assets/icons/search.svg"),
         Icon::Close => egui::include_image!("../assets/icons/close.svg"),
+        Icon::Return => egui::include_image!("../assets/icons/return.svg"),
         Icon::EditList => egui::include_image!("../assets/icons/edit-list.svg"),
         Icon::BackgroundTasks => egui::include_image!("../assets/icons/background-tasks.svg"),
         Icon::Gear => egui::include_image!("../assets/icons/gear.svg"),
@@ -271,4 +273,21 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, tooltip: &str) -> egui::Response {
     let response = ui.add_sized([28.0, 28.0], egui::Button::new(""));
     paint(ui, icon, response.rect.shrink(7.0), ui.visuals().text_color());
     response.on_hover_text(tooltip)
+}
+
+fn paint_return(ui:&egui::Ui,rect:egui::Rect,color:egui::Color32){
+    let side=rect.width().min(rect.height());let origin=rect.center()-egui::vec2(side,side)/2.0;
+    let p=|x:f32,y:f32|origin+egui::vec2(x,y)*(side/24.0);
+    let curve=|t:f32,points:[egui::Pos2;4]|{
+        let u=1.0-t;
+        egui::pos2(u*u*u*points[0].x+3.0*u*u*t*points[1].x+3.0*u*t*t*points[2].x+t*t*t*points[3].x,u*u*u*points[0].y+3.0*u*u*t*points[1].y+3.0*u*t*t*points[2].y+t*t*t*points[3].y)
+    };
+    let outer=[p(10.,7.),p(23.,6.),p(26.,14.),p(19.,23.)];
+    let inner=[p(10.,13.),p(19.,12.),p(23.,16.),p(19.,23.)];
+    let mut mesh=egui::epaint::Mesh::default();let mut edge_a=Vec::new();let mut edge_b=Vec::new();
+    for i in 0..=24 {let t=i as f32/24.;let a=curve(t,outer);let b=curve(t,inner);edge_a.push(a);edge_b.push(b);for pos in [a,b]{mesh.vertices.push(egui::epaint::Vertex{pos,uv:egui::epaint::WHITE_UV,color});}if i>0 {let j=(i*2) as u32;mesh.add_triangle(j-2,j-1,j);mesh.add_triangle(j-1,j+1,j);}}
+    ui.painter().add(egui::Shape::mesh(mesh));
+    ui.painter().add(egui::Shape::line(edge_a,egui::Stroke::new(0.7_f32,color)));
+    ui.painter().add(egui::Shape::line(edge_b,egui::Stroke::new(0.7_f32,color)));
+    ui.painter().add(egui::Shape::convex_polygon(vec![p(1.,10.),p(11.,0.),p(11.,20.)],color,egui::Stroke::NONE));
 }

@@ -114,6 +114,8 @@ fn apply(text:&str,mut changes:Vec<(usize,usize,String)>) -> String {
     changes.sort_by_key(|c|(c.0,c.1));let mut result=text.to_owned();for (start,end,value) in changes.into_iter().rev(){result.replace_range(offsets[start]..offsets[end],&value)}result
 }
 /// Reduce scalar curves whose interpolation is linear in this preview.
+pub(crate) fn keyframe_count(text: &str) -> usize { blocks(text).len() }
+
 pub(crate) fn optimize_linear_clip(text: &str, tolerance: f64) -> (String, usize, usize, f64) {
     let parsed = blocks(text);
     let lines: Vec<_> = text.split_inclusive('\n').collect();

@@ -175,7 +175,7 @@ Output: JSON on stdout. Exit 0: no failures; 1: file failures; 2: argument error
 "#;
 
 pub fn help() -> String {
-    format!("{}\n{PNGOPT_HELP}", crate::asset_viewer::nine_slice::cli::HELP)
+    format!("{}\n{PNGOPT_HELP}\n{}", crate::asset_viewer::nine_slice::cli::HELP, crate::animation_workspace::batch::help())
 }
 
 #[cfg(windows)]

@@ -19,6 +19,9 @@ pub(crate) fn is_realtime(path: &Path) -> bool {
     playback_url(path).is_some_and(|url|matches!(url.scheme(),"rtp"|"rtsp"))
 }
 
+fn proxy_hls(path:&Path)->bool {
+    playback_url(path).is_some_and(|url|matches!(url.scheme(),"http"|"https") && (url.path().trim_end_matches('/').rsplit('/').next().is_some_and(|part|part.eq_ignore_ascii_case("m3u8")) || url.as_str().to_ascii_lowercase().ends_with(".m3u8")))
+}
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Input {
     pub path: PathBuf,
@@ -32,7 +35,7 @@ pub(crate) struct Input {
 impl Input {
     pub fn new(path: PathBuf) -> Self {
         Self {
-            hls: crate::remote_file::is_hls(&path),
+            hls: crate::remote_file::is_hls(&path) || proxy_hls(&path),
             path,
             headers: String::new(),
             cookies: String::new(),
@@ -73,7 +76,8 @@ impl Input {
             "-rw_timeout",
             "15000000",
         ]);
-        if self.hls {
+        if self.hls || proxy_hls(&self.path) {
+            remote_hls_options(command);
             command.args(["-f", "hls"]);
         }
         if !self.headers.is_empty() {
@@ -82,6 +86,34 @@ impl Input {
         if !self.cookies.is_empty() {
             command.arg("-cookies").arg(&self.cookies);
         }
+    }
+}
+
+// Remote playlists may serve actual media under image or extensionless URLs.
+// Keep the caller's network-only protocol whitelist unchanged.
+pub(crate) fn remote_hls_options(command: &mut Command) {
+    use std::sync::{Mutex, OnceLock};
+    static SUPPORT: OnceLock<Mutex<std::collections::HashMap<std::ffi::OsString, bool>>> = OnceLock::new();
+    let program = command.get_program().to_os_string();
+    let support = SUPPORT.get_or_init(Default::default);
+    let mut cached = support.lock().unwrap_or_else(|e| e.into_inner());
+    let picky = *cached.entry(program.clone()).or_insert_with(|| {
+        let mut probe = Command::new(program);
+        probe.args(["-hide_banner", "-h", "demuxer=hls"]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            probe.creation_flags(0x08000000);
+        }
+        probe.output().is_ok_and(|output| {
+            String::from_utf8_lossy(&output.stdout).contains("extension_picky")
+                || String::from_utf8_lossy(&output.stderr).contains("extension_picky")
+        })
+    });
+    drop(cached);
+    command.args(["-allowed_extensions", "ALL"]);
+    if picky {
+        command.args(["-extension_picky", "0"]);
     }
 }
 
@@ -480,6 +512,20 @@ pub(crate) fn cached_source(url: &str) -> Option<Source> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn extensionless_and_query_named_hls_sources_receive_the_hls_input_flags() {
+        for address in ["http://127.0.0.1:60141/spider/a/3/proxy/a/m3u8?type=ts", "https://example.org/m.php?data=abc&xfy.m3u8"] {
+            let input=Input::new(PathBuf::from(address));
+            assert!(input.hls,"{address}");
+            let mut command=Command::new("missing-test-ffprobe");
+            input.options(&mut command);
+            let args:Vec<_>=command.get_args().map(|arg|arg.to_string_lossy().into_owned()).collect();
+            assert!(args.windows(2).any(|pair|pair==["-f","hls"]));
+            assert!(args.windows(2).any(|pair|pair==["-allowed_extensions","ALL"]));
+            assert!(args.windows(2).any(|pair|pair==["-protocol_whitelist","http,https,tcp,tls,crypto"]));
+        }
+        assert!(!Input::new(PathBuf::from("https://example.org/film.mp4")).hls);
+    }
 
     #[test]
     fn rtp_rtsp_and_ipv6_use_their_own_protocol_options(){

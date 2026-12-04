@@ -382,6 +382,9 @@ type NetworkPlayback = (PathBuf, Option<(crate::network_video::Input, Option<cra
 
 struct NetworkTab {
     source: crate::network_video::Source,
+    tvbox_service: Option<crate::tvbox::ServiceLease>,
+    tvbox_player:Option<std::sync::Arc<std::sync::Mutex<crate::tvbox::EpisodePlayer>>>,
+    tvbox_reset:bool,
     active: Option<NetworkPlayback>,
     active_selection: Option<String>,
     promoting_cache: bool,
@@ -405,6 +408,7 @@ pub struct Assets {
     browser: image_browser::Browser,
     table: crate::delimited_table::Preview,
     playlists: crate::playlist::Lists,
+    tvbox: crate::tvbox::Projects,
     material_graphs: HashMap<PathBuf, crate::material_graph::Preview>,
     media: HashMap<PathBuf, crate::media_preview::Preview>,
     floating_media: Option<PathBuf>,
@@ -589,10 +593,12 @@ impl Assets {
     pub fn playlist_in_use(&self)->Vec<PathBuf>{self.playlists.in_use()}
     pub fn pause_media(&mut self) {
         self.playlists.pause_except(self.floating_media.as_deref());
-        for (path,tab) in &mut self.media {if Some(path.as_path())!=self.floating_media.as_deref(){tab.deactivate();}}
+        for (path,tab) in &mut self.media {if Some(path.as_path())!=self.floating_media.as_deref(){tab.suspend_tab();}}
     }
-    pub fn stop_all_media(&mut self) {self.floating_media=None;self.pause_media();}
+    pub fn stop_all_media(&mut self) {self.floating_media=None;for player in self.media.values_mut(){player.deactivate();}self.playlists.stop_all();}
     pub fn show_floating_media(&mut self,ctx:&egui::Context) {
+        for player in self.media.values_mut(){player.expire_inactive(ctx);}
+        self.playlists.expire_inactive(ctx);
         let next=crate::media_preview::floating::owner(ctx);
         if next.is_some() && self.floating_media!=next {
             if let Some(previous)=&self.floating_media {
@@ -618,8 +624,17 @@ impl Assets {
             if let Some(player)=self.media.get_mut(&path){player.pause_floating();}
             self.playlists.pause_floating(&path);
         }
+        if let Some((path,hidden,resume))=crate::media_preview::floating::take_boss_action(ctx){
+            if hidden{
+                let media=self.media.get_mut(&path).is_some_and(crate::media_preview::Preview::pause_for_boss);
+                let playlist=self.playlists.pause_for_boss(&path);crate::media_preview::floating::boss_resume_state(ctx,media||playlist);
+            }else if resume{
+                if let Some(player)=self.media.get_mut(&path){player.request_playback();}
+                self.playlists.request(&path);ctx.request_repaint_of(crate::media_preview::floating::viewport());
+            }
+        }
     }
-    pub fn forget(&mut self, path: &Path) { self.atlas_projects.forget(path); if !self.tile_projects.get(path).is_some_and(|p|p.active()){self.tile_projects.remove(path);} if extension(path)=="rtf"{self.rtf.invalidate(path);} if extension(path)=="md" {self.markdown.invalidate();} self.prefetch_skipped.remove(path);if self.image_prefetch.as_ref().is_some_and(|(loading,_)|loading==path){self.image_prefetch=None;} self.browser.forget(path); self.material_graphs.remove(path); self.playlists.forget(path); self.media.remove(path);if !self.images.get(path).is_some_and(|t|t.graphic_editor.active()){self.images.remove(path);}if self.displayed_image.as_deref()==Some(path){self.displayed_image=None;} self.spine.remove(path); self.models.remove(path); self.svgs.remove(path); self.pdfs.remove(path);self.spreadsheets.remove(path); }
+    pub fn forget(&mut self, path: &Path) { self.tvbox.forget(path); self.atlas_projects.forget(path); if !self.tile_projects.get(path).is_some_and(|p|p.active()){self.tile_projects.remove(path);} if extension(path)=="rtf"{self.rtf.invalidate(path);} if extension(path)=="md" {self.markdown.invalidate();} self.prefetch_skipped.remove(path);if self.image_prefetch.as_ref().is_some_and(|(loading,_)|loading==path){self.image_prefetch=None;} self.browser.forget(path); self.material_graphs.remove(path); self.playlists.forget(path); self.media.remove(path);if !self.images.get(path).is_some_and(|t|t.graphic_editor.active()){self.images.remove(path);}if self.displayed_image.as_deref()==Some(path){self.displayed_image=None;} self.spine.remove(path); self.models.remove(path); self.svgs.remove(path); self.pdfs.remove(path);self.spreadsheets.remove(path); }
     pub fn pause_material_graphs(&mut self){for preview in self.material_graphs.values_mut(){preview.deactivate();}}
     pub fn show_material_graph(&mut self,ui:&mut egui::Ui,path:&Path,text:&str){
         for (other,preview) in &mut self.material_graphs {if other!=path{preview.deactivate();}}
@@ -679,9 +694,18 @@ impl Assets {
         }
     }
     pub fn set_network_source(&mut self, path: PathBuf, source: crate::network_video::Source) {
-        self.network_sources.insert(path, NetworkTab { source, active: None, active_selection: None, promoting_cache: false });
+        self.network_sources.insert(path, NetworkTab { source, tvbox_service:None,tvbox_player:None,tvbox_reset:false, active: None, active_selection: None, promoting_cache: false });
+    }
+    pub fn retain_tvbox_service(&mut self,path:&Path,lease:Option<crate::tvbox::ServiceLease>){
+        if let Some(tab)=self.network_sources.get_mut(path){tab.tvbox_service=lease;}
+    }
+    pub fn set_tvbox_player(&mut self,path:&Path,player:Option<std::sync::Arc<std::sync::Mutex<crate::tvbox::EpisodePlayer>>>){
+        if let Some(tab)=self.network_sources.get_mut(path){tab.tvbox_player=player;tab.tvbox_reset=true;}
     }
 
+    pub fn is_tvbox_source(&self, path: &Path) -> bool {
+        self.network_sources.iter().any(|(key, tab)| (tab.tvbox_player.is_some() || tab.tvbox_service.is_some()) && (key == path || tab.source.url == path.to_string_lossy() || tab.source.video.iter().any(|variant| variant.input.as_ref().is_some_and(|input| input.path == path))))
+    }
     pub fn has_network_source(&self, path: &Path) -> bool { self.network_sources.contains_key(path) }
 
     pub fn close_network_source(&mut self, path: &Path) {
@@ -706,6 +730,12 @@ impl Assets {
         if crate::media_preview::floating::tab_placeholder(ui,key){return;}
         use crate::localization::tr;
         let Some(tab) = self.network_sources.get_mut(key) else { return; };
+        if let Some(player)=&tab.tvbox_player{
+            if let Some(source)=player.lock().unwrap_or_else(|e|e.into_inner()).poll(ui.ctx()){
+                ui.ctx().data_mut(|d|{let id=egui::Id::new("tvbox_episode_titles");let mut titles=d.remove_temp::<Vec<(PathBuf,String)>>(id).unwrap_or_default();titles.push((key.to_owned(),source.title.clone()));d.insert_temp(id,titles);});
+                tab.source=source;tab.active=None;tab.tvbox_reset=true;
+            }
+        }
         let source = &mut tab.source;
         if source.is_direct_default() {
             if let Some((video, audio)) = self.media.get(key).and_then(|preview| preview.network_variants()) {
@@ -765,7 +795,8 @@ impl Assets {
                 inputs.as_ref().is_some_and(|(video, audio)| !video.local || audio.as_ref().is_some_and(|audio| !audio.local))
             });
             let previous = self.media.get(key);
-            let preview = crate::media_preview::Preview::for_network(inputs.clone(), discover, previous);
+            let preview = if tab.tvbox_reset {crate::media_preview::Preview::for_network_episode(inputs.clone(),discover,previous)}else{crate::media_preview::Preview::for_network(inputs.clone(), discover, previous)};
+            tab.tvbox_reset=false;
             self.media.insert(key.to_owned(), preview);
             tab.active = Some(identity);
         }
@@ -814,10 +845,11 @@ impl Assets {
                 ui.colored_label(ui.visuals().error_fg_color, error);
             }
         }
-        preview.show(ui, &path);
+        if let Some(player)=&tab.tvbox_player{player.lock().unwrap_or_else(|e|e.into_inner()).render(ui,preview,&path,fullscreen);}else{preview.show(ui, &path);}
     }
 
     pub fn poll_network_downloads(&mut self, ctx: &egui::Context) {
+        self.tvbox.sync_episode_settings(ctx);
         self.network_downloads.retain(|path, job| {
             match job.poll() {
                 Some(result) => {
@@ -833,6 +865,7 @@ impl Assets {
     pub fn network_downloads_active(&self) -> bool { !self.network_downloads.is_empty() }
     pub fn cancel_network_downloads(&mut self) { self.network_downloads.clear(); }
     pub fn show(&mut self, ui: &mut egui::Ui, path: &Path, text: &str) {
+        if crate::tvbox::is_project(path) {self.tvbox.show(ui,path);return;}
         if crate::media_preview::floating::tab_placeholder(ui,path){return;}
         if is_atlas_project(path) { self.atlas_projects.show_tab(ui,path,self.session_image_fit); return; }
         if is_tile_project(path) {self.tile_projects.entry(path.to_owned()).or_insert_with(||graphic_editor::project_preview::ProjectPreview::new(path,ui.ctx())).show(ui,path);return;}

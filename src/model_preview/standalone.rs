@@ -425,6 +425,8 @@ pub(super) struct Setup {
     error: Option<String>,
     selection_revision: u64,
     requested_revision: u64,
+    source_generation: u64,
+    source_notice: bool,
     drop_targets: Vec<(egui::Rect, DropTarget)>,
     optimization_open: bool,
     tolerance: f64,
@@ -455,6 +457,39 @@ const TEXTURES: &[&str] = &["tga", "png", "jpg", "jpeg", "bmp", "webp"];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn committed_source_refresh_preserves_playback_and_invalidates_old_drafts_in_every_view() {
+        let directory=std::env::temp_dir().join(format!("uyv-action-refresh-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        std::fs::create_dir(&directory).unwrap();
+        let model=directory.join("model_skin.fbx");let action=directory.join("model@walk.fbx");
+        std::fs::write(&model,"").unwrap();std::fs::write(&action,"").unwrap();
+        let ctx=egui::Context::default();
+        let mut first=Setup::with_cache(&model,Vec::new(),None);
+        let mut second=Setup::with_cache(&model,Vec::new(),None);
+        for setup in [&mut first,&mut second] {
+            setup.select(Some(action.clone()));setup.request.time=0.75;setup.duration=Some((2.0,30.0));setup.playing=false;
+            setup.timeline=Some(crate::animation_workspace::ReadOnlyTimeline::new("AnimationClip:\n  m_StopTime: 2\n".into()));
+            setup.request.optimized=Some(Arc::from(&b"old draft"[..]));
+            setup.draft=Some(OptimizationDraft{source:Arc::from(&b"old"[..]),meta:None,bytes:Arc::from(&b"draft"[..]),before:3,after:2,error:0.0});
+            setup.compare_requested=true;setup.confirm_replace=true;let _=setup.request();
+        }
+        crate::animation_workspace::revisions::publish(&ctx,&action);
+        for setup in [&mut first,&mut second] {
+            assert_eq!(setup.refresh_sources(&ctx),(true,false));
+            assert_eq!(setup.request.action.as_ref(),Some(&action));assert_eq!(setup.request.time,0.75);assert!(!setup.playing);assert_eq!(setup.duration,Some((2.0,30.0)));
+            assert!(setup.timeline.is_none()&&setup.draft.is_none()&&setup.request.optimized.is_none());
+            assert!(!setup.compare_requested&&!setup.confirm_replace);assert!(setup.source_notice&&setup.dirty&&setup.stale_result());
+            let request=setup.request();assert!(request.timeline);assert!(request.optimized.is_none());assert!(!setup.stale_result());
+            assert_eq!(setup.refresh_sources(&ctx),(false,false));
+        }
+        first.playing=true;
+        crate::animation_workspace::revisions::publish(&ctx,&directory.join("unrelated.fbx"));
+        let revision=first.selection_revision;assert_eq!(first.refresh_sources(&ctx),(false,false));assert_eq!(first.selection_revision,revision);assert!(first.playing);
+        crate::animation_workspace::revisions::publish(&ctx,&action);assert_eq!(first.refresh_sources(&ctx),(true,false));assert!(first.playing);assert_eq!(first.request.time,0.75);
+        crate::animation_workspace::revisions::publish(&ctx,&model);assert_eq!(first.refresh_sources(&ctx),(true,true));
+        std::fs::remove_file(action).unwrap();std::fs::remove_file(model).unwrap();std::fs::remove_dir(directory).unwrap();
+    }
 
     #[test]
     #[ignore = "Set UYAV_DRAGONFLY_DIR to the dragonfly fixture directory"]
@@ -835,6 +870,8 @@ impl Setup {
             error: None,
             selection_revision: 0,
             requested_revision: 0,
+            source_generation: 0,
+            source_notice: false,
             drop_targets: Vec::new(),
             optimization_open: false,
             tolerance: 0.001,
@@ -933,6 +970,7 @@ impl Setup {
     }
 
     fn select(&mut self, action: Option<PathBuf>) {
+        self.source_notice = false;
         self.close_comparison();
         if self.request.action != action {
             self.draft = None;
@@ -1143,6 +1181,9 @@ impl Setup {
                             self.dirty = true;
                         }
                         crate::native_window::wake(ui.ctx(), self.timeline_id());
+                    }
+                    if ui.add_enabled(!self.request.assets.actions.is_empty(), egui::Button::new(tr("批量优化"))).clicked() {
+                        crate::animation_workspace::batch::add_files(ui.ctx(), self.request.assets.actions.clone());
                     }
                 })
                 .response;
@@ -1357,9 +1398,11 @@ impl Setup {
         let Some(path) = self.request.action.clone() else {
             return;
         };
+        if self.source_notice { ui.weak(tr("原文件已更新，旧优化草稿已失效。")); }
         if let Some(job) = &self.optimizing {
             match job.try_recv() {
                 Ok(Ok(draft)) => {
+                    self.source_notice = false;
                     self.optimizing = None;
                     self.draft = Some(draft);
                     self.preview_optimization(true);
@@ -1529,7 +1572,7 @@ impl Setup {
                 Ok(()) => {
                     self.draft = None;
                     self.optimization_error = None;
-                    self.preview_optimization(false);
+                    crate::animation_workspace::revisions::publish(ui.ctx(), &path);
                 }
                 Err(error) => self.optimization_error = Some(error),
             }
@@ -1543,6 +1586,21 @@ impl Setup {
         request.revision = self.selection_revision;
         request.timeline = request.action.is_some() && self.timeline.is_none();
         request
+    }
+
+    pub(super) fn refresh_sources(&mut self, ctx: &egui::Context) -> (bool, bool) {
+        use crate::animation_workspace::revisions;
+        let generation=revisions::generation(ctx);
+        if generation==self.source_generation {return (false,false);}
+        let previous=self.source_generation;self.source_generation=generation;
+        let model=revisions::replaced_since(ctx,&self.request.path,previous);
+        let action=self.request.action.as_deref().is_some_and(|path|revisions::replaced_since(ctx,path,previous));
+        if !model && !action {return (false,false);}
+        self.source_notice=self.draft.is_some()||self.optimizing.is_some()||self.request.optimized.is_some()||self.compare_requested;
+        self.close_comparison();self.draft=None;self.optimizing=None;self.confirm_replace=false;
+        self.request.optimized=None;self.optimization_error=None;self.timeline=None;self.error=None;
+        self.selection_revision=self.selection_revision.wrapping_add(1);self.dirty=true;self.last=Instant::now();
+        (true,model)
     }
     pub(super) fn has_pose_framing(&self) -> bool {
         self.duration.is_some()

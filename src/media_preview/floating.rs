@@ -1,5 +1,7 @@
 //! One native playback window sharing the tab's existing player.
 use super::*;
+mod hotkey;
+use crate::screen_record::Hotkey;
 
 // 35% transparent: retain 65% of the control background, without fading content.
 pub(super) fn backdrop(color: egui::Color32) -> egui::Color32 {
@@ -57,6 +59,38 @@ pub(crate) fn take_return(ctx: &egui::Context) -> Option<PathBuf> {
 pub(crate) fn take_pause(ctx: &egui::Context) -> Option<PathBuf> {
     ctx.data_mut(|data| data.remove_temp(egui::Id::new("media_floating_pause")))
 }
+#[derive(Clone,Default)]
+struct BossState{path:PathBuf,hidden:bool,resume:bool,fullscreen:bool}
+#[derive(Clone)]
+struct Geometry{position:egui::Pos2,size:egui::Vec2}
+fn boss_id()->egui::Id{egui::Id::new("floating_media_boss_state")}
+pub(crate) fn take_boss_action(ctx:&egui::Context)->Option<(PathBuf,bool,bool)>{ctx.data_mut(|data|data.remove_temp(egui::Id::new("floating_media_boss_action")))}
+pub(crate) fn boss_resume_state(ctx:&egui::Context,resume:bool){if let Some(mut state)=ctx.data(|data|data.get_temp::<BossState>(boss_id())){state.resume=resume;ctx.data_mut(|data|data.insert_temp(boss_id(),state));}}
+fn boss_hidden(ctx:&egui::Context)->bool{ctx.data(|data|data.get_temp::<BossState>(boss_id())).is_some_and(|state|state.hidden)}
+fn toggle_boss(ctx:&egui::Context){
+    let Some(path)=owner(ctx)else{return;};
+    let mut state=ctx.data(|data|data.get_temp::<BossState>(boss_id())).filter(|state|state.path==path).unwrap_or_else(||BossState{path:path.clone(),..Default::default()});
+    state.hidden=!state.hidden;
+    if state.hidden{
+        state.fullscreen=ctx.data(|data|data.get_temp::<bool>(egui::Id::new(("media_fullscreen",viewport())))).unwrap_or(false);
+        ctx.data_mut(|data|data.insert_temp(egui::Id::new(("media_fullscreen",viewport())),false));
+        ctx.send_viewport_cmd_to(viewport(),egui::ViewportCommand::MousePassthrough(false));
+        ctx.data_mut(|data|data.insert_temp(egui::Id::new("floating_media_native_passthrough"),false));
+        if state.fullscreen{ctx.send_viewport_cmd_to(viewport(),egui::ViewportCommand::Fullscreen(false));}
+        ctx.send_viewport_cmd_to(viewport(),egui::ViewportCommand::Minimized(true));
+    }else{
+        ctx.send_viewport_cmd_to(viewport(),egui::ViewportCommand::Minimized(false));
+        if let Some(geometry)=ctx.data(|data|data.get_temp::<Geometry>(egui::Id::new("floating_media_geometry"))){
+            ctx.send_viewport_cmd_to(viewport(),egui::ViewportCommand::OuterPosition(geometry.position));
+            ctx.send_viewport_cmd_to(viewport(),egui::ViewportCommand::InnerSize(geometry.size));
+        }
+        ctx.data_mut(|data|data.insert_temp(egui::Id::new(("media_fullscreen",viewport())),state.fullscreen));
+        ctx.send_viewport_cmd_to(viewport(),egui::ViewportCommand::Fullscreen(state.fullscreen));
+        ctx.send_viewport_cmd_to(viewport(),egui::ViewportCommand::Focus);
+    }
+    ctx.data_mut(|data|{data.insert_temp(egui::Id::new("floating_media_boss_action"),(path,state.hidden,state.resume));data.insert_temp(boss_id(),state);});
+    ctx.request_repaint_of(viewport());
+}
 fn close_and_pause(ctx: &egui::Context) {
     if let Some(path) = owner(ctx) {
         ctx.data_mut(|data| data.insert_temp(egui::Id::new("media_floating_pause"), path));
@@ -68,15 +102,19 @@ fn close_and_pause(ctx: &egui::Context) {
     // In particular, never restore or focus the root viewport on this path.
 }
 pub(crate) fn dismiss(ctx: &egui::Context) {
+    hotkey::stop(ctx);
     ctx.data_mut(|data| {
         data.remove::<PathBuf>(owner_id());
         data.remove::<bool>(egui::Id::new("media_minimize_after_detach"));
         data.remove::<Placement>(egui::Id::new("floating_media_placement"));
         data.remove::<bool>(egui::Id::new(("media_fullscreen", viewport())));
+        data.remove::<BossState>(boss_id());data.remove::<Geometry>(egui::Id::new("floating_media_geometry"));data.remove::<(PathBuf,bool,bool)>(egui::Id::new("floating_media_boss_action"));
     });
     ctx.request_repaint();
 }
 fn return_to_tab(ctx: &egui::Context) {
+    hotkey::stop(ctx);
+    ctx.data_mut(|data|{data.remove::<BossState>(boss_id());data.remove::<Geometry>(egui::Id::new("floating_media_geometry"));data.remove::<(PathBuf,bool,bool)>(egui::Id::new("floating_media_boss_action"));});
     if let Some(path) = owner(ctx) {
         ctx.data_mut(|data| {
             data.remove::<PathBuf>(owner_id());
@@ -103,7 +141,7 @@ pub(crate) fn tab_placeholder(ui: &mut egui::Ui, path: &Path) -> bool {
         return false;
     }
     ui.centered_and_justified(|ui| {
-        ui.label(crate::localization::tr("已悬浮显示"));
+        ui.label(crate::localization::tr(if boss_hidden(ui.ctx()){"老板键已最小化并暂停"}else{"已悬浮显示"}));
     });
     true
 }
@@ -165,34 +203,10 @@ pub(super) fn mode_buttons(ui: &mut egui::Ui) {
     }
 }
 
-/// A compact, hand-drawn return arrow, distinct from minimize and fullscreen.
+/// A filled curved return arrow shared by fullscreen and floating playback.
 pub(super) fn return_button(ui: &mut egui::Ui) {
     let response = ui.add_sized([28.0, 28.0], egui::Button::new(""));
-    let r = response.rect.shrink(6.0);
-    let points = vec![
-        egui::pos2(r.left() + 2.0, r.bottom() - 2.0),
-        egui::pos2(r.right() - 2.0, r.bottom() - 2.0),
-        egui::pos2(r.right(), r.bottom() - 5.0),
-        egui::pos2(r.right(), r.top() + 5.0),
-        egui::pos2(r.right() - 3.0, r.top() + 2.0),
-        egui::pos2(r.left(), r.top() + 2.0),
-    ];
-    let stroke = egui::Stroke::new(1.5_f32, ui.visuals().text_color());
-    ui.painter().add(egui::Shape::line(points, stroke));
-    ui.painter().line_segment(
-        [
-            egui::pos2(r.left() + 4.0, r.top() - 1.0),
-            egui::pos2(r.left(), r.top() + 2.0),
-        ],
-        stroke,
-    );
-    ui.painter().line_segment(
-        [
-            egui::pos2(r.left(), r.top() + 2.0),
-            egui::pos2(r.left() + 4.0, r.top() + 6.0),
-        ],
-        stroke,
-    );
+    crate::icons::paint(ui, crate::icons::Icon::Return, response.rect.shrink(5.0), ui.visuals().text_color());
     if response
         .on_hover_text(crate::localization::tr("返回页签播放"))
         .clicked()
@@ -207,9 +221,9 @@ pub(super) fn return_button(ui: &mut egui::Ui) {
 
 #[derive(Clone,Debug,PartialEq,serde::Serialize,serde::Deserialize)]
 #[serde(default)]
-struct WindowSettings { topmost: bool, opacity: f32, passthrough: bool }
+struct WindowSettings { topmost: bool, opacity: f32, passthrough: bool, #[serde(alias="close_hotkey")] boss_hotkey: Hotkey }
 impl Default for WindowSettings {
-    fn default() -> Self { Self { topmost: false, opacity: 100.0, passthrough: false } }
+    fn default() -> Self { Self { topmost: false, opacity: 100.0, passthrough: false, boss_hotkey: Hotkey { modifiers: 2, key: 0x51 } } }
 }
 impl WindowSettings {
     fn passthrough_active(&self)->bool {self.topmost&&self.passthrough}
@@ -221,6 +235,7 @@ impl WindowSettings {
             Err(error)=>return Err(error.to_string()),
         };
         value.opacity=if value.opacity.is_finite(){value.opacity.clamp(20.0,100.0)}else{100.0};
+        if !valid_close_hotkey(value.boss_hotkey) { value.boss_hotkey = Self::default().boss_hotkey; }
         Ok(value)
     }
     fn save_to(&self,path:&Path)->Result<(),String>{
@@ -264,10 +279,40 @@ fn settings_popup(ui:&egui::Ui,id:egui::Id,button:&egui::Response,contents:impl 
         ui.memory_mut(|memory|memory.close_popup());
     }
 }
+
+fn valid_close_hotkey(binding: Hotkey) -> bool {
+    binding.valid() && !(binding.modifiers == 0 && binding.key == 0x7a) // F11 toggles fullscreen.
+}
+fn capture_active(ctx: &egui::Context) -> bool {
+    ctx.data(|data| data.get_temp::<bool>(egui::Id::new("floating_media_capture"))).unwrap_or(false)
+}
+fn set_capture(ctx: &egui::Context, enabled: bool) {
+    ctx.data_mut(|data| {
+        data.insert_temp(egui::Id::new("floating_media_capture"), enabled);
+        data.remove::<String>(egui::Id::new("floating_media_capture_error"));
+    });
+    ctx.request_repaint_of(egui::ViewportId::ROOT);
+}
+fn capture_binding(ctx: &egui::Context) -> Option<Hotkey> {
+    if !capture_active(ctx) { return None; }
+    for event in ctx.input(|input| input.events.clone()) {
+        let egui::Event::Key { key, pressed: true, repeat: false, modifiers, .. } = event else { continue; };
+        ctx.input_mut(|input| { input.consume_key(modifiers, key); });
+        if key == egui::Key::Escape { set_capture(ctx,false); return None; }
+        let name = key.name();
+        let code = if let Some(number) = name.strip_prefix('F').and_then(|value| value.parse::<u32>().ok()).filter(|n| (1..=24).contains(n)) { 0x6f + number }
+            else if name.len()==1 && name.as_bytes()[0].is_ascii_alphanumeric() { u32::from(name.as_bytes()[0].to_ascii_uppercase()) }
+            else { 0 };
+        let binding = Hotkey { modifiers: u32::from(modifiers.ctrl||modifiers.command)*2 + u32::from(modifiers.alt) + u32::from(modifiers.shift)*4, key: code };
+        if valid_close_hotkey(binding) { set_capture(ctx,false); return Some(binding); }
+        ctx.data_mut(|data| data.insert_temp(egui::Id::new("floating_media_capture_error"),crate::localization::tr("请选择 Ctrl／Alt 组合键或功能键；F11 需组合键，F12 不可使用。").to_owned()));
+    }
+    None
+}
 /// Keep title and buttons together so dragging cannot promote the title over X.
 fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool) -> bool {
     let passthrough=settings(ctx).passthrough_active();
-    let size = egui::vec2(if passthrough {28.0}else{(bounds.width() - 12.0).max(28.0)}, 28.0);
+    let size = egui::vec2((bounds.width() - 12.0).max(56.0), 28.0);
     egui::Area::new(egui::Id::new("floating_media_title"))
         .order(egui::Order::Foreground)
         .sense(egui::Sense::hover())
@@ -309,7 +354,7 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                 ui.painter().line_segment([egui::pos2(r.left(),y),egui::pos2(r.right(),y)],egui::Stroke::new(1.5_f32,egui::Color32::WHITE));
             }
             let popup=ui.id().with("settings_popup");
-            if menu.clicked(){ui.memory_mut(|memory|memory.toggle_popup(popup));}
+            if menu.clicked(){ui.memory_mut(|memory|memory.toggle_popup(popup));set_capture(ctx,false);}
             ctx.data_mut(|data|{data.remove::<egui::Rect>(egui::Id::new("floating_media_settings_rect"));});
             settings_popup(ui,popup,&menu,|ui|{
                 let mut value=settings(ctx);
@@ -322,7 +367,21 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                 ui.add_enabled_ui(cfg!(windows)&&value.topmost,|ui|{
                     crate::theme::small_toggle_switch(ui,crate::localization::tr("鼠标穿透"),&mut value.passthrough);
                 });
-                if old.topmost!=value.topmost || old.opacity!=value.opacity || old.passthrough!=value.passthrough {
+                if let Some(error)=ctx.data(|data|data.get_temp::<String>(egui::Id::new("floating_media_settings_error"))){
+                    ui.colored_label(egui::Color32::LIGHT_RED,crate::localization::tr("保存失败")).on_hover_text(error);
+                }
+                if let Some(error)=ctx.data(|data|data.get_temp::<String>(egui::Id::new("floating_media_hotkey_error"))){
+                    ui.colored_label(egui::Color32::LIGHT_RED,crate::localization::tr("老板键不可用")).on_hover_text(error);
+                }
+                if let Some(error)=ctx.data(|data|data.get_temp::<String>(egui::Id::new("floating_media_capture_error"))){ui.colored_label(egui::Color32::LIGHT_RED,error);}
+                // Keep the configurable shortcut as the final menu row.
+                ui.horizontal(|ui|{
+                    ui.label(crate::localization::tr("老板键"));
+                    let label=if capture_active(ctx){crate::localization::tr("请按快捷键…").to_owned()}else{value.boss_hotkey.label()};
+                    if ui.button(label).on_hover_text(crate::localization::tr("悬浮窗口存在时全局生效；设置时按 Esc 取消。")).clicked(){set_capture(ctx,!capture_active(ctx));}
+                });
+                if let Some(binding)=capture_binding(ctx){value.boss_hotkey=binding;}
+                if old!=value {
                     let error=WindowSettings::path().and_then(|path|value.save_to(&path)).err();
                     if let Some(error)=&error{crate::error_log::error("video/settings/save",error);}
                     ctx.data_mut(|data|{
@@ -334,12 +393,10 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                     ctx.data_mut(|data|data.insert_temp(egui::Id::new("floating_media_settings"),value));
                     ctx.request_repaint();
                 }
-                if let Some(error)=ctx.data(|data|data.get_temp::<String>(egui::Id::new("floating_media_settings_error"))){
-                    ui.colored_label(egui::Color32::LIGHT_RED,crate::localization::tr("保存失败")).on_hover_text(error);
-                }
                 ctx.data_mut(|data|data.insert_temp(egui::Id::new("floating_media_settings_rect"),ui.min_rect().expand(8.0)));
             });
-            if passthrough {return false;}
+            if !ui.memory(|memory|memory.is_popup_open(popup)) && capture_active(ctx) { set_capture(ctx,false); }
+            if !passthrough {
             let galley = egui::WidgetText::from(title).into_galley(
                 ui,
                 Some(egui::TextWrapMode::Truncate),
@@ -351,6 +408,7 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                 galley,
                 egui::Color32::WHITE,
             );
+            }
             let close = ui.interact(close_rect, ui.id().with("close"), egui::Sense::click());
             let r = close_rect.shrink(8.0);
             let stroke = egui::Stroke::new(1.5_f32, egui::Color32::WHITE);
@@ -398,6 +456,10 @@ pub(crate) fn show(
     video_size: Option<egui::Vec2>,
     mut render: impl FnMut(&mut egui::Ui),
 ) {
+    if ctx.data(|data|data.get_temp::<BossState>(boss_id())).is_some_and(|state|state.path!=path){ctx.data_mut(|data|{data.remove::<BossState>(boss_id());data.remove::<Geometry>(egui::Id::new("floating_media_geometry"));});}
+    if hotkey::poll(ctx,settings(ctx).boss_hotkey,capture_active(ctx)) {
+        toggle_boss(ctx);
+    }
     let placement_id = egui::Id::new("floating_media_placement");
     let previous = ctx.data(|data| data.get_temp::<Placement>(placement_id));
     let fresh = previous
@@ -425,6 +487,8 @@ pub(crate) fn show(
         .with_inner_size(placement.size)
         .with_min_inner_size(placement.size.min(egui::vec2(300.0, 200.0)));
     ctx.show_viewport_immediate(viewport(), builder, |child, class| {
+        #[cfg(not(windows))]
+        if hotkey::poll(child,settings(child).boss_hotkey,capture_active(child)) {toggle_boss(child);}
         if class == egui::ViewportClass::Embedded {
             // The desktop backend supports native viewports. Retain an escape route on other backends.
             egui::Window::new(crate::localization::tr("独立窗口播放")).show(child, |ui| {
@@ -443,15 +507,21 @@ pub(crate) fn show(
             child.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             return;
         }
-        if child.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
+        if !capture_active(child) && child.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::F11)) {
             set_fullscreen(child, !is_fullscreen(child));
         }
-        if child.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        if !capture_active(child) && child.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             if is_fullscreen(child) {
                 set_fullscreen(child, false);
             } else {
                 return_to_tab(child);
                 return;
+            }
+        }
+        if boss_hidden(child){return;}
+        if !is_fullscreen(child){
+            if let Some(geometry)=child.input(|input|{let info=input.viewport();if info.minimized==Some(true){return None;}Some(Geometry{position:info.outer_rect?.min,size:info.inner_rect?.size()})}){
+                child.data_mut(|data|data.insert_temp(egui::Id::new("floating_media_geometry"),geometry));
             }
         }
         let frame = if is_fullscreen(child) {
@@ -512,15 +582,16 @@ pub(crate) fn show(
     }
 }
 
-fn passthrough_at(cursor:Option<egui::Pos2>,button:egui::Rect,popup:Option<egui::Rect>)->bool {
-    cursor.is_some_and(|point|!button.contains(point)&&!popup.is_some_and(|rect|rect.contains(point)))
+fn passthrough_at(cursor:Option<egui::Pos2>,button:egui::Rect,close:egui::Rect,popup:Option<egui::Rect>)->bool {
+    cursor.is_some_and(|point|!button.contains(point)&&!close.contains(point)&&!popup.is_some_and(|rect|rect.contains(point)))
 }
 
 fn update_mouse_passthrough(ctx:&egui::Context,bounds:egui::Rect,title:&str){
     let enabled=settings(ctx).passthrough_active()&&!is_fullscreen(ctx);
     let button=egui::Rect::from_min_size(bounds.min+egui::vec2(6.0,6.0),egui::vec2(28.0,28.0));
+    let close=egui::Rect::from_min_size(bounds.right_top()+egui::vec2(-34.0,6.0),egui::vec2(28.0,28.0));
     let popup=ctx.data(|data|data.get_temp::<egui::Rect>(egui::Id::new("floating_media_settings_rect")));
-    let pass=enabled&&passthrough_at(native_cursor(ctx),button,popup);
+    let pass=enabled&&passthrough_at(native_cursor(ctx),button,close,popup);
     let id=egui::Id::new("floating_media_native_passthrough");
     let previous=ctx.data(|data|data.get_temp::<bool>(id)).unwrap_or(false);
     if previous!=pass {
@@ -671,16 +742,16 @@ mod tests {
         let directory=std::env::temp_dir().join(format!("uyav-floating-settings-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         let path=directory.join("floating_video.json");
         assert_eq!(WindowSettings::load_from(&path).unwrap(),WindowSettings::default());
-        let saved=WindowSettings{topmost:true,opacity:75.0,passthrough:true};
+        let saved=WindowSettings{topmost:true,opacity:75.0,passthrough:true,..Default::default()};
         saved.save_to(&path).unwrap();
         assert_eq!(WindowSettings::load_from(&path).unwrap(),saved);
-        let changed=WindowSettings{topmost:false,opacity:42.0,passthrough:false};
+        let changed=WindowSettings{topmost:false,opacity:42.0,passthrough:false,boss_hotkey:Hotkey{modifiers:3,key:0x58}};
         changed.save_to(&path).unwrap();
         assert_eq!(WindowSettings::load_from(&path).unwrap(),changed,"Second save replaces the existing preferences");
         std::fs::write(&path,br#"{"opacity":300}"#).unwrap();
         assert_eq!(WindowSettings::load_from(&path).unwrap(),WindowSettings::default());
         std::fs::write(&path,br#"{"opacity":1,"topmost":true}"#).unwrap();
-        assert_eq!(WindowSettings::load_from(&path).unwrap(),WindowSettings{opacity:20.0,topmost:true,passthrough:false});
+        assert_eq!(WindowSettings::load_from(&path).unwrap(),WindowSettings{opacity:20.0,topmost:true,passthrough:false,..Default::default()});
         std::fs::write(&path,b"broken json").unwrap();
         assert!(WindowSettings::load_from(&path).is_err());
         std::fs::remove_file(path).unwrap();
@@ -688,14 +759,14 @@ mod tests {
     }
 
     #[test]
-    fn passthrough_title_keeps_only_menu_and_distinguishes_click_from_drag() {
+    fn passthrough_title_keeps_menu_and_close_and_distinguishes_click_from_drag() {
         let ctx=egui::Context::default();
         ctx.data_mut(|data|data.insert_temp(egui::Id::new("floating_media_settings"),WindowSettings{topmost:true,passthrough:true,..Default::default()}));
         let bounds=egui::Rect::from_min_size(egui::pos2(12.0,12.0),egui::vec2(616.0,336.0));
         let frame=|events|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(640.0,360.0))),events,..Default::default()},|ctx|{assert!(!title_bar(ctx,bounds,"Sample video.mp4",true));});
         frame(vec![]);
         let output=frame(vec![]);
-        assert_eq!(output.shapes.iter().filter(|shape|matches!(shape.shape,egui::Shape::LineSegment{..})).count(),3);
+        assert_eq!(output.shapes.iter().filter(|shape|matches!(shape.shape,egui::Shape::LineSegment{..})).count(),5);
         assert!(!output.shapes.iter().any(|shape|matches!(shape.shape,egui::Shape::Text(_))));
         assert!(!output.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Rect(rect) if rect.fill!=egui::Color32::TRANSPARENT)));
         let button=|pos,pressed|egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE};
@@ -715,18 +786,73 @@ mod tests {
     }
 
     #[test]
-    fn passthrough_preserves_only_settings_and_open_menu() {
+    fn passthrough_preserves_settings_close_and_open_menu() {
         let button=egui::Rect::from_min_size(egui::pos2(18.0,18.0),egui::vec2(28.0,28.0));
+        let close=egui::Rect::from_min_size(egui::pos2(594.0,18.0),egui::vec2(28.0,28.0));
         let popup=egui::Rect::from_min_size(egui::pos2(18.0,46.0),egui::vec2(130.0,90.0));
         assert!(!WindowSettings::default().passthrough);
-        assert!(!passthrough_at(Some(button.center()),button,None));
-        assert!(!passthrough_at(Some(popup.center()),button,Some(popup)));
-        assert!(passthrough_at(Some(popup.center()),button,None));
+        assert!(!passthrough_at(Some(close.center()),button,close,None));
+        assert!(!passthrough_at(Some(button.center()),button,close,None));
+        assert!(!passthrough_at(Some(popup.center()),button,close,Some(popup)));
+        assert!(passthrough_at(Some(popup.center()),button,close,None));
         for point in [egui::pos2(500.0,25.0),egui::pos2(300.0,300.0),egui::pos2(20.0,400.0)] {
-            assert!(passthrough_at(Some(point),button,Some(popup)));
+            assert!(passthrough_at(Some(point),button,close,Some(popup)));
         }
         // A failed native cursor query must restore input instead of trapping the user.
-        assert!(!passthrough_at(None,button,Some(popup)));
+        assert!(!passthrough_at(None,button,close,Some(popup)));
+    }
+
+    #[test]
+    fn passthrough_close_button_is_clickable_without_showing_the_title() {
+        let ctx=egui::Context::default();
+        ctx.data_mut(|data|data.insert_temp(egui::Id::new("floating_media_settings"),WindowSettings{topmost:true,passthrough:true,..Default::default()}));
+        let bounds=egui::Rect::from_min_size(egui::pos2(12.0,12.0),egui::vec2(616.0,336.0));
+        let frame=|events|{
+            let mut closed=false;
+            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(640.0,360.0))),events,..Default::default()},|ctx|{closed=title_bar(ctx,bounds,"Sample video.mp4",true);});
+            (closed,output)
+        };
+        frame(vec![]); frame(vec![]);
+        let pos=bounds.right_top()+egui::vec2(-20.0,20.0);
+        let button=|pressed|egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed,modifiers:egui::Modifiers::NONE};
+        frame(vec![egui::Event::PointerMoved(pos)]); frame(vec![button(true)]);
+        let (closed,output)=frame(vec![button(false)]);
+        assert!(closed,"The visible X must remain interactive during passthrough");
+        assert!(!output.viewport_output.values().any(|v|v.commands.iter().any(|c|matches!(c,egui::ViewportCommand::StartDrag))));
+    }
+
+    #[test]
+    fn boss_shortcut_capture_validates_keys_and_escape_only_cancels_capture() {
+        let ctx=egui::Context::default();
+        assert_eq!(WindowSettings::default().boss_hotkey.label(),"Ctrl+Q");
+        let frame=|key,modifiers|{
+            let mut binding=None;
+            let _ = ctx.run(egui::RawInput{modifiers,events:vec![egui::Event::Key{key,physical_key:None,pressed:true,repeat:false,modifiers}],..Default::default()},|ctx|{binding=capture_binding(ctx);}); binding
+        };
+        set_capture(&ctx,true);
+        assert!(frame(egui::Key::Q,egui::Modifiers::NONE).is_none()); assert!(capture_active(&ctx));
+        assert!(frame(egui::Key::F11,egui::Modifiers::NONE).is_none()); assert!(capture_active(&ctx));
+        let binding=frame(egui::Key::X,egui::Modifiers::CTRL|egui::Modifiers::SHIFT).unwrap();
+        assert_eq!(binding.label(),"Ctrl+Shift+X"); assert!(!capture_active(&ctx));
+        set_capture(&ctx,true); assert!(frame(egui::Key::Escape,egui::Modifiers::NONE).is_none()); assert!(!capture_active(&ctx));
+        assert!(!valid_close_hotkey(Hotkey{modifiers:2,key:0x7b}));
+    }
+    #[test]
+    fn boss_toggle_retains_owner_and_geometry_and_does_not_close(){
+        let ctx=egui::Context::default();let path=PathBuf::from("movie.mp4");
+        ctx.data_mut(|data|{data.insert_temp(owner_id(),path.clone());data.insert_temp(egui::Id::new("floating_media_geometry"),Geometry{position:egui::pos2(100.0,200.0),size:egui::vec2(640.0,360.0)});});
+        let _=ctx.run(egui::RawInput::default(),|ctx|toggle_boss(ctx));
+        assert!(boss_hidden(&ctx));assert_eq!(owner(&ctx),Some(path.clone()));assert_eq!(take_boss_action(&ctx),Some((path.clone(),true,false)));assert!(take_pause(&ctx).is_none());
+        boss_resume_state(&ctx,true);
+        let _=ctx.run(egui::RawInput::default(),|ctx|toggle_boss(ctx));
+        assert!(!boss_hidden(&ctx));assert_eq!(owner(&ctx),Some(path.clone()));assert_eq!(take_boss_action(&ctx),Some((path,false,true)));
+        let geometry=ctx.data(|data|data.get_temp::<Geometry>(egui::Id::new("floating_media_geometry"))).unwrap();assert_eq!(geometry.position,egui::pos2(100.0,200.0));assert_eq!(geometry.size,egui::vec2(640.0,360.0));
+    }
+    #[test]
+    fn old_close_binding_migrates_to_boss_binding(){
+        let settings:WindowSettings=serde_json::from_str(r#"{"close_hotkey":{"modifiers":3,"key":88}}"#).unwrap();
+        assert_eq!(settings.boss_hotkey,Hotkey{modifiers:3,key:88});
+        let json=serde_json::to_value(settings).unwrap();assert!(json.get("boss_hotkey").is_some());assert!(json.get("close_hotkey").is_none());
     }
 
     #[test]

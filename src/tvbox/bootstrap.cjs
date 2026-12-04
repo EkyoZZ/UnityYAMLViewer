@@ -1,0 +1,160 @@
+// CatPaw host protocol adapter. Downloaded source code runs only in this child process.
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const http = require('node:http');
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const hash = (data, kind = 'sha256') => crypto.createHash(kind).update(data).digest('hex');
+function checkedUrl(value) {
+  const url = new URL(value);
+  if (!['http:', 'https:'].includes(url.protocol)) throw Error('Only HTTP/HTTPS subscriptions are supported');
+  return url;
+}
+function suffix(value, from, to) {
+  const url = checkedUrl(value);
+  if (!url.pathname.endsWith(from)) throw Error('Invalid subscription suffix');
+  url.pathname = url.pathname.slice(0, -from.length) + to;
+  return url.href;
+}
+async function download(value, limit = 16 * 1024 * 1024) {
+  let url = checkedUrl(value);
+  for (let hop = 0; hop < 8; hop++) {
+    const headers = { 'User-Agent': UA, 'Cache-Control': 'no-cache' };
+    if (url.username || url.password) {
+      headers.Authorization = 'Basic ' + Buffer.from(decodeURIComponent(url.username) + ':' + decodeURIComponent(url.password)).toString('base64');
+      url.username = ''; url.password = '';
+    }
+    const response = await fetch(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(20000) });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      await response.body?.cancel();
+      url = checkedUrl(new URL(response.headers.get('location'), url).href);
+      continue;
+    }
+    if (!response.ok) throw Error('Subscription HTTP ' + response.status);
+    const chunks = []; let size = 0;
+    for await (const chunk of response.body) {
+      size += chunk.length;
+      if (size > limit) throw Error('Subscription exceeds size limit');
+      chunks.push(chunk);
+    }
+    return { bytes: Buffer.concat(chunks), url: url.href };
+  }
+  throw Error('Too many subscription redirects');
+}
+function discover(text, base) {
+  const urls = [...text.matchAll(/https?:\/\/[^\s<>"'`\\]+?\.js\.md5(?:\?[^\s<>"'`\\]*)?/gi)]
+    .map(match => new URL(match[0].replaceAll('&amp;', '&'), base).href);
+  const unique = [...new Set(urls)];
+  const publicHttps = unique.filter(value => { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; });
+  // Prefer the public player subscription over authenticated mobile mirrors.
+  if (publicHttps.length === 1) return publicHttps[0];
+  if (unique.length === 1) return unique[0];
+  throw Error(unique.length ? 'Multiple JS subscriptions found; paste the player subscription URL' : 'No CatPaw JS subscription found; Android JAR configs are not supported');
+}
+async function resolve(value) {
+  const u = checkedUrl(value);
+  if (u.pathname.endsWith('.js.md5')) return u.href;
+  if (u.pathname.endsWith('.js')) return suffix(u.href, '.js', '.js.md5');
+  const response = await download(u.href);
+  return discover(response.bytes.toString('utf8'), response.url);
+}
+async function verified(url, previous) {
+  status("check");
+  const md5 = (await download(url, 1024)).bytes.toString('utf8').trim().toLowerCase();
+  if (!/^[a-f0-9]{32}$/.test(md5)) throw Error('Invalid subscription MD5');
+  if (previous && hash(previous, 'md5') === md5) return previous;
+  status("download");
+  const bytes = (await download(suffix(url, '.md5', ''))).bytes;
+  if (hash(bytes, 'md5') !== md5) throw Error('Subscription MD5 mismatch');
+  return bytes;
+}
+function cached(root) {
+  const record = JSON.parse(fs.readFileSync(path.join(root, 'current.json'), 'utf8'));
+  if (!/^[a-f0-9]{64}$/.test(record.generation)) throw Error('Invalid cache record');
+  const dir = path.join(root, record.generation);
+  for (const name of ['index.cjs', 'index.config.cjs']) {
+    if (hash(fs.readFileSync(path.join(dir, name))) !== record.hashes[name]) throw Error('Cached subscription checksum mismatch');
+  }
+  return { ...record, dir };
+}
+async function prepare(source, root) {
+  status("resolve");
+  const resolved = await resolve(source);
+  let previous;
+  try { previous = cached(root); } catch {}
+  const readPrevious = name => previous ? fs.readFileSync(path.join(previous.dir, name)) : undefined;
+  const [script, config] = await Promise.all([verified(resolved, readPrevious('index.cjs')), verified(suffix(resolved, '.js.md5', '.config.js.md5'), readPrevious('index.config.cjs'))]);
+  const generation = hash(Buffer.concat([script, config]));
+  const dir = path.join(root, generation);
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, bytes] of [['index.cjs', script], ['index.config.cjs', config]]) {
+    const temporary = path.join(dir, name + '.' + process.pid + '.tmp');
+    fs.writeFileSync(temporary, bytes);
+    fs.renameSync(temporary, path.join(dir, name));
+  }
+  return { resolved, generation, dir, hashes: { 'index.cjs': hash(script), 'index.config.cjs': hash(config) } };
+}
+function status(stage) { process.stdout.write("UTVBOX_STATUS " + JSON.stringify({stage}) + "\n"); }
+function emit(value) { process.stdout.write('UTVBOX ' + JSON.stringify(value) + '\n'); }
+async function main() {
+  const [source, root, port, mode] = process.argv.slice(2);
+  fs.mkdirSync(root, { recursive: true });
+  let record; let offline = false;
+  try { if (mode === '--cached') throw Error('Use last working cache'); record = await prepare(source, root); }
+  catch { status("cached"); record = cached(root); offline = true; }
+  process.env.CATVOD_DISABLE_AUTOSTART = '1';
+  process.env.DEV_HTTP_PORT = port;
+  process.env.PORT = port;
+  process.env.HOST = '127.0.0.1';
+  process.env.DEV_HTTP_HOST = '127.0.0.1';
+  process.env.NODE_PATH = path.join(root, 'data');
+  process.env.CATPAW_DATA_DIR = process.env.NODE_PATH;
+  fs.mkdirSync(process.env.NODE_PATH, { recursive: true });
+  const create = http.createServer.bind(http);
+  http.createServer = (...args) => {
+    const server = create(...args);
+    const listen = server.listen;
+    server.listen = function (...values) {
+      if (values[0] && typeof values[0] === 'object') values[0] = { ...values[0], host: '127.0.0.1' };
+      else if (typeof values[0] === 'number') {
+        if (typeof values[1] === 'string') values[1] = '127.0.0.1';
+        else values.splice(1, 0, '127.0.0.1');
+      }
+      return Reflect.apply(listen, this, values);
+    };
+    return server;
+  };
+  globalThis.catServerFactory = handler => http.createServer(handler);
+  globalThis.catDartServerPort = () => 0;
+  status("start");
+  const loaded = require(path.join(record.dir, 'index.cjs'));
+  const runtime = typeof loaded.start === 'function' ? loaded : loaded.default;
+  if (typeof runtime?.start !== 'function') throw Error('Not a CatPaw service module');
+  const companion = require(path.join(record.dir, 'index.config.cjs'));
+  await runtime.start(companion.default ?? companion);
+  // Commit only after the service has actually exposed a valid configuration.
+  status("verify");
+  let healthy = false;
+  for (let i = 0; i < 80; i++) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/config`, { signal: AbortSignal.timeout(1000) });
+      const config = await response.json();
+      if (response.ok && Array.isArray(config.video?.sites)) { healthy = true; break; }
+    } catch {}
+    await new Promise(done => setTimeout(done, 250));
+  }
+  if (!healthy) throw Error('CatPaw service did not expose /config');
+  if (!offline) {
+    const { dir, ...stored } = record;
+    const temporary = path.join(root, 'current.' + process.pid + '.next.json');
+    fs.writeFileSync(temporary, JSON.stringify(stored));
+    fs.renameSync(temporary, path.join(root, 'current.json'));
+  }
+  emit({ ready: true, resolved: record.resolved, offline });
+  // The parent closes stdin when its owning project or application closes.
+  process.stdin.resume();
+  process.stdin.once('end', () => process.exit(0));
+}
+if (require.main === module) main().catch(() => { emit({ error: 'JS subscription refresh/start failed; no usable cache or incompatible service' }); process.exit(1); });
+module.exports = { discover, suffix, hash, checkedUrl };

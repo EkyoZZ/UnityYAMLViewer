@@ -2,6 +2,8 @@
 
 各版本完整功能、修复、限制及验证状态分别记录在 [版本记录目录](docs/versions/README.md)。正式发布时从对应记录整理 Release 更新日志。
 
+- [1.4.3：TvBox、网络播放与 Clip 批量优化（最终包已构建，未发布）](docs/versions/1.4.3.md)
+
 - [1.4.2：视频悬浮播放、模型绘画与文字移动优化（已正式发布）](docs/versions/1.4.2.md) · [发布说明](docs/releases/1.4.2.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.2)
 
 - [1.4.1：模型绘画、UV 预览与边界、凹多边形图集及 FBX 动作改进（已正式发布）](docs/versions/1.4.1.md) · [发布说明](docs/releases/1.4.1.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.1)

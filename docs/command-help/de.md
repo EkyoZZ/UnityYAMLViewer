@@ -63,4 +63,28 @@ Setzen Sie jeden Pfad mit Leerzeichen oder Sonderzeichen in Anführungszeichen.
 
 ## Ergebnisse und Rückgabecodes
 
-Beide Befehle geben JSON mit Einzelergebnissen aus. Rückgabecodes: 0 ohne Fehler, 1 bei Dateifehlern und 2 bei Argument- oder Berichtsfehlern. In PowerShell wartet `Start-Process -Wait -PassThru` auf den Abschluss und liefert den Rückgabecode.
+`pngopt` und `slice9` geben JSON mit Einzelergebnissen aus. Rückgabecodes: 0 ohne Fehler, 1 bei Dateifehlern und 2 bei Argument- oder Berichtsfehlern. In PowerShell wartet `Start-Process -Wait -PassThru` auf den Abschluss und liefert den Rückgabecode.
+
+## Stapeloptimierung von Clip-Keyframes
+
+Überschreibt standardmäßig ohne Sicherung. Einzeldateien, mehrere Dateien und Verzeichnisse können gemischt werden. --recursive durchsucht Unterordner; doppelte Pfade und Links werden übersprungen. Optionales --report-dir muss ein neues Berichtsverzeichnis sein, standardmäßig ein Zeitstempelordner im Arbeitsverzeichnis. --output ist dessen Alias und exportiert keine Kopien. --in-place ist optional. Toleranz 0.001, endlicher Bereich 0–1000, maximal 64 MiB pro Eingabe.
+
+Bestehende .anim- und binäre FBX-Optimierung verarbeitet alle Takes mit geteilten Clip-Statistiken. Gemeinsame/ungeeignete Kurven bleiben erhalten. Temporäre Datei im Quellordner schreiben und zurücklesen, dann Quelle/Metadaten erneut prüfen und ersetzen. Metadaten und GUIDs bleiben unverändert. Ohne Reduktion kein Schreiben. Nach Einzelfehlern fortsetzen, fertige Ersetzungen nicht zurückrollen.
+
+report.json und report.csv mit UTF-8 BOM enthalten Key-Zahlen vorher/nachher, entfernte Keys, Fehler, Dateigrößen und gesparte Bytes (negativ: Wachstum). Überlappende Clips und wiederholte CSV-Dateimetriken nicht addieren. Größen ohne Metadaten. Exitcodes: 0 Erfolg, 1 Dateifehler mit Berichten, 2 Argument-/Such-/Berichtsfehler. In PowerShell mit Start-Process -Wait -PassThru warten. Details: docs/command-line.md.
+
+`clipopt <file-or-directory> [...] [--recursive] [--tolerance <number>] [--report-dir <new-directory>] [--export-dir <directory>]`
+
+```powershell
+.\unity_yaml_viewer.exe clipopt "Walk.anim"
+```
+
+```powershell
+.\unity_yaml_viewer.exe clipopt "Walk.anim" "Hero.fbx" "Enemy.fbx"
+```
+
+```powershell
+.\unity_yaml_viewer.exe clipopt "Assets\Animations" --recursive --tolerance 0.001 --report-dir "Reports\new-run"
+```
+
+--export-dir DIRECTORY exportiert Kopien und bewahrt Quelldateien und Metadaten. Nicht mit --in-place kombinierbar. Bestehende Verzeichnisse sind erlaubt; nummerierte Dateien werden nie überschrieben. Kopierte Metadaten lassen ihre GUID von Unity neu erzeugen. --output wählt weiterhin nur Berichte.

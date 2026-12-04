@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{io::Write, path::PathBuf, sync::mpsc, time::Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) struct Hotkey {
+pub(crate) struct Hotkey {
     pub modifiers: u32,
     pub key: u32,
 }

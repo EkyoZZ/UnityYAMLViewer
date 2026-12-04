@@ -2,6 +2,8 @@ use super::*;
 use std::collections::VecDeque;
 pub(crate) mod comparison;
 pub(crate) mod fbx_write;
+pub(crate) mod batch;
+pub(crate) mod revisions;
 
 pub(crate) struct Workspace {
     root: String,
@@ -167,7 +169,12 @@ pub(crate) fn replace_fbx_bytes(path: &std::path::Path, source: &[u8], meta: Opt
     let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e| e.to_string())?;
     let write = file.write_all(bytes).and_then(|_| file.sync_all());
     drop(file);
-    let result = write.map_err(|e| e.to_string()).and_then(|_| verify())
+    let result = write.map_err(|e| e.to_string()).and_then(|_| {
+        if fs::read(&temp).map_err(|e| e.to_string())? != bytes {
+            return Err("Animation temporary file readback verification failed".into());
+        }
+        verify()
+    })
         .and_then(|_| fs::rename(&temp, path).map_err(|e| e.to_string()));
     if result.is_err() { let _ = fs::remove_file(&temp); }
     result
@@ -612,6 +619,7 @@ impl Workspace {
             match result {
                 Ok(()) => {
                     let path = asset.path.clone();
+                    revisions::publish(ui.ctx(), &path);
                     asset.raw = draft.text.to_string();
                     asset.docs = parse_unity_yaml(&asset.raw);
                     asset.timeline = Some(fbx.timeline.clone());
@@ -1172,6 +1180,7 @@ impl ReadOnlyTimeline {
 
     pub(crate) fn transport(timeline: Option<&Self>, ui: &mut egui::Ui, time: &mut f64,
         playing: &mut bool, looping: &mut bool, show_slider: bool) -> bool {
+
         let duration = timeline.map_or(0.0, |timeline| timeline.clip.duration);
         let mut position = *time as f32;
         let previous = (position, *playing, *looping);
@@ -1191,7 +1200,15 @@ impl ReadOnlyTimeline {
     }
 
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, time: &mut f64, playing: &mut bool, looping: &mut bool) -> bool {
-        let changed = Self::transport(Some(self), ui, time, playing, looping, true);
+        let changed=Self::transport(Some(self),ui,time,playing,looping,true);
+        let grid_changed=self.show_grid(ui,time);
+        if grid_changed { *playing=false; }
+        changed || grid_changed
+    }
+
+    pub(crate) fn has_keyframes(&self) -> bool { !self.key_times.is_empty() }
+
+    pub(crate) fn show_grid(&mut self, ui: &mut egui::Ui, time: &mut f64) -> bool {
         let mut position = (*time as f32).clamp(0.0, self.clip.duration);
         let mut bindings = Vec::new();
         collect_animation_bindings(&self.clip.tree, &mut bindings);
@@ -1204,11 +1221,10 @@ impl ReadOnlyTimeline {
         clip_grid(ui, &self.clip.text, &self.clip.curves, &bindings, &mut self.track, &mut self.key,
             &mut position, false, height, &mut self.curves, line.center().y,Some(&self.grid));
         if position != before_grid {
-            *playing = false;
             *time = f64::from(position);
             return true;
         }
-        changed
+        false
     }
 }
 

@@ -1,0 +1,1109 @@
+use super::*;
+use std::sync::Mutex;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct Preferences {
+    pub enabled: bool,
+    pub intro: f64,
+    pub outro: f64,
+    pub numbers: bool,
+    pub line: usize,
+    pub episode: usize,
+    pub selected: bool,
+    pub watched: bool,
+    pub watched_line: usize,
+    pub watched_episode: usize,
+    pub watched_name: String,
+    #[serde(skip)]
+    pub save_error: String,
+    #[serde(skip)]
+    pub favorite: bool,
+}
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            intro: 0.0,
+            outro: 0.0,
+            numbers: true,
+            line: 0,
+            episode: 0,
+            selected: false,
+            watched: false,
+            watched_line: 0,
+            watched_episode: 0,
+            watched_name: String::new(),
+            save_error: String::new(),
+            favorite: false,
+        }
+    }
+}
+pub(super) type SharedPreferences = Arc<Mutex<Preferences>>;
+#[derive(Clone)]
+pub(super) struct Change {
+    pub project: PathBuf,
+    pub key: String,
+    pub preferences: SharedPreferences,
+    pub played: Option<SavedMovie>,
+    pub favorite: Option<(SavedMovie, bool)>,
+}
+pub(super) fn key(site: &str, movie: &str) -> String {
+    serde_json::to_string(&[site, movie]).unwrap()
+}
+fn queue(
+    ctx: &egui::Context,
+    project: &Path,
+    key: &str,
+    preferences: &SharedPreferences,
+    played: Option<SavedMovie>,
+) {
+    ctx.data_mut(|d| {
+        let id = egui::Id::new("tvbox_episode_changes");
+        let mut changes = d.remove_temp::<Vec<Change>>(id).unwrap_or_default();
+        let favorite = changes
+            .iter()
+            .find(|c| c.project == project && c.key == key)
+            .and_then(|c| c.favorite.clone());
+        let played = played.or_else(|| {
+            changes
+                .iter()
+                .find(|c| c.project == project && c.key == key)
+                .and_then(|c| c.played.clone())
+        });
+        changes.retain(|c| !(c.project == project && c.key == key));
+        changes.push(Change {
+            project: project.to_owned(),
+            key: key.into(),
+            preferences: preferences.clone(),
+            played,
+            favorite,
+        });
+        d.insert_temp(id, changes);
+    });
+}
+pub(super) fn take_changes(ctx: &egui::Context) -> Vec<Change> {
+    ctx.data_mut(|d| d.remove_temp::<Vec<Change>>(egui::Id::new("tvbox_episode_changes")))
+        .unwrap_or_default()
+}
+fn read_preferences(preferences: &SharedPreferences) -> Preferences {
+    preferences
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+}
+pub(super) fn lines(movie: &Movie) -> Vec<(String, Vec<(String, String)>)> {
+    let flags: Vec<_> = movie.vod_play_from.split("$$$").collect();
+    movie
+        .vod_play_url
+        .split("$$$")
+        .enumerate()
+        .filter_map(|(index, line)| {
+            let episodes: Vec<_> = line
+                .split('#')
+                .filter(|v| !v.trim().is_empty())
+                .take(2000)
+                .map(|value| {
+                    let (name, id) = value.split_once('$').unwrap_or((tr("播放"), value));
+                    (name.to_owned(), id.to_owned())
+                })
+                .collect();
+            (!episodes.is_empty()).then(|| {
+                (
+                    flags.get(index).copied().unwrap_or_default().to_owned(),
+                    episodes,
+                )
+            })
+        })
+        .collect()
+}
+pub(super) fn episode_number(name: &str, index: usize) -> usize {
+    static PATTERNS: std::sync::OnceLock<Vec<regex::Regex>> = std::sync::OnceLock::new();
+    let patterns = PATTERNS.get_or_init(|| {
+        [
+            r"第\s*0*(\d{1,5})\s*[集话話期]",
+            r"^[【\[]\s*0*(\d{1,5})\s*[】\]]",
+            r"(?i)^(?:S\d{1,3}E|EP?)[\s._-]*0*(\d{1,5})(?:\D|$)",
+            r"^0*(\d{1,5})(?:[xX])?(?:\.(?:mp4|mkv|avi|ts|m4v)|\s+(?:4[Kk]|1080|720))",
+            r"^\s*0*(\d{1,5})\s*$",
+        ]
+        .into_iter()
+        .map(|pattern| regex::Regex::new(pattern).unwrap())
+        .collect()
+    });
+    static SIZE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let name = SIZE
+        .get_or_init(|| regex::Regex::new(r"(?i)^\s*\[[^\]]*(?:GB|MB|GiB|MiB)[^\]]*\]\s*").unwrap())
+        .replace(name, "");
+    patterns
+        .iter()
+        .find_map(|pattern| {
+            pattern
+                .captures(name.trim())
+                .and_then(|captures| captures[1].parse().ok())
+        })
+        .unwrap_or(index + 1)
+}
+pub(super) fn history_label(name: &str, index: usize) -> String {
+    tr("第{0}集").replace("{0}", &episode_number(name, index).to_string())
+}
+pub(super) fn picker(
+    ui: &mut egui::Ui,
+    movie: &Movie,
+    preferences: &SharedPreferences,
+    line: &mut usize,
+    range: &mut usize,
+    busy: bool,
+    inline: bool,
+    compact: bool,
+) -> Option<(usize, usize)> {
+    let lines = lines(movie);
+    if lines.is_empty() {
+        ui.weak(tr("未找到播放剧集"));
+        return None;
+    }
+    *line = (*line).min(lines.len() - 1);
+    let settings = read_preferences(preferences);
+    let old_line = *line;
+    if !compact {
+        ui.horizontal_wrapped(|ui| {
+            for (index, (name, _)) in lines.iter().enumerate() {
+                if ui
+                    .selectable_label(
+                        *line == index,
+                        if name.is_empty() {
+                            tr("播放线路")
+                        } else {
+                            name
+                        },
+                    )
+                    .clicked()
+                {
+                    *line = index;
+                }
+            }
+        });
+    }
+    if *line != old_line {
+        *range = 0;
+    }
+    let entries = &lines[*line].1;
+    *range = (*range).min(entries.len().saturating_sub(1) / 40);
+    if entries.len() > 40 && !inline {
+        ui.horizontal_wrapped(|ui| {
+            for part in 0..entries.len().div_ceil(40) {
+                let start = part * 40;
+                let end = (start + 40).min(entries.len()) - 1;
+                let label = format!(
+                    "{}–{}",
+                    episode_number(&entries[start].0, start),
+                    episode_number(&entries[end].0, end)
+                );
+                ui.selectable_value(range, part, label);
+            }
+        });
+    }
+    let start = if entries.len() > 40 && !inline {
+        *range * 40
+    } else {
+        0
+    };
+    let end = if inline {
+        entries.len()
+    } else {
+        (start + 40).min(entries.len())
+    };
+    let mut chosen = None;
+    let columns = (ui.available_width() / 54.0).floor().max(1.0) as usize;
+    let mut render = |ui: &mut egui::Ui| {
+        if compact || (entries.len() > 1 && settings.numbers) {
+            egui::Grid::new(ui.id().with("episode_grid"))
+                .spacing([4.0, 4.0])
+                .show(ui, |ui| {
+                    for (offset, (name, _)) in entries[start..end].iter().enumerate() {
+                        let index = start + offset;
+                        if ui
+                            .add_enabled(
+                                !busy,
+                                egui::Button::new(episode_number(name, index).to_string())
+                                    .selected(
+                                        settings.selected
+                                            && settings.line == *line
+                                            && settings.episode == index,
+                                    )
+                                    .min_size(egui::vec2(50.0, 44.0)),
+                            )
+                            .on_hover_text(name)
+                            .clicked()
+                        {
+                            chosen = Some((*line, index));
+                        }
+                        if (offset + 1) % columns == 0 {
+                            ui.end_row();
+                        }
+                    }
+                });
+        } else {
+            for (index, (name, _)) in entries.iter().enumerate() {
+                if ui
+                    .add_enabled(
+                        !busy,
+                        egui::Button::new(name)
+                            .min_size(egui::vec2(ui.available_width(), 30.0))
+                            .truncate()
+                            .selected(
+                                settings.selected
+                                    && settings.line == *line
+                                    && settings.episode == index,
+                            ),
+                    )
+                    .clicked()
+                {
+                    chosen = Some((*line, index));
+                }
+            }
+        }
+    };
+    if inline {
+        render(ui);
+    } else {
+        egui::ScrollArea::vertical()
+            .id_salt(ui.id().with("episode_grid_scroll"))
+            .max_height(ui.available_height().max(40.0))
+            .auto_shrink([false, false])
+            .show(ui, render);
+    }
+    chosen
+}
+pub(super) fn settings_height(width: f32) -> f32 {
+    if width >= 850.0 {
+        36.0
+    } else if width >= 450.0 {
+        72.0
+    } else {
+        150.0
+    }
+}
+pub(super) fn settings_ui(
+    ui: &mut egui::Ui,
+    project: &Path,
+    key: &str,
+    preferences: &SharedPreferences,
+    position: Option<f64>,
+    duration: Option<f64>,
+) {
+    settings_ui_impl(ui, project, key, preferences, position, duration, true);
+}
+fn settings_ui_impl(
+    ui: &mut egui::Ui,
+    project: &Path,
+    key: &str,
+    preferences: &SharedPreferences,
+    position: Option<f64>,
+    duration: Option<f64>,
+    show_mode: bool,
+) {
+    let mut settings = read_preferences(preferences);
+    let mut changed = false;
+    let narrow = !show_mode || ui.available_width() < 500.0;
+    if narrow {
+        if show_mode {
+            ui.horizontal(|ui| {
+                ui.label(tr("显示方式"));
+                changed |= ui
+                    .selectable_value(&mut settings.numbers, true, tr("编号"))
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut settings.numbers, false, tr("名称"))
+                    .changed();
+            });
+        }
+        ui.horizontal(|ui| {
+            changed |= ui
+                .checkbox(&mut settings.enabled, tr("跳过片头片尾"))
+                .changed();
+            if ui.button(tr("重置")).clicked() {
+                settings.intro = 0.0;
+                settings.outro = 0.0;
+                changed = true;
+            }
+        });
+        ui.add_enabled_ui(settings.enabled, |ui| {
+            changed |= skip_seconds_ui(ui, &mut settings.intro, "跳过片头", "片头", position);
+            changed |= skip_seconds_ui(
+                ui,
+                &mut settings.outro,
+                "跳过片尾",
+                "片尾",
+                position.zip(duration).map(|(p, d)| (d - p).max(0.0)),
+            );
+        });
+    } else {
+        ui.horizontal_wrapped(|ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr("显示方式"));
+                changed |= ui
+                    .selectable_value(&mut settings.numbers, true, tr("编号"))
+                    .changed();
+                changed |= ui
+                    .selectable_value(&mut settings.numbers, false, tr("名称"))
+                    .changed();
+            });
+            changed |= ui
+                .checkbox(&mut settings.enabled, tr("跳过片头片尾"))
+                .changed();
+            ui.add_enabled_ui(settings.enabled, |ui| {
+                changed |= skip_seconds_ui(ui, &mut settings.intro, "跳过片头", "片头", position);
+            });
+            ui.add_enabled_ui(settings.enabled, |ui| {
+                changed |= skip_seconds_ui(
+                    ui,
+                    &mut settings.outro,
+                    "跳过片尾",
+                    "片尾",
+                    position.zip(duration).map(|(p, d)| (d - p).max(0.0)),
+                );
+            });
+            if ui.button(tr("重置")).clicked() {
+                settings.intro = 0.0;
+                settings.outro = 0.0;
+                changed = true;
+            }
+        });
+    }
+    if !settings.save_error.is_empty() {
+        ui.colored_label(ui.visuals().error_fg_color, &settings.save_error);
+    }
+    if changed {
+        settings.intro = finite_seconds(settings.intro);
+        settings.outro = finite_seconds(settings.outro);
+        *preferences.lock().unwrap_or_else(|e| e.into_inner()) = settings;
+        queue(ui.ctx(), project, key, preferences, None);
+    }
+}
+fn skip_seconds_ui(
+    ui: &mut egui::Ui,
+    seconds: &mut f64,
+    label: &str,
+    button: &str,
+    fill: Option<f64>,
+) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        ui.label(tr(label));
+        changed |= ui
+            .add_sized(
+                [60.0, ui.spacing().interact_size.y],
+                egui::DragValue::new(seconds)
+                    .range(0.0..=86400.0)
+                    .speed(0.5)
+                    .suffix(" s"),
+            )
+            .changed();
+        if ui
+            .add_enabled(fill.is_some(), egui::Button::new(tr(button)))
+            .on_hover_text(tr(if button == "片头" {
+                "使用当前播放时间设置片头"
+            } else {
+                "使用当前播放时间设置片尾"
+            }))
+            .clicked()
+        {
+            *seconds = fill.unwrap_or(0.0);
+            changed = true;
+        }
+    });
+    changed
+}
+fn finite_seconds(value: f64) -> f64 {
+    if value.is_finite() {
+        value.clamp(0.0, 86400.0)
+    } else {
+        0.0
+    }
+}
+#[derive(Debug, PartialEq)]
+enum Advance {
+    Wait,
+    Intro(f64),
+    Next,
+    Invalid,
+}
+fn advance(
+    settings: &Preferences,
+    duration: Option<f64>,
+    position: f64,
+    playing: bool,
+    ended: bool,
+) -> Advance {
+    if !settings.enabled {
+        return if ended { Advance::Next } else { Advance::Wait };
+    }
+    let Some(duration) = duration.filter(|v| v.is_finite() && *v > 0.0) else {
+        return if ended { Advance::Next } else { Advance::Wait };
+    };
+    if !settings.intro.is_finite()
+        || !settings.outro.is_finite()
+        || settings.intro < 0.0
+        || settings.outro < 0.0
+        || settings.intro + settings.outro >= duration
+    {
+        return Advance::Invalid;
+    }
+    if ended || settings.outro > 0.0 && playing && position >= duration - settings.outro {
+        return Advance::Next;
+    }
+    if playing && position < settings.intro {
+        return Advance::Intro(settings.intro);
+    }
+    Advance::Wait
+}
+
+pub(crate) struct Player {
+    project: PathBuf,
+    key: String,
+    site: Site,
+    movie: Movie,
+    preferences: SharedPreferences,
+    line: usize,
+    episode: usize,
+    panel_line: usize,
+    panel_range: usize,
+    panel_open: bool,
+    compact_open: bool,
+    panel_width: f32,
+    panel_height_ratio: f32,
+    arrow_last_motion: Option<f64>,
+    finished: bool,
+    pending: Option<(
+        mpsc::Receiver<Result<crate::network_video::Source, String>>,
+        usize,
+        usize,
+    )>,
+    error: String,
+    history_recorded: bool,
+}
+impl Player {
+    pub(super) fn new(
+        project: &Path,
+        site: Site,
+        movie: Movie,
+        preferences: SharedPreferences,
+        line: usize,
+        episode: usize,
+    ) -> Self {
+        if let Ok((doc, _)) = read(project) {
+            preferences
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .favorite = doc
+                .favorites
+                .iter()
+                .any(|entry| entry.site == site.key && entry.movie.vod_id == movie.vod_id);
+        }
+        Self {
+            project: project.to_owned(),
+            key: key(&site.key, &movie.vod_id),
+            site,
+            movie,
+            preferences,
+            line,
+            episode,
+            panel_line: line,
+            panel_range: episode / 40,
+            panel_open: true,
+            compact_open: false,
+            panel_width: 260.0,
+            panel_height_ratio: 0.5,
+            arrow_last_motion: None,
+            finished: false,
+            pending: None,
+            error: String::new(),
+            history_recorded: false,
+        }
+    }
+    pub(crate) fn tab_key(&self) -> PathBuf {
+        use sha2::{Digest, Sha256};
+        self.project.with_extension(format!(
+            "utvbox-{:x}.player",
+            Sha256::digest(self.key.as_bytes())
+        ))
+    }
+    pub(super) fn ready(&mut self, ctx: &egui::Context) {
+        {
+            let mut prefs = self.preferences.lock().unwrap_or_else(|e| e.into_inner());
+            prefs.line = self.line;
+            prefs.episode = self.episode;
+            prefs.selected = true;
+        }
+        queue(ctx, &self.project, &self.key, &self.preferences, None);
+    }
+    fn request(&mut self, ctx: &egui::Context, line: usize, episode: usize) {
+        if self.pending.is_some() {
+            return;
+        }
+        let lines = lines(&self.movie);
+        let Some((flag, entries)) = lines.get(line) else {
+            return;
+        };
+        let Some((name, id)) = entries.get(episode) else {
+            self.error = tr("已是最后一集").into();
+            return;
+        };
+        let body = json!({"flag":flag,"id":id,"vipFlags":[]});
+        let api = self.site.api.clone();
+        let title = format!("{} · {}", self.movie.vod_name, name);
+        let (tx, rx) = mpsc::channel();
+        let ctx = ctx.clone();
+        self.error.clear();
+        self.pending = Some((rx, line, episode));
+        std::thread::spawn(move || {
+            let result = runtime::request(&api, "play", &body)
+                .and_then(|value| super::playback_source(&value, title));
+            let _ = tx.send(result);
+            ctx.request_repaint();
+        });
+    }
+    pub(crate) fn poll(&mut self, ctx: &egui::Context) -> Option<crate::network_video::Source> {
+        let Some((rx, line, episode)) = &self.pending else {
+            return None;
+        };
+        let (line, episode) = (*line, *episode);
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(_) => Err(tr("影视后台任务意外结束").into()),
+        };
+        self.pending = None;
+        match result {
+            Ok(source) => {
+                self.line = line;
+                self.episode = episode;
+                self.panel_line = line;
+                self.panel_range = episode / 40;
+                self.finished = false;
+                self.history_recorded = false;
+                self.ready(ctx);
+                Some(source)
+            }
+            Err(error) => {
+                self.error = error;
+                None
+            }
+        }
+    }
+    fn panel(&mut self, ui: &mut egui::Ui, preview: &crate::media_preview::Preview) {
+        if crate::media_preview::floating::is_window(ui.ctx())
+            && !crate::media_preview::is_fullscreen(ui.ctx())
+        {
+            if let Some((line, episode)) = picker(
+                ui,
+                &self.movie,
+                &self.preferences,
+                &mut self.panel_line,
+                &mut self.panel_range,
+                self.pending.is_some(),
+                false,
+                true,
+            ) {
+                self.request(ui.ctx(), line, episode);
+            }
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(&self.movie.vod_name);
+            let favorite = read_preferences(&self.preferences).favorite;
+            let color = if favorite {
+                egui::Color32::from_rgb(230, 75, 75)
+            } else {
+                egui::Color32::from_rgb(40, 175, 90)
+            };
+            if ui
+                .button(
+                    egui::RichText::new(tr(if favorite {
+                        "取消收藏"
+                    } else {
+                        "收藏影片"
+                    }))
+                    .color(color),
+                )
+                .clicked()
+            {
+                self.preferences
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .favorite = !favorite;
+                queue(ui.ctx(), &self.project, &self.key, &self.preferences, None);
+                ui.ctx().data_mut(|data| {
+                    let id = egui::Id::new("tvbox_episode_changes");
+                    let mut changes = data.remove_temp::<Vec<Change>>(id).unwrap_or_default();
+                    if let Some(change) = changes
+                        .iter_mut()
+                        .find(|change| change.project == self.project && change.key == self.key)
+                    {
+                        change.favorite = Some((
+                            SavedMovie {
+                                site: self.site.key.clone(),
+                                site_name: self.site.name.clone(),
+                                movie: card_movie(&self.movie),
+                            },
+                            !favorite,
+                        ));
+                    }
+                    data.insert_temp(id, changes);
+                });
+            }
+        });
+        let mut settings = read_preferences(&self.preferences);
+        let mut changed = false;
+        ui.horizontal(|ui| {
+            ui.label(tr("显示方式"));
+            changed |= ui
+                .selectable_value(&mut settings.numbers, true, tr("编号"))
+                .changed();
+            changed |= ui
+                .selectable_value(&mut settings.numbers, false, tr("名称"))
+                .changed();
+        });
+        if changed {
+            self.preferences
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .numbers = settings.numbers;
+            queue(ui.ctx(), &self.project, &self.key, &self.preferences, None);
+        }
+        if !self.error.is_empty() {
+            ui.colored_label(ui.visuals().error_fg_color, &self.error);
+        }
+        if self.pending.is_some() {
+            ui.weak(tr("正在获取播放地址…"));
+        }
+        let bounds = ui.available_rect_before_wrap();
+        let footer_id = ui
+            .id()
+            .with(("tvbox_player_footer_height", bounds.width().round() as i32));
+        let height = ui
+            .ctx()
+            .data(|data| data.get_temp::<f32>(footer_id))
+            .unwrap_or(100.0)
+            .min(bounds.height());
+        let footer = egui::Rect::from_min_max(
+            egui::pos2(bounds.left(), bounds.bottom() - height),
+            bounds.max,
+        );
+        let footer_result = ui.scope_builder(egui::UiBuilder::new().max_rect(footer), |ui| {
+            ui.separator();
+            settings_ui_impl(
+                ui,
+                &self.project,
+                &self.key,
+                &self.preferences,
+                preview
+                    .playlist_duration()
+                    .map(|_| preview.playlist_position()),
+                preview
+                    .playlist_duration()
+                    .filter(|d| d.is_finite() && *d > 0.0),
+                false,
+            );
+        });
+        let measured = (footer_result.response.rect.height() + 4.0).max(28.0);
+        if (measured - height).abs() > 1.0 {
+            ui.ctx()
+                .data_mut(|data| data.insert_temp(footer_id, measured));
+            ui.ctx().request_repaint();
+        }
+        let middle = egui::Rect::from_min_max(
+            bounds.min,
+            egui::pos2(bounds.right(), (footer.top() - 4.0).max(bounds.top())),
+        );
+        let chosen = ui
+            .scope_builder(egui::UiBuilder::new().max_rect(middle), |ui| {
+                picker(
+                    ui,
+                    &self.movie,
+                    &self.preferences,
+                    &mut self.panel_line,
+                    &mut self.panel_range,
+                    self.pending.is_some(),
+                    false,
+                    false,
+                )
+            })
+            .inner;
+        if let Some((line, episode)) = chosen {
+            self.request(ui.ctx(), line, episode);
+        }
+        ui.allocate_rect(bounds, egui::Sense::hover());
+    }
+    pub(crate) fn render(
+        &mut self,
+        ui: &mut egui::Ui,
+        preview: &mut crate::media_preview::Preview,
+        path: &Path,
+        fullscreen: bool,
+    ) {
+        preview.enable_episode_controls(self.episode > 0);
+        let compact = crate::media_preview::floating::is_window(ui.ctx())
+            && !crate::media_preview::is_fullscreen(ui.ctx());
+        let open = if compact {
+            self.compact_open
+        } else {
+            self.panel_open
+        };
+        if compact && open {
+            crate::media_preview::keep_controls_visible(ui.ctx());
+        }
+        let bounds = ui.available_rect_before_wrap();
+        let controls_visible =
+            !fullscreen || crate::media_preview::fullscreen_controls_visible(ui.ctx());
+        let max_width =
+            if crate::media_preview::floating::is_window(ui.ctx()) || bounds.width() < 640.0 {
+                (bounds.width() - 40.0).max(1.0)
+            } else {
+                (bounds.width() / 3.0 - 6.0).max(1.0)
+            };
+        let min_width = 214.0_f32.min(max_width);
+        self.panel_width = self.panel_width.clamp(min_width, max_width);
+        let animated = ui
+            .ctx()
+            .animate_bool(egui::Id::new(("tvbox_episode_open", path, compact)), open);
+        let panel_width = if animated <= 0.001 {
+            0.0
+        } else {
+            (self.panel_width + 6.0) * animated
+        };
+        let max_height = (bounds.height() - 136.0).max(1.0);
+        let min_height = (settings_height(self.panel_width) + 200.0).min(max_height);
+        let floating_height =
+            (bounds.height() * self.panel_height_ratio).clamp(min_height, max_height);
+
+        let floating = (fullscreen && panel_width > 6.0).then(|| {
+            if compact {
+                return egui::Rect::from_min_max(
+                    bounds.min + egui::vec2(30.0, 48.0),
+                    egui::pos2(
+                        bounds.right() - 12.0,
+                        (bounds.bottom() - 46.0).max(bounds.top() + 80.0),
+                    ),
+                );
+            }
+            egui::Rect::from_center_size(
+                egui::pos2(bounds.right() - panel_width / 2.0, bounds.center().y),
+                egui::vec2(panel_width, floating_height),
+            )
+        });
+        let (now, pointer, moved) = ui.input(|input| {
+            (
+                input.time,
+                input.pointer.hover_pos(),
+                input
+                    .events
+                    .iter()
+                    .any(|event| matches!(event, egui::Event::PointerMoved(_))),
+            )
+        });
+        if moved && pointer.is_some_and(|pos| bounds.contains(pos)) {
+            self.arrow_last_motion = Some(now);
+        }
+        let interactive =
+            controls_visible && self.arrow_last_motion.is_some_and(|last| now - last < 1.0);
+        if let Some(rect) = floating.filter(|_| controls_visible) {
+            ui.ctx().data_mut(|data| {
+                data.insert_temp(
+                    egui::Id::new("media_overlay_exclusion"),
+                    rect.expand2(egui::vec2(24.0, 0.0)),
+                )
+            });
+        }
+        preview.set_overlay_interactive(interactive);
+        preview.set_sidebar_width(if fullscreen { 0.0 } else { panel_width });
+        preview.show(ui, path);
+        ui.ctx()
+            .data_mut(|data| data.remove::<egui::Rect>(egui::Id::new("media_overlay_exclusion")));
+        let player = preview.canvas_rect().unwrap_or(bounds);
+        let panel = if fullscreen {
+            floating
+        } else {
+            preview.sidebar_rect().or_else(|| {
+                (panel_width > 6.0).then(|| {
+                    egui::Rect::from_min_max(
+                        egui::pos2(bounds.right() - panel_width, bounds.top()),
+                        egui::pos2(bounds.right(), bounds.bottom() - 36.0),
+                    )
+                })
+            })
+        };
+        if controls_visible && animated > 0.01 {
+            if let Some(rect) = panel {
+                let mut render = |ui: &mut egui::Ui| {
+                    ui.set_clip_rect(rect.intersect(ui.ctx().screen_rect()));
+                    let divider = egui::Rect::from_min_max(
+                        rect.left_top() - egui::vec2(6.0, 0.0),
+                        rect.left_bottom(),
+                    );
+                    let response = ui.interact(
+                        divider,
+                        ui.id().with("tvbox_panel_resize"),
+                        egui::Sense::drag(),
+                    );
+                    if response.hovered() || response.dragged() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+                    }
+                    if response.dragged() {
+                        self.panel_width = (self.panel_width
+                            - ui.input(|input| input.pointer.delta().x))
+                        .clamp(min_width, max_width);
+                    }
+                    if fullscreen && !compact {
+                        for (edge, sign) in [(0, -1.0), (1, 1.0)] {
+                            let y = if edge == 0 {
+                                rect.top()
+                            } else {
+                                rect.bottom() - 6.0
+                            };
+                            let handle = egui::Rect::from_min_size(
+                                egui::pos2(rect.left() + 6.0, y),
+                                egui::vec2((rect.width() - 12.0).max(1.0), 6.0),
+                            );
+                            let response = ui.interact(
+                                handle,
+                                ui.id().with(("tvbox_panel_height", edge)),
+                                egui::Sense::drag(),
+                            );
+                            if response.hovered() || response.dragged() {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+                            }
+                            if response.dragged() {
+                                self.panel_height_ratio = (floating_height
+                                    + sign * 2.0 * ui.input(|input| input.pointer.delta().y))
+                                .clamp(min_height, max_height)
+                                    / bounds.height().max(1.0);
+                            }
+                        }
+                    }
+                    self.panel(ui, preview);
+                };
+                if fullscreen {
+                    egui::Area::new(egui::Id::new(("tvbox_fullscreen_episodes", path)))
+                        .order(egui::Order::Foreground)
+                        .constrain(false)
+                        .movable(false)
+                        .fixed_pos(rect.min)
+                        .show(ui.ctx(), |ui| {
+                            ui.set_width(rect.width());
+                            egui::Frame::NONE
+                                .fill(ui.visuals().window_fill().gamma_multiply(0.45_f32))
+                                .stroke(egui::Stroke::new(
+                                    1.0_f32,
+                                    ui.visuals()
+                                        .widgets
+                                        .noninteractive
+                                        .fg_stroke
+                                        .color
+                                        .gamma_multiply(0.5_f32),
+                                ))
+                                .inner_margin(egui::Margin {
+                                    left: 14,
+                                    right: 6,
+                                    top: 14,
+                                    bottom: 14,
+                                })
+                                .corner_radius(egui::CornerRadius {
+                                    nw: 30,
+                                    ne: 0,
+                                    sw: 30,
+                                    se: 0,
+                                })
+                                .show(ui, |ui| {
+                                    let size = (rect.size() - egui::vec2(20.0, 28.0))
+                                        .max(egui::vec2(1.0, 1.0));
+                                    ui.set_min_size(size);
+                                    ui.set_max_size(size);
+                                    render(ui);
+                                });
+                        });
+                } else {
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(rect), render);
+                }
+            }
+        }
+        let arrow = if let Some(rect) = floating {
+            egui::Rect::from_center_size(
+                egui::pos2(rect.left() - 12.0, rect.center().y),
+                egui::vec2(24.0, 60.0),
+            )
+        } else {
+            preview.overlay_rect().unwrap_or_else(|| {
+                egui::Rect::from_center_size(
+                    egui::pos2(player.right() - 12.0, player.center().y),
+                    egui::vec2(24.0, 60.0),
+                )
+            })
+        };
+        if interactive && pointer.is_some_and(|pos| player.contains(pos) || arrow.contains(pos)) {
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+            egui::Area::new(egui::Id::new(("tvbox_episode_toggle", path)))
+                .order(egui::Order::Foreground)
+                .fixed_pos(arrow.min)
+                .show(ui.ctx(), |ui| {
+                    let response = ui.add_sized(
+                        arrow.size(),
+                        egui::Button::new("").fill(egui::Color32::from_black_alpha(110)),
+                    );
+                    let icon = egui::Rect::from_center_size(
+                        response.rect.center(),
+                        egui::vec2(18.0, 18.0),
+                    );
+                    crate::icons::paint(
+                        ui,
+                        if open {
+                            crate::icons::Icon::ChevronRight
+                        } else {
+                            crate::icons::Icon::ChevronLeft
+                        },
+                        icon,
+                        egui::Color32::WHITE,
+                    );
+                    if response
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text(tr(if open {
+                            "收起播放列表"
+                        } else {
+                            "展开播放列表"
+                        }))
+                        .clicked()
+                    {
+                        if compact {
+                            self.compact_open = !self.compact_open;
+                        } else {
+                            self.panel_open = !self.panel_open;
+                        }
+                    }
+                });
+        }
+        if !self.history_recorded && preview.playlist_playing() {
+            self.history_recorded = true;
+            {
+                let mut preferences = self.preferences.lock().unwrap_or_else(|e| e.into_inner());
+                preferences.watched = true;
+                preferences.watched_line = self.line;
+                preferences.watched_episode = self.episode;
+                preferences.watched_name = lines(&self.movie)
+                    .get(self.line)
+                    .and_then(|(_, episodes)| episodes.get(self.episode))
+                    .map(|(name, _)| name.clone())
+                    .unwrap_or_default();
+            }
+            queue(
+                ui.ctx(),
+                &self.project,
+                &self.key,
+                &self.preferences,
+                Some(SavedMovie {
+                    site: self.site.key.clone(),
+                    site_name: self.site.name.clone(),
+                    movie: self.movie.clone(),
+                }),
+            );
+        }
+        let next = preview.take_playlist_next();
+        let previous = preview.take_playlist_previous();
+        let ended = preview.take_playlist_end();
+        if self.pending.is_some() {
+            preview.pause();
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(100));
+            return;
+        }
+        if next {
+            preview.pause();
+            self.request(ui.ctx(), self.line, self.episode + 1);
+            return;
+        }
+        if previous && self.episode > 0 {
+            preview.pause();
+            self.request(ui.ctx(), self.line, self.episode - 1);
+            return;
+        }
+        if self.finished || preview.playlist_failed() {
+            return;
+        }
+        let action = advance(
+            &read_preferences(&self.preferences),
+            preview.playlist_duration(),
+            preview.playlist_position(),
+            preview.playlist_playing(),
+            ended,
+        );
+        if action != Advance::Invalid && self.error == tr("片头片尾设置无效，请检查秒数与媒体时长")
+        {
+            self.error.clear();
+        }
+        match action {
+            Advance::Intro(position) => preview.playlist_seek(ui.ctx(), path, position),
+            Advance::Next => {
+                preview.pause();
+                self.finished = true;
+                self.request(ui.ctx(), self.line, self.episode + 1);
+            }
+            Advance::Invalid => {
+                preview.pause();
+                self.error = tr("片头片尾设置无效，请检查秒数与媒体时长").into();
+            }
+            Advance::Wait => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn numeric_labels_use_episode_numbers_inside_source_filenames() {
+        assert_eq!(episode_number("[1010.0MB]200x.mp4【T /200-237】", 0), 200);
+        assert_eq!(episode_number("[1.7GB]240 4K.mkv【Folder】", 0), 240);
+        assert_eq!(episode_number("第02集", 9), 2);
+        assert_eq!(episode_number("S01E12", 0), 12);
+        assert_eq!(episode_number("【3】第三个故事", 0), 3);
+        assert_eq!(episode_number("预告片", 4), 5);
+    }
+    #[test]
+    fn per_series_key_includes_site_and_id() {
+        assert_ne!(key("a", "1"), key("a", "2"));
+        assert_ne!(key("a", "1"), key("b", "1"));
+        assert_ne!(key("a:b", "c"), key("a", "b:c"));
+    }
+    #[test]
+    fn skip_and_advance_boundaries() {
+        let p = Preferences {
+            enabled: true,
+            intro: 10.0,
+            outro: 20.0,
+            ..Default::default()
+        };
+        assert_eq!(
+            advance(&p, Some(100.0), 0.0, true, false),
+            Advance::Intro(10.0)
+        );
+        assert_eq!(advance(&p, Some(100.0), 79.0, true, false), Advance::Wait);
+        assert_eq!(advance(&p, Some(100.0), 80.0, true, false), Advance::Next);
+        assert_eq!(advance(&p, Some(100.0), 80.0, false, false), Advance::Wait);
+        assert_eq!(advance(&p, Some(30.0), 0.0, true, false), Advance::Invalid);
+        assert_eq!(advance(&p, None, 100.0, true, false), Advance::Wait);
+        assert_eq!(advance(&p, None, 100.0, false, true), Advance::Next);
+    }
+    #[test]
+    fn episode_parser_keeps_order_and_lines() {
+        let movie = Movie {
+            vod_play_from: "A$$$B".into(),
+            vod_play_url: "第一集$id1#第二集$id2$$$正片$id3".into(),
+            ..Default::default()
+        };
+        let parsed = lines(&movie);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].1[1], ("第二集".into(), "id2".into()));
+        assert_eq!(parsed[1].0, "B");
+    }
+}

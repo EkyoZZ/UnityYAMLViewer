@@ -63,4 +63,28 @@
 
 ## 結果與結束代碼
 
-兩個指令均輸出逐檔 JSON。結束代碼 0 表示無失敗，1 表示檔案失敗，2 表示參數或報告錯誤。PowerShell 可用 `Start-Process -Wait -PassThru` 等候並取得結束代碼。
+`pngopt` 與 `slice9` 輸出逐檔 JSON。結束代碼 0 表示無失敗，1 表示檔案失敗，2 表示參數或報告錯誤。PowerShell 可用 `Start-Process -Wait -PassThru` 等候並取得結束代碼。
+
+## 批次 Clip 關鍵影格最佳化
+
+預設原位取代，不建立備份。支援單檔、多檔及目錄混用，--recursive 掃描子目錄，去重並略過連結。--report-dir 可選且必須是新目錄，預設建立時間戳報告目錄；--output 僅為報告目錄別名，不輸出資源副本。--in-place 可選，預設已原位處理。誤差預設 0.001，有限範圍 0–1000，每檔最多 64 MiB。
+
+沿用既有 .anim 與二進位 FBX 最佳化，處理全部 Take 並統計拆分 Clip。共用或不支援曲線保留。先寫同目錄暫存檔並讀回、核對來源與元檔後取代；.meta 與 GUID 不變，無減鍵不重寫。失敗後繼續，完成的取代不回復。
+
+report.json 和 UTF-8 BOM report.csv 記錄前後鍵數、刪除量、誤差、前後大小及節省量（負數代表變大）。重疊 Clip 和 CSV 重複檔案指標不可相加；大小不含 .meta。退出碼 0 成功、1 檔案失敗且報告已寫、2 參數／目錄發現／報告錯誤。PowerShell 用 Start-Process -Wait -PassThru 等待。詳見 docs/command-line.md。
+
+`clipopt <file-or-directory> [...] [--recursive] [--tolerance <number>] [--report-dir <new-directory>] [--export-dir <directory>]`
+
+```powershell
+.\unity_yaml_viewer.exe clipopt "Walk.anim"
+```
+
+```powershell
+.\unity_yaml_viewer.exe clipopt "Walk.anim" "Hero.fbx" "Enemy.fbx"
+```
+
+```powershell
+.\unity_yaml_viewer.exe clipopt "Assets\Animations" --recursive --tolerance 0.001 --report-dir "Reports\new-run"
+```
+
+可用 --export-dir DIRECTORY 輸出副本，來源與元檔不變，不能與 --in-place 同用。目標目錄可已存在，檔名加序號且不覆蓋同名檔；副本元檔移除 GUID 供 Unity 重建。--output 仍只指定報告目錄。

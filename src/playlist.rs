@@ -299,7 +299,7 @@ fn shuffle_order(count:usize,current:usize,first:bool,random:&mut u64)->Vec<usiz
 pub struct Session {
     entries:Vec<Entry>, state:State, current:usize, preview:Option<Preview>, identity:Option<crate::media_history::Identity>,
     saved:Instant, error:Option<String>, last_prompt:bool, finished:bool, dirty:bool, scroll_current:bool,
-    arrow_last_motion:Option<f64>,ctx:Option<egui::Context>,writes:Vec<std::sync::mpsc::Receiver<Result<(),String>>>, document_identity:Option<crate::media_history::Identity>, initial_pending:bool, shuffle:Vec<usize>, shuffle_started:bool, random:u64, edit:bool, drag:Option<usize>,
+    compact_open:bool,arrow_last_motion:Option<f64>,ctx:Option<egui::Context>,writes:Vec<std::sync::mpsc::Receiver<Result<(),String>>>, document_identity:Option<crate::media_history::Identity>, initial_pending:bool, shuffle:Vec<usize>, shuffle_started:bool, random:u64, edit:bool, drag:Option<usize>,
     header:String,tv:iptv::View,tv_stale:bool,logos:iptv::Logos,source_choices:HashMap<String,PathBuf>,
     save_as:Option<(PathBuf,Option<crate::media_history::Identity>)>,saved_copy:Option<PathBuf>,
 }
@@ -319,7 +319,7 @@ impl Session {
         if state_path(path).is_none_or(|settings| !settings.exists()) && entries.iter().any(|entry|remote_reference(&entry.path)) { state.numbers=false; }
         let preview=available(&entries[current].path).then(||entry_preview(&entries[current].path,state.position,!state.completed));
         let error=if !available(&entries[current].path){Some(unavailable_error(&entries[current].path))}else if changed{Some(error("上次播放条目已移除，已选择第一项"))}else{None};
-        Ok(Self {header,tv,tv_stale:false,logos:Default::default(),source_choices:HashMap::new(),save_as:None,saved_copy:None,arrow_last_motion:None,ctx:None,writes:Vec::new(),document_identity:crate::media_history::Identity::read(path),entries,state,current,preview,identity,saved:Instant::now(),error,last_prompt:false,finished:false,dirty:false,scroll_current:true,initial_pending:true,shuffle:Vec::new(),shuffle_started:false,random:std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64,edit:false,drag:None})
+        Ok(Self {header,tv,tv_stale:false,logos:Default::default(),source_choices:HashMap::new(),save_as:None,saved_copy:None,compact_open:false,arrow_last_motion:None,ctx:None,writes:Vec::new(),document_identity:crate::media_history::Identity::read(path),entries,state,current,preview,identity,saved:Instant::now(),error,last_prompt:false,finished:false,dirty:false,scroll_current:true,initial_pending:true,shuffle:Vec::new(),shuffle_started:false,random:std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64,edit:false,drag:None})
     }
     pub fn has_video(&self)->bool {self.preview.as_ref().filter(|p|p.playlist_duration().is_some()).map_or(!audio(&self.entries[self.current].path),Preview::has_video)}
     pub fn request_playback(&mut self){if let Some(p)=&mut self.preview{p.request_playback();self.finished=false;self.initial_pending=true;self.state.completed=false;}}
@@ -456,6 +456,22 @@ impl Session {
         }
     }
     fn panel(&mut self,ui:&mut egui::Ui,path:&Path){
+        if crate::media_preview::floating::is_window(ui.ctx()) && !crate::media_preview::is_fullscreen(ui.ctx()) {
+            let mut select=None;
+            let columns=(ui.available_width()/54.0).floor().max(1.0) as usize;
+            egui::ScrollArea::vertical().auto_shrink([false,false]).id_salt(("floating_playlist_numbers",path)).show(ui,|ui|{
+                egui::Grid::new(("floating_playlist_grid",path)).spacing([4.0,4.0]).show(ui,|ui|{
+                    for (index,item) in self.entries.iter().enumerate(){
+                        let response=ui.add_sized([50.0,44.0],egui::Button::new((index+1).to_string()).selected(index==self.current));
+                        if response.on_hover_text(entry_tooltip(item)).clicked(){select=Some(index);}
+                        if (index+1)%columns==0{ui.end_row();}
+                    }
+                });
+            });
+            if let Some(index)=select {self.shuffle.clear();self.shuffle_started=false;self.switch(index,path);}
+            return;
+        }
+
         self.refresh_tv();
         ui.add_space(8.0);
         ui.horizontal(|ui|{let name=crate::remote_file::file_label(path);let width=(ui.available_width()-28.0-ui.spacing().item_spacing.x).max(1.0);ui.add_sized([width,ui.spacing().interact_size.y],egui::Label::new(&name).halign(egui::Align::Min).truncate()).on_hover_text(name);ui.menu_image_button(egui::Image::new(egui::include_image!("../assets/icons/wrench.svg")).fit_to_exact_size(egui::vec2(16.0,16.0)).tint(ui.visuals().text_color()),|ui|{
@@ -480,7 +496,8 @@ impl Session {
         }
         let is_audio=self.preview.as_ref().filter(|p|p.playlist_duration().is_some()).map_or(audio(&self.entries[self.current].path),|p|!p.has_video());
         if !is_audio && !self.tv.detected {ui.horizontal(|ui|{ui.label(tr("显示方式"));ui.selectable_value(&mut self.state.numbers,true,tr("编号"));ui.selectable_value(&mut self.state.numbers,false,tr("名称"));});}
-        let bottom=if self.tv.detected{0.0}else if is_audio{40.0}else{130.0};
+        let footer_id=ui.id().with(("playlist_footer_height",path,is_audio,ui.available_width().round() as i32));
+        let bottom=if self.tv.detected{0.0}else{ui.ctx().data(|data|data.get_temp::<f32>(footer_id)).unwrap_or(if is_audio{40.0}else{104.0})};
         let mut select=None;let mut remove=None;let mut reorder=None;
         egui::ScrollArea::vertical().auto_shrink([false,true]).id_salt(("playlist_entries",path)).max_height((ui.available_height()-bottom).max(50.0)).show(ui,|ui|{
             if !is_audio && self.state.numbers && !self.edit {
@@ -518,6 +535,7 @@ impl Session {
         if let Some(index)=remove {if self.entries.len()>1{if index==self.current{let next=if index+1<self.entries.len(){index+1}else{index-1};if !self.switch(next,path){return;}}self.entries.remove(index);if self.current>index{self.current-=1;}self.dirty=true;self.tv_stale=true;self.shuffle.clear();self.shuffle_started=false;}}
         if self.tv.detected{return;}
         ui.add_space((ui.available_height()-bottom).max(0.0));
+        let footer_top=ui.cursor().top();
         ui.separator();
         if is_audio {ui.horizontal(|ui|{ui.label(tr("播放模式"));egui::ComboBox::from_id_salt(("playlist_mode",path)).selected_text(tr(["顺序播放","随机播放","单曲循环"][self.state.mode as usize])).show_ui(ui,|ui|{for (i,name) in ["顺序播放","随机播放","单曲循环"].iter().enumerate(){if ui.selectable_value(&mut self.state.mode,i as u8,tr(name)).changed(){self.shuffle.clear();self.shuffle_started=false;}}});});}
         else {
@@ -538,18 +556,23 @@ impl Session {
             });
             ui.small(tr("仅对当前列表生效"));
         });}
+        let measured=(ui.cursor().top()-footer_top+3.0).max(24.0);
+        if (measured-bottom).abs()>1.0 {ui.ctx().data_mut(|data|data.insert_temp(footer_id,measured));ui.ctx().request_repaint();}
     }
     pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,fullscreen:bool){
         self.refresh_tv();
         self.ctx=Some(ui.ctx().clone());
         self.poll_writes();
         let old_settings=(self.state.mode,self.state.numbers,self.state.episodes,self.state.intro.clone(),self.state.outro.clone(),self.state.open,self.state.width,self.state.height_ratio);
+        let compact=crate::media_preview::floating::is_window(ui.ctx()) && !crate::media_preview::is_fullscreen(ui.ctx());
+        let open=if compact{self.compact_open}else{self.state.open};
+        if compact&&open{crate::media_preview::keep_controls_visible(ui.ctx());}
         let controls_visible=!fullscreen||crate::media_preview::fullscreen_controls_visible(ui.ctx());
         let bounds=ui.available_rect_before_wrap();
-        let max_width=(bounds.width()/3.0-6.0).max(1.0);
+        let max_width=if crate::media_preview::floating::is_window(ui.ctx()) || bounds.width()<640.0 {(bounds.width()-40.0).max(1.0)}else{(bounds.width()/3.0-6.0).max(1.0)};
         let min_width=214.0_f32.min(max_width);
         self.state.width=self.state.width.clamp(min_width,max_width);
-        let animated=ui.ctx().animate_bool(egui::Id::new(("playlist_open",path)),self.state.open);
+        let animated=ui.ctx().animate_bool(egui::Id::new(("playlist_open",path,compact)),open);
         let panel_width=if animated<=0.001{0.0}else{(self.state.width+6.0)*animated};
         let media_path=self.entries[self.current].path.clone();
         let was_playing=self.preview.as_ref().is_some_and(Preview::playlist_playing);
@@ -564,7 +587,8 @@ impl Session {
         let min_height=240.0_f32.min(max_height);
         let ratio=if self.state.height_ratio.is_finite(){self.state.height_ratio}else{0.5};
         let floating_height=(bounds.height()*ratio).clamp(min_height,max_height);
-        let floating_rect=(fullscreen&&panel_width>6.0).then(||egui::Rect::from_center_size(egui::pos2(bounds.right()-panel_width/2.0,bounds.center().y),egui::vec2(panel_width,floating_height)));
+
+        let floating_rect=(fullscreen&&panel_width>6.0).then(||if compact{egui::Rect::from_min_max(bounds.min+egui::vec2(30.0,48.0),egui::pos2(bounds.right()-12.0,(bounds.bottom()-46.0).max(bounds.top()+80.0)))}else{egui::Rect::from_center_size(egui::pos2(bounds.right()-panel_width/2.0,bounds.center().y),egui::vec2(panel_width,floating_height))});
         let playback_bounds=ui.available_rect_before_wrap();
         if let Some(rect)=floating_rect.filter(|_|controls_visible){ui.ctx().data_mut(|data|data.insert_temp(egui::Id::new("media_overlay_exclusion"),rect.expand2(egui::vec2(24.0,0.0))));}
         if let Some(p)=&mut preview{p.set_overlay_interactive(self.arrow_last_motion.is_some_and(|last|arrow_now-last<1.0)&&controls_visible);p.set_sidebar_width(if fullscreen{0.0}else{panel_width});p.show(ui,&media_path);}else{ui.label(tr("列表中的媒体文件不存在"));}
@@ -582,7 +606,7 @@ impl Session {
                 if handle.hovered()||handle.dragged(){ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);}
                 if handle.dragged(){self.state.width=(self.state.width-ui.input(|i|i.pointer.delta().x)).clamp(min_width,max_width);}
                 
-                if fullscreen{
+                if fullscreen&&!compact{
                     for (edge,sign) in [(0,-1.0),(1,1.0)]{
                         let y=if edge==0{panel_rect.top()}else{panel_rect.bottom()-6.0};
                         let resize=egui::Rect::from_min_size(egui::pos2(panel_rect.left()+6.0,y),egui::vec2((panel_rect.width()-12.0).max(1.0),6.0));
@@ -611,8 +635,8 @@ impl Session {
         if arrow_visible{egui::Area::new(egui::Id::new(("playlist_toggle",path))).order(egui::Order::Foreground).fixed_pos(arrow.min).show(ui.ctx(),|ui|{
             let response=ui.add_sized(arrow.size(),egui::Button::new("").fill(egui::Color32::from_black_alpha(110)));
             let icon_rect=egui::Rect::from_center_size(response.rect.center(),egui::vec2(18.0,18.0));
-            crate::icons::paint(ui,if self.state.open{crate::icons::Icon::ChevronRight}else{crate::icons::Icon::ChevronLeft},icon_rect,egui::Color32::WHITE);
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr(if self.state.open{"收起播放列表"}else{"展开播放列表"})).clicked(){self.state.open=!self.state.open;self.scroll_current=self.state.open;}
+            crate::icons::paint(ui,if open{crate::icons::Icon::ChevronRight}else{crate::icons::Icon::ChevronLeft},icon_rect,egui::Color32::WHITE);
+            if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr(if open{"收起播放列表"}else{"展开播放列表"})).clicked(){if compact{self.compact_open=!self.compact_open;}else{self.state.open=!self.state.open;}self.scroll_current=if compact{self.compact_open}else{self.state.open};}
         });
         }
         let mut advance=false;let is_audio=self.preview.as_ref().filter(|p|p.playlist_duration().is_some()).map_or(audio(&media_path),|p|!p.has_video());
@@ -759,9 +783,12 @@ impl Lists {
     pub fn show_creator(&mut self,ui:&mut egui::Ui,path:&Path,preview:&mut Preview){
         let protected=self.dirty_paths();let creator=self.creators.entry(path.to_owned()).or_insert_with(||Creator::new(path));creator.protected=protected;creator.show(ui,path,preview);
     }
-    pub fn pause_except(&mut self,except:Option<&Path>){for(path,s)in &mut self.sessions{if Some(path.as_path())!=except{s.deactivate(path);}}}
+    pub fn pause_except(&mut self,except:Option<&Path>){for(path,s)in &mut self.sessions{if Some(path.as_path())!=except{if let Some(p)=&mut s.preview{p.suspend_tab();}s.save(path);}}}
+    pub fn expire_inactive(&mut self,ctx:&egui::Context){for session in self.sessions.values_mut(){if let Some(player)=&mut session.preview{player.expire_inactive(ctx);}}}
+    pub fn stop_all(&mut self){for(path,session)in &mut self.sessions{session.deactivate(path);}}
     pub fn pause_path(&mut self,path:&Path){if let Some(session)=self.sessions.get_mut(path){session.deactivate(path);}}
     pub fn pause_floating(&mut self,path:&Path){if let Some(session)=self.sessions.get_mut(path){if let Some(preview)=&mut session.preview{preview.pause_floating();}session.save(path);}}
+    pub fn pause_for_boss(&mut self,path:&Path)->bool{if let Some(session)=self.sessions.get_mut(path){let resume=session.preview.as_mut().is_some_and(Preview::pause_for_boss);session.save(path);resume}else{false}}
     pub fn contains(&self,path:&Path)->bool{self.sessions.contains_key(path)}
     pub fn native_video_size(&self,path:&Path)->Option<egui::Vec2>{self.sessions.get(path)?.preview.as_ref()?.native_video_size()}
     pub fn playback_title(&self,path:&Path)->Option<String>{

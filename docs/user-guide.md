@@ -8,6 +8,19 @@
 
 ## 中文
 
+### 影视工程（.utvbox）
+
+1. 选择“文件 → 新建TvBox”，保存 `.utvbox` 文件；保存后自动进入独立影视页签。已有同名文件不会被新建操作覆盖。
+2. 在“订阅设置”下载 Node.js 组件，或选择现有 Node.js 22 及以上程序。粘贴 CatPaw `.js.md5`／`.js` 订阅地址，或提供公开展示 JS 订阅的接口导航地址，再点击“导入订阅”。
+3. 点击分类前的“站点：当前名称”展开选择：默认 4 列、窄窗口 3 列，可在弹层顶部模糊搜索定位站点。选择分类，或搜索影片；打开影片详情后选择线路与集数，使用现有网络播放器播放。需要账号等源侧配置时，可打开“源配置中心”；配置完成后刷新订阅。
+4. 收藏、观看历史及成功加载的站点／分类／页码／搜索状态自动写入工程。每次重新打开工程检查订阅更新；刷新失败使用上次启动成功且校验有效的缓存，并显示提示。刷新期间保留已显示内容，取得有效结果后才替换，失败时在顶部显示“更新失败”；搜索位于顶部右侧。分类栏固定在海报区上方，列表滚动到底部自动读取下一页；分类、聚合搜索、收藏和历史使用虚拟海报网格，仅绘制可见行并请求可见图片，图片最多 4 个并发、缓存最多 200 张。海报使用 2:3 圆角卡片，按原比例居中裁切，片名与评分叠加显示。工程保留输入地址与实际订阅地址。
+5. 在“设置默认打开程序…”中关联 `.utvbox` 后，双击工程即可进入本程序的影视页签；程序已运行时交给现有实例处理。也支持拖入、文件打开与最近记录。
+
+只接入 CatPaw Node 服务协议，不执行网页内的 JavaScript 来发现链接；按浏览器 UA 获取导航页，并提取公开的 JS 订阅地址。多个候选无法唯一识别时需要直接粘贴播放器订阅。安卓 JSON／JAR、普通 JS Spider、网页嗅探／解析和独立直播导入暂不支持，也不保证全部站点可播放。
+
+Node.js 从官方发行包下载并核对 SHA-256，保留许可文件；订阅脚本与伴随配置核对各自的 MD5。组件、脚本缓存和源侧数据存放在独立组件目录，工程文件不包含 Node.js 或脚本本体。缓存损坏时拒绝执行；移动工程或更改输入订阅地址后会使用新的本地缓存目录。关闭或刷新工程时，已打开的播放页签继续持有所需服务，最后一个使用者关闭后结束进程。每部剧按“站点＋剧集 ID”独立保存跳过片头／片尾秒数，数字网格默认显示编号，可切换名称；播放页提供同一剧集页签、上一集／下一集及结束自动连播，时长已知且设置有效时跳过片头片尾，也可用当前时间设置。设置即时生效并自动保存。历史按实际开始播放的时间移到最前，同剧不同站点独立保留；每张历史卡片顶部显示站点，右上角 × 删除该条历史，保留收藏和跳过设置。剧集显示“上次看到第…集”，暂不恢复精确播放秒数。影片搜索同时查询支持搜索的站点，当前站点优先，并发返回结果；左侧可选择全部或按站点筛选，海报顶部显示来源。筛选及滚动不丢失其他站点结果。搜索框聚焦时下方自动展示建议面板：历史搜索及源提供的热搜／热门分类影片均为按文字长度自适应并自动换行的按钮，点击即填入搜索；搜索历史按最近使用排序并保存最多 20 条。无法获取的热门分组隐藏，不额外接入第三方榜单。
+
+
 **Unity YAML Viewer** 是一个面向 Unity 文本序列化资源的桌面工具。它将 `.prefab`、`.unity`、`.asset` 等 YAML 文件解析为更易理解的层级和 Inspector 视图，帮助你在不打开 Unity 编辑器时检查资源内容。
 
 项目现已支持**属性编辑**：通过 Inspector 控件修改已识别的值，确认保存后写回原文件。类型校验、引用保护和精确片段写回帮助减少手动编辑 YAML 时的缩进、引用或格式损坏问题。
@@ -84,6 +97,8 @@
 - GPU 场景预览首次渲染完成后，鼠标离开画面或程序失去焦点时冻结最后一帧，返回后恢复；冻结画面在窗口缩放时保持比例。
 - Spine 3.8 独立骨骼预览：动画、皮肤、多轨播放、速度、时间轴、缩放和平移。
 - FBX 关键帧优化可在误差阈值内减少恒定／保持值曲线的冗余键，无法安全线性化的跳变保留；只读密集时间轴缓存分组并合并屏幕像素上的重复绘制，原始键与数值保留。
+- 在文件菜单最下方打开“Clip批量优化”，可直接拖入多个目录和 .anim／FBX 文件，也可在模型“动作”区点击“批量优化”加入已加载动作。左侧各目录独立成树，不补共同父级，目录排在单独文件前；文件名后后台预读显示关键帧总量和文件大小（KB／MB 等），窄列表可拉宽或横向滚动，悬停可查看完整信息。勾选递归后才处理子目录。当前处理文件自动展开、高亮并定位，手动单选其他文件不改变处理任务。
+- 右侧显示当前文件、已完成／总数、失败数、总耗时和持续追加的减键及大小结果；文件名为蓝色，优化前红色、优化后绿色，大小自动使用 KB／MB 等单位。可关闭“跟随最新进度”阅读已有记录。单选文件后下方显示源文件只读时间轴，标题、文件名与动作下拉同行；此处没有模型预览，不显示播放控件，支持手动定位、缩放与关键帧／曲线查看。FBX 可切换 Take／拆分 Clip，本 GUI 内单独或批量原位保存后，相关模型预览的当前动作与时间轴会自动重载，保留动作选择、播放位置和播放／暂停状态；旧优化草稿及左右对比失效，需重新生成。另存不会改动原动作，GUI 外 CLI 保存不自动通知此窗口。后台确认整个文件无可预览关键帧后，列表灰显保留；当前 Clip 为空时显示提示并保留其他动作的切换。默认原位替换，确认后执行；勾选“输出到其他目录”后点 `...` 选择目录，下一行显示地址，未设置时红字提示并禁止开始。另存保留源文件，副本文件名加序号且不覆盖同名文件，副本元文件让 Unity 重新生成 GUID。
 - 外部 FBX 动作可匹配骨架外层分组不同的同骨架文件；内部路径须唯一且保持对应，不支持任意重命名或通用骨架重定向。
 - 从模型预览进入绘画时继承全部材质槽贴图；手动加载完成后当前槽即时刷新。同一贴图文件的材质槽共用图层、修改状态与撤销，切换不会复制草稿；给一槽换成其他贴图才分开。绘画窗口的 Model 画布与 Image 共用预览背景选择，Model棋盘格亮度与主模型预览一致，棋盘格／自定义颜色只显示在贴图透明区域及模型外，不写入贴图和导出。预览背景调色即时生效，无需取消／确定；关闭调色窗口保留颜色，背景随工程保存。材质槽旁的齿轮设置可切换当前槽的透明／不透明、双面／单面，默认透明双面；单面预览不对被剔除的背面投射笔迹。模式在当前模型会话按槽保留，重新加载模型恢复默认，不作为贴图撤销记录。
 - 模型预览与模型绘画可沿横向和纵向连续旋转，经过顶部／底部仍可继续拖动；旋转到倒置方向时保持连续，不自动纠正为正立。平移、缩放和重置视角入口不变，固定 XY 视图仍不旋转。
@@ -212,6 +227,19 @@ cargo check
 
 ## English
 
+### Film projects (.utvbox)
+
+1. Choose “File → New TvBox” and save a `.utvbox` file. It opens in its own film tab. Creation refuses to overwrite an existing file.
+2. Download the Node.js component under Subscription settings, or select an existing Node.js 22+ executable. Import a CatPaw `.js.md5`/`.js` subscription, or a directory URL that publicly lists one.
+3. Open “Sites: current name” before the categories to choose a site in four columns (three in narrower windows), with instant fuzzy search at the top of the popup. Browse categories or search for films, then choose an episode and playback source in the details view. Playback uses the existing network player. Use Source configuration for source-specific accounts or settings, then refresh the subscription.
+4. Favorites, film history and successfully loaded site/category/page/search state save automatically in the project. Every project reopen checks for updates. Failed updates use the last successfully started, checksum-valid cached version and display a notice. Existing content stays visible until valid replacement data arrives; failures show “Update failed” in the top bar, with search on its right. Categories remain above the poster scroller. Scrolling near the end fetches the next page automatically; category, aggregate-search, favorite and history grids render visible rows only, with up to four concurrent poster requests and 200 cached textures. Rounded 2:3 poster cards crop images proportionally, with title and rating overlays. Both the input address and resolved subscription are retained.
+5. Associate `.utvbox` through “Set default apps…” to open film tabs by double-clicking a project. An existing app instance handles subsequent opens. Drag-and-drop, Open and recent files also work.
+
+Only the CatPaw Node service protocol is supported. Link discovery fetches directory pages with a browser user agent and reads public subscription URLs without executing page JavaScript. Paste a direct player subscription if multiple candidates are ambiguous. Android JSON/JAR, ordinary JS spiders, webpage sniffing/resolution and separate live-TV imports are unsupported. Individual sites may still be unavailable.
+
+Node.js is downloaded from its official distribution with SHA-256 verification and its license retained. The subscription script and companion config each undergo MD5 verification. Runtime components, source data and caches live in the separate component directory; the project does not embed them. Corrupt caches are rejected. Moving the project or changing its input subscription uses a new cache directory. Playback tabs retain their service when the project closes or refreshes; the process ends after the final owner closes. Each series stores separate intro/outro skip times under its site and series ID. Episode grids default to numbers with a name option. A single series tab supports previous/next episodes and automatic advance; known durations and valid skip times are required to skip intros/outros, with current-time shortcuts. Settings apply and save immediately. History moves a film to the front when playback actually starts, keeps different sites separate, and shows a site badge, last watched episode and a close button that removes only the history entry. Favorites and skip settings remain. Exact playback-time resume is not implemented. Film searches query supported sites concurrently, prioritizing the current site. The result view provides all-sites/site filtering on the left and source badges on posters, retaining other site results. Focusing the search box opens a suggestion panel with naturally sized, wrapping text buttons for the 20 most recently used queries and available source-provided hot words or popular categories. Click a suggestion to search immediately. Unavailable groups stay hidden; no third-party chart service is added.
+
+
 **Unity YAML Viewer** is a desktop tool for Unity text-serialized assets. It parses YAML files such as `.prefab`, `.unity`, and `.asset` into a more approachable hierarchy and Inspector view, making it easier to inspect assets without opening the Unity Editor.
 
 The project now supports **property editing**: change recognized values through Inspector controls and save them back to the original file. Type validation, reference protection, and targeted text updates help reduce indentation, reference, and formatting errors from manual YAML editing.
@@ -284,6 +312,8 @@ The project now supports **property editing**: change recognized values through 
 - GPU scene previews complete their first render, then freeze when the pointer leaves the canvas or the app loses focus; returning resumes updates. Frozen images retain their aspect ratio on resize.
 - Standalone Spine 3.8 previews with animation, skins, multiple tracks, playback speed, timeline, zoom and pan.
 - FBX key optimization reduces redundant constant/hold keys within the tolerance while retaining discontinuities that cannot be safely linearized. Dense read-only timelines cache groups and merge duplicate marker drawing within a screen pixel, preserving source keys and values.
+- Open **Batch Clip optimization** at the bottom of the File menu, drag in multiple directories and .anim/FBX files, or add loaded actions through **Batch optimization** in the model Actions area. Each chosen directory is an independent tree root, without inferred common ancestors; directories precede standalone files. Keyframe totals and file sizes (KB/MB and other appropriate units) are read in the background and shown after filenames. Widen the pane, scroll horizontally or hover to read the full details. Enable recursive scanning to process subdirectories. The current file is expanded, highlighted and located automatically; manually selecting another file does not change the job.
+- The right pane shows the current file, completed/total and failed counts, elapsed time, and appends keyframe/size results as files finish. Filenames are blue, before values red and after values green; sizes use KB/MB and other suitable units. Disable **Follow latest progress** to read earlier entries. Selecting a file opens its source read-only timeline below, with its title, filename and Clip selector on one row. This panel has no model preview or playback controls; it supports manual positioning, zooming and keyframe/curve inspection. It supports FBX Take/split-Clip selection and automatic reload after in-place GUI saves, including single and batch optimization. The model preview retains its selected action, time and playing/paused state; obsolete drafts and comparisons are invalidated. Export leaves source actions unchanged, and saves in a separate CLI process do not notify this window. Files confirmed to have no previewable keys are dimmed but retained; an empty Clip shows a message and keeps other Clip choices available. In-place replacement is the default and requires confirmation. Check **Export to another directory**, click `...`, and read the chosen path on the next line; an unset path shows a red warning and disables Start. Export preserves sources, prefixes output names with processing order, never overwrites existing files and allows Unity to regenerate copied metadata GUIDs.
 - External FBX animations can match the same skeleton under different outer containers. Internal paths must remain unique and correspond; arbitrary renaming and general skeleton retargeting are not supported.
 - Opening Model painting inherits all material-slot texture bindings, and manual replacement refreshes the current slot immediately. Slots referencing the same file share layers, changes and undo; switching slots keeps the same draft. Assigning a different texture separates that slot. The Model checkerboard matches the main model preview; its checkerboard/custom background selection is shared with Image without baking it into textures or exports. Background color edits apply immediately without confirmation; closing the palette keeps the color, and the project stores the background. The gear next to the material slot selects transparent/opaque and double-sided/single-sided preview for that slot (transparent and double-sided by default). Culled back faces do not receive painting hits. Modes persist per slot for the current model session, reset when reloading the model and do not enter texture undo history.
 - Model previews and model painting rotate continuously on both axes, including through the top, bottom and upside-down orientations. Pan, zoom and view reset remain available; fixed XY views do not rotate.
@@ -1476,3 +1506,55 @@ With Direct Selection, click an anchor or drag a box from outside an anchor to s
 摄像头、麦克风列表显示设备名称，可选择“无”。麦克风选“无”或设备不存在时，“录制麦克风”自动取消并禁用。连接设备后点击扫描，再选择设备并勾选录制；不会自动改用其他麦克风。开始录制前会再次检查设备。系统声音由独立开关控制。
 
 Camera and microphone lists show friendly device names and offer None. Choosing None or losing the selected microphone disables microphone recording. After connecting a device, scan, select it and enable recording; another microphone is never selected automatically. Devices are checked again before recording. System audio has an independent switch.
+
+## 悬浮视频关闭与快捷键 / Floating video close controls
+
+悬浮视频开启置顶及鼠标穿透后，左上三横线和右上关闭按钮保持显示并可点击，视频和其他区域继续穿透；菜单打开时菜单本身可操作。全屏仍按原有布局隐藏小窗 X。
+
+With always-on-top and click-through enabled, the top-left menu and top-right close button remain visible and clickable. Video and other regions remain click-through, while an open settings menu stays interactive. Fullscreen retains its existing layout without the floating X.
+
+三横线菜单最后一行为“老板键”，默认 Ctrl+Q：按一次最小化悬浮窗并暂停，再按恢复原位置、尺寸和全屏状态；原来在播放则继续播放，原来已暂停则保持暂停。右上角 × 仍关闭并暂停，不改变主窗口状态。点击组合键按钮后直接按新组合键，按 Esc 取消设置而不返回页签；有效修改即时生效并自动保存。字母／数字需 Ctrl 或 Alt，也支持功能键；单独 F11 保留给全屏，F12 不可使用。设置期间暂时停用已注册老板键，避免误触发。旧的关闭快捷键自定义组合自动迁移为老板键，修改仍即时生效并自动保存。
+
+The final menu row configures the boss key, default Ctrl+Q. Press once to minimize and pause the floating player; press again to restore its position, size and fullscreen state, resuming only if it was previously playing. The top-right X still closes and pauses without changing the main window. Click the binding and press a new combination; Esc cancels editing without returning to the tab. Valid changes apply immediately and save automatically. Letters/digits require Ctrl or Alt; function keys are supported, with bare F11 reserved for fullscreen and F12 unavailable. The boss key is suspended while editing. Existing custom close bindings migrate automatically to the boss key.
+
+Windows 下只在悬浮播放器存在期间注册为全局快捷键，因此穿透、失去焦点及最小化后仍可用老板键切换。关闭小窗会暂停并保留播放位置，不退出主程序、不唤醒主窗口；返回页签／关闭小窗会释放注册。若组合键被其他程序占用，菜单显示不可用提示，可悬停查看原因并更换组合键。其他平台仅窗口内响应，不宣称全局支持。
+
+On Windows the binding is registered globally only while the floating player exists, so it also toggles while unfocused, click-through or minimized. Closing pauses and retains playback position without quitting or restoring the main window. Returning to the tab or closing releases registration. An occupied binding shows an unavailable warning in the menu; hover for details and choose another combination. Other platforms provide window-local handling only.
+
+### 网络播放等待与选集面板 / Network buffering and episode panels
+
+网络视频在数据不足时保留画面并显示缓冲转圈，积累储备后自动继续。手动暂停不会被缓冲完成打断；暂停或分片间歇时显示 0 KB/s 不代表故障。持续或反复缓冲时显示短暂的慢源提示，可尝试其他线路。音频恢复储备目标为 3 秒，音频预读与播放队列各最多 4 秒；视频解码队列上限 64 MiB，高分辨率下实际时长会缩短。断流恢复至少等待 3 秒，短时间重复断流时增至 5、8 秒；启动至少约 1.5 秒，短片尾例外。兼容的 FFmpeg 另设 512 包压缩输入预读，缓存时长取决于源，并非一分钟保证。
+
+TvBox 播放页使用与播放列表一致的侧栏和全宽底部控制栏。侧栏可以收起，边缘可拖动调整；全屏时使用右侧半透明面板，并随控制栏自动隐藏。影片名称后的收藏按钮即时保存到当前工程；历史／收藏卡片显示来源，红色关闭图标分别删除历史或取消收藏。
+
+Network playback retains the last frame and shows a spinner while refilling, then resumes automatically. Refilling never cancels a manual pause; zero throughput while paused or between segment downloads is normal. Sustained or repeated buffering shows a brief slow-source notice. Audio recovery targets three seconds, with read-ahead and playback queues each capped at four seconds. Decoded video is capped at 64 MiB, so higher resolutions shorten its reserve. Recovery waits at least three seconds, rising to five or eight for repeated underruns; startup waits about 1.5 seconds, except for short final tails. Compatible FFmpeg versions also use a 512-packet compressed input queue, without a guaranteed duration or one-minute cache.
+
+TvBox playback shares the playlist sidebar layout and full-width transport bar. The sidebar collapses and resizes; fullscreen uses a translucent panel that follows control visibility. Favorites beside the film title save immediately to the project. History and favorite cards show their sources; red close icons remove the corresponding history or favorite entry.
+
+### 影视主页与搜索返回 / Film home and search return
+
+“主页”优先显示订阅已有的豆瓣推荐；点击推荐海报按片名跨站搜索，当前播放站点优先。搜索侧栏“全部显示”右侧的“返回影视”恢复之前的浏览列表。普通站点分类影片仍进入详情。
+
+第一排显示当前阶段及等待用时，可区分订阅准备、站点读取、详情和海报加载。站点切换先显示已有缓存并后台刷新，刷新失败保留缓存；等待超过 10 秒可手动停止并返回上一页，不再到 15 秒就强制失败。首次订阅准备可能更久，前台最长等待约 60 秒。失败状态悬停显示原因。
+
+Home prefers the subscription's existing Douban recommendations. Clicking a recommendation searches by title across sites, prioritizing the selected playback site. Back to films, beside Show all in the search sidebar, restores the previous catalog. Ordinary site entries still open their details.
+
+The top status area identifies the current stage and elapsed time. Switching catalogs displays cached content first and refreshes it in the background. Failed refreshes retain the cache. After ten seconds, Stop loading returns to the previous view; there is no automatic fifteen-second cutoff. Initial subscription preparation can take longer, up to approximately 60 seconds in the foreground. Hover over a failure status for its reason.
+
+点击工程左上标题可直接编辑，修改即时保存；按回车或点击别处结束，空白名称恢复 TvBox。此操作只修改工程内部标题，不重命名文件或页签。
+
+Click the project heading to edit its title. Changes save immediately; Enter or clicking elsewhere ends editing. Blank titles fall back to TvBox. The file and tab names stay unchanged.
+
+### TvBox 页面缓存与悬浮选集 / Catalog cache and floating episodes
+
+成功加载的站点分类会缓存已加载页和滚动位置，再次切换先显示缓存，再后台刷新。刷新失败继续使用缓存。等待超过 10 秒后可点击“停止加载”恢复上一个页面，完成或失败后不显示该按钮；不再因为达到 15 秒就强制失败。缓存保存轻量列表信息，不能代替影片播放地址或视频文件。
+
+详情页在中间区域统一滚动简介与全部剧集，顶部操作与底部设置固定。播放侧栏独立使用纵向片头片尾设置；订阅设置是独立内容页签。悬浮窗默认收起选集，展开后在窗口中部显示分段和固定编号按钮，其他设置需回普通页签或全屏操作。
+
+Successful site catalogs retain loaded pages and scroll positions. Revisiting shows cached results while refreshing in the background; refresh failures keep the cache. After ten seconds, Stop loading returns to the previous view. The action disappears on completion/failure, and there is no automatic fifteen-second cutoff. Catalog metadata does not replace playback URLs or downloaded video files.
+
+Details use one middle scroll region for the synopsis and all episodes, with fixed top and bottom controls. Playback sidebars use separate vertical intro/outro controls, and subscription settings have their own content tab. Floating episode selection starts collapsed and expands over the middle of the window, showing only ranges and numbered buttons. Use the regular tab or fullscreen for other settings.
+
+切换视频页签（含组内成员）会独立暂停并保留解码器 5 分钟，超时释放；返回按原播放状态和进度恢复。悬浮播放保持独立。
+
+Switching video tabs, including group members, pauses each independently and retains its decoder for five minutes before releasing it. Returning restores its previous playback state and position. Floating playback remains independent.

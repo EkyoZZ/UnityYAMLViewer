@@ -579,6 +579,11 @@ impl Preview {
     }
     pub(crate) fn show(&mut self,ui:&mut egui::Ui)->bool {
         let Some(setup) = &mut self.standalone else { return self.show_inner(ui,true,false,false,false); };
+        let (changed, model_changed) = setup.refresh_sources(ui.ctx());
+        if changed {
+            self.pending = None;
+            if model_changed { self.resources = Default::default(); }
+        }
         let (area, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
         let width = if setup.expanded { (area.width() * 0.33).clamp(140.0, 265.0).min(area.width() * 0.5) } else { 0.0 };
         let sidebar = egui::Rect::from_min_max(area.min,

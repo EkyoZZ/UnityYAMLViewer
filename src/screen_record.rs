@@ -8,6 +8,7 @@ mod outline;
 mod pcm_stream;
 mod pip;
 mod preferences;
+pub(crate) use preferences::Hotkey;
 mod system_audio;
 mod toolbar;
 mod ui;

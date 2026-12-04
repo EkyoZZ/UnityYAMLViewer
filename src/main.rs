@@ -22,6 +22,7 @@ mod gradient_property;
 mod yaml_strings;
 mod editing;
 mod animation_workspace;
+mod tvbox;
 mod localization;
 mod localized_format;
 mod theme;
@@ -728,6 +729,7 @@ impl ViewerApp {
     }
 
     fn record_recent_url(&mut self, source: String) {
+        if self.assets.is_tvbox_source(std::path::Path::new(&source)) { return; }
         self.recent_files.record(PathBuf::from(source));
         self.recent_files.persist();
     }
@@ -820,7 +822,7 @@ impl ViewerApp {
         .add_filter(crate::localization::tr("模型"), &["fbx", "obj"])
         .add_filter(crate::localization::tr("音频"), &["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "wma", "opus", "aiff", "aif"])
         .add_filter(crate::localization::tr("播放列表"), &["m3u8", "m3u"])
-        .add_filter(crate::localization::tr("编辑工程"), &["uyap", "uyvp", "uytile", "uyatlas"])
+        .add_filter(crate::localization::tr("编辑工程"), &["uyap", "uyvp", "uytile", "uyatlas", "utvbox"])
         .add_filter(crate::localization::tr("视频"), &["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpeg", "mpg", "ts", "mts", "m2ts", "3gp", "bytes"]);
         let dialog = if let Some(directory) = &self.last_open_dir {
             dialog.set_directory(directory)
@@ -894,6 +896,7 @@ impl ViewerApp {
     }
 
     fn open_file_with_options(&mut self, path: PathBuf, remember_directory: bool, record_recent: bool) {
+        let record_recent = record_recent && !self.assets.is_tvbox_source(&path);
         if record_recent && self.folder_preview_path.as_ref() == Some(&path) {
             self.folder_preview_path = None;
         }
@@ -917,7 +920,7 @@ impl ViewerApp {
             if record_recent { self.remember_recent_file(); }
             return;
         }
-        if self.assets.has_network_source(&path) || remote_file::is_hls(&path) || ((media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_graphics_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path))) && path.is_file()) {
+        if self.assets.has_network_source(&path) || remote_file::is_hls(&path) || ((tvbox::is_project(&path) || media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_graphics_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path))) && path.is_file()) {
             self.save_active_tab();
             self.tabs.push(ViewerTab { path, raw: "".into(), documents: Vec::new(), selected: None, status: String::new(), encoding: String::new() });
             self.activate_tab(self.tabs.len() - 1);
@@ -937,7 +940,7 @@ impl ViewerApp {
 
     fn reload_current_file(&mut self, ctx: &egui::Context) {
         let Some(path) = self.path.clone() else { return; };
-        if self.assets.has_network_source(&path) || media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_graphics_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path)) { self.assets.forget(&path); ctx.request_repaint(); return; }
+        if self.assets.has_network_source(&path) || tvbox::is_project(&path) || media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_graphics_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path)) { self.assets.forget(&path); ctx.request_repaint(); return; }
         if self.edits.contains_key(&path) { return; }
         if !self.load_queue.contains(&path) && !self.loading.as_ref().is_some_and(|job|job.path==path) {
             if let Some(id)=self.selected.and_then(|index|self.documents.get(index)).map(|doc|doc.file_id.clone()) {self.load_selection.insert(path.clone(),id);}
@@ -1654,6 +1657,7 @@ impl eframe::App for ViewerApp {
             self.open_url_input(url, ctx);
         }
         native_window::track_main_window(ctx);
+        animation_workspace::batch::show(ctx);
         if let Some(path)=self.screen_record.show(ctx) {
             media_preview::open_recorded_video_editor(path,ctx);
         }
@@ -1768,6 +1772,17 @@ impl eframe::App for ViewerApp {
             }
         }
 
+        if let Some(play)=ctx.data_mut(|d|d.remove_temp::<tvbox::Playback>(egui::Id::new("tvbox_play"))) {
+            let mut source=network_video::Source::direct(play.url.clone(),PathBuf::from(&play.url),play.title);
+            if let Some(input)=source.video.first_mut().and_then(|v|v.input.as_mut()){input.headers=play.headers;}
+            let key=play.key.unwrap_or_else(||PathBuf::from(&play.url));
+            self.stream_titles.insert(key.clone(),source.title.clone());
+            self.assets.set_network_source(key.clone(),source);
+            self.assets.retain_tvbox_service(&key,play.lease);
+            self.assets.set_tvbox_player(&key,play.player);
+            self.show_url=false;self.open_file_with_options(key,false,false);
+        }
+        if let Some(titles)=ctx.data_mut(|d|d.remove_temp::<Vec<(PathBuf,String)>>(egui::Id::new("tvbox_episode_titles"))){for(key,title)in titles{self.stream_titles.insert(key,title);}}
         if let Some(path)=ctx.data_mut(|d|d.remove_temp::<PathBuf>(egui::Id::new("playlist_open"))){self.open_file(path);}
         if let Some((media,list))=ctx.data_mut(|d|d.remove_temp::<(PathBuf,PathBuf)>(egui::Id::new("playlist_created"))) {
             // Replace only the current media tab; other media tabs keep their ownership.
@@ -1918,6 +1933,10 @@ impl eframe::App for ViewerApp {
                                 if ui.button(localization::tr("清空记录")).clicked() { self.recent_files.clear(); }
                             }
                         });
+                        if ui.button(localization::tr("新建TvBox")).clicked() {
+                            if let Some(path)=tvbox::create() { self.open_file(path); }
+                            ui.close_menu();
+                        }
                         if ui.button(localization::tr("视频提取")).clicked() {
                             self.video_extract.open(ctx);
                             ui.close_menu();
@@ -1932,6 +1951,10 @@ impl eframe::App for ViewerApp {
                         }
                         if ui.button(localization::tr("制作图集")).clicked() {
                             self.assets.new_atlas(ctx);
+                            ui.close_menu();
+                        }
+                        if ui.button(localization::tr("Clip批量优化")).clicked() {
+                            animation_workspace::batch::open(ctx);
                             ui.close_menu();
                         }
                     });
@@ -2155,7 +2178,7 @@ impl eframe::App for ViewerApp {
         self.refresh_node_flags();
         self.script_properties.update(self.path.as_deref(), ctx);
         let delimited_tab = self.path.as_ref().is_some_and(|path| !self.assets.has_network_source(path) && !remote_file::is_hls(path) && path.extension().and_then(|ext|ext.to_str()).is_some_and(|ext|matches!(ext.to_ascii_lowercase().as_str(),"csv"|"tsv"|"psv")));
-        let reference_tab = spine_preview::is_data_asset(&self.raw) || self.path.as_ref().is_some_and(|path| self.assets.has_network_source(path) || media_preview::is_project(path) || playlist::is_playlist(path) || media_preview::is_media(path) || asset_viewer::is_graphics_project(path) || asset_viewer::is_image(path) || asset_viewer::is_office_document(path) || asset_viewer::is_text(path) || (spine_preview::is_spine(path) || model_preview::is_model(path)));
+        let reference_tab = spine_preview::is_data_asset(&self.raw) || self.path.as_ref().is_some_and(|path| self.assets.has_network_source(path) || tvbox::is_project(path) || media_preview::is_project(path) || playlist::is_playlist(path) || media_preview::is_media(path) || asset_viewer::is_graphics_project(path) || asset_viewer::is_image(path) || asset_viewer::is_office_document(path) || asset_viewer::is_text(path) || (spine_preview::is_spine(path) || model_preview::is_model(path)));
         let uses_preview_documents = !reference_tab && self.preview.open && !material_graph::available(self.path.as_deref());
         if uses_preview_documents {
             let preview_edit = self.path.as_ref().and_then(|path| self.edits.get(path));
@@ -2710,7 +2733,7 @@ impl eframe::App for ViewerApp {
                 }
                 script_properties::ReferenceOpen::Asset(path, file_id) => {
                     let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
-                    if media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_graphics_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || asset_viewer::is_text(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path)) {
+                    if tvbox::is_project(&path) || media_preview::is_project(&path) || playlist::is_playlist(&path) || media_preview::is_media(&path) || asset_viewer::is_graphics_project(&path) || asset_viewer::is_image(&path) || asset_viewer::is_office_document(&path) || asset_viewer::is_text(&path) || (spine_preview::is_spine(&path) || model_preview::is_model(&path)) {
                         self.open_file_with_directory_tracking(path, false);
                         self.query.clear();
                         ctx.request_repaint();
@@ -4795,6 +4818,7 @@ fn show_game_object_properties(ui:&mut egui::Ui,text:&str, active_override: Opti
 
 fn main() -> eframe::Result {
     error_log::init();
+    if let Some(code) = animation_workspace::batch::dispatch() { std::process::exit(code); }
     if let Some(code) = command_line::dispatch_pngopt() { std::process::exit(code); }
     if let Some(code)=asset_viewer::nine_slice::cli::dispatch() {std::process::exit(code);}
     let (command_inbox, startup_paths) = match command_line::start() {

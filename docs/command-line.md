@@ -117,3 +117,76 @@ After Repeat alignment, each compacted axis must be smaller than its original si
 Stretch 为 4 倍数对齐多保留的 1～3 像素计入右 / 下 Border，可拉伸中心仍为设定值（默认 4 像素）。
 
 Stretch assigns the extra 1–3 alignment pixels to the right / bottom Border; the stretchable center stays at its configured size (4 pixels by default).
+
+## Clip 关键帧批量优化 / Batch Clip keyframe optimization
+
+`clipopt <file-or-directory> [...] [--recursive] [--tolerance <number>] [--report-dir <new-directory>] [--export-dir <directory>]`
+
+**默认原位替换，不创建备份。** 支持单文件、多文件和目录三种输入，可混传多个 `.anim`、多个 FBX 和目录；无窗口执行，不转发到已有 GUI。文件菜单批量入口使用相同流程，执行前显示左侧“取消”、右侧“确定”的覆盖确认。
+
+**Overwrites in place by default, without backups.** Accepts a single file, multiple files or directories, including mixed `.anim`, FBX and directory paths. Runs headlessly without forwarding to an existing GUI. The File menu batch tool uses the same pipeline and asks for overwrite confirmation, with Cancel on the left and Confirm on the right.
+
+```powershell
+# 单文件 / Single file
+.\unity_yaml_viewer.exe clipopt "Assets\Walk.anim"
+# 多文件，含多个 FBX / Multiple files including multiple FBX files
+.\unity_yaml_viewer.exe clipopt "Assets\Walk.anim" "Assets\Hero.fbx" "Assets\Enemy.FBX"
+# 目录当前层 / Immediate directory entries
+.\unity_yaml_viewer.exe clipopt "D:\Project\Assets\Animations"
+# 递归并指定报告目录 / Recursive, with a custom report directory
+.\unity_yaml_viewer.exe clipopt "D:\Project\Assets\Animations" --recursive --tolerance 0.001 --report-dir "D:\Reports\animations-new"
+.\unity_yaml_viewer.exe clipopt --help
+```
+
+| 参数 / Option | 说明 / Meaning |
+| --- | --- |
+| `--recursive` | 扫描子目录；默认只扫描当前层。Scan subdirectories; default is direct entries only. |
+| `--tolerance <number>` | 默认 `0.001`，有限范围 `0–1000`。Default `0.001`, finite range `0–1000`. |
+| `--report-dir <new-directory>` | 可选，报告目录必须尚不存在；默认当前工作目录下新建 `clipopt-report-<时间戳>`。Optional, must not exist; defaults to a new timestamped report folder under the working directory. |
+| `--output <new-directory>` | `--report-dir` 的兼容别名，仅指定报告位置，不再导出资源副本。Alias for `--report-dir`; selects reports only, not asset copies. |
+| `--in-place` | 可选，显式说明原位替换；不指定时也是原位替换。Optional explicit spelling of the default in-place behavior. |
+| `--` | 后续所有参数按路径处理。Treat remaining arguments as paths. |
+| `-h`, `--help` | 从现有英文 Markdown 读取用法。Show usage from the English Markdown reference. |
+
+路径规范化去重，扩展名不区分大小写；目录仅选取 `.anim`／`.fbx`，跳过符号链接和目录联接。每个输入最多 64 MiB，逐文件优化。先创建报告目录，再开始修改资源。每个有收益的文件先写同目录临时文件、同步及读回校验，确认源文件和 `.meta` 仍与读取时一致后再替换；发生外部修改则该文件失败。原位模式的 `.meta` 和 GUID 保持原样，没有减键收益的文件不重写。单个文件失败后继续，不回滚已替换文件；报告写入失败也不回滚已完成修改。需要撤销时使用版本控制或自行保留的备份。
+
+Paths are normalized and deduplicated; extensions are case insensitive. Directories supply only `.anim` / `.fbx` files, skipping symlinks and junctions. Each input is limited to 64 MiB and processed sequentially. The report directory is created before any asset changes. Changed assets are written to a sibling temporary file, flushed and read back; source and sidecar bytes are checked again before replacement. External changes fail that file. In-place mode preserves all metadata and GUIDs and does not rewrite files with no key reduction. Individual failures do not stop remaining files or roll back earlier replacements. Report-writing errors also leave completed changes in place. Restore through version control or your own backups.
+
+### 支持与限制 / Support and limits
+
+- `.anim`：UTF-8 Unity 文本序列化，保留 BOM、换行及其他对象。沿用现有位置／缩放标量曲线减键，不支持的旋转、加权等曲线保留。多个 AnimationClip 分别统计。
+- FBX：沿用二进制写入器（7100–7700）与插值误差约束，每个 Take 累积优化并重新导入核对对象 ID／关键帧数。旋转误差为每轴欧拉角度（°），位移按 Unity 导入缩放；没有 `.meta` 时按文件单位。共享曲线、不支持旋转模式及超过 4096 键曲线保守跳过。ASCII／不支持布局在需要重写时失败，不转换格式。
+- 同 FBX 内所有 Take 都处理；有 `.meta` 拆分 Clip 时分别统计帧范围内实际存储的键，不新增边界采样。拆分 Clip 使用对应 Take 的误差上界，共用 Take 曲线，不拆成多个文件。
+
+- `.anim`: UTF-8 Unity text serialization, preserving BOM, line endings and other objects. Uses existing position/scale scalar-curve reduction; unsupported rotation, weighted and other curves remain unchanged. Each AnimationClip is reported separately.
+- FBX: existing binary writer (7100–7700) and interpolation error bounds, reducing all Takes sequentially with object-ID/key-count reimport checks. Rotation tolerance is Euler degrees per axis; translation uses Unity importer scale, or file units without metadata. Shared curves, unsupported rotation modes and curves exceeding 4096 keys are conservatively skipped. ASCII/unsupported layouts fail when a rewrite is needed; no format conversion.
+- All Takes in each FBX are processed. Metadata split Clips get counts of stored keys inside their frame ranges without inserted boundary samples. They use the enclosing Take's error bound and share Take curves within the same file.
+
+### 报告与退出码 / Reports and exit codes
+
+报告目录生成 `report.json`（UTF-8）和 `report.csv`（UTF-8 BOM），记录源路径、实际输出路径（原位模式与源相同）、`optimized`／`unchanged`／`failed`、错误、逐文件／Clip 前后关键帧数、删除数量、最大误差、前后文件字节数及 `saved_bytes = before_bytes - after_bytes`（负数为变大）。大小不含 `.meta`，不保证减键后文件必然变小。失败时未知字段和输出路径留空。
+
+Reports are `report.json` (UTF-8) and `report.csv` (UTF-8 BOM). Fields include source and output paths (the same path for in-place mode), `optimized` / `unchanged` / `failed`, errors, file/Clip key counts before/after, removed counts, maximum error, byte sizes and `saved_bytes = before_bytes - after_bytes` (negative means growth). Sizes exclude metadata; reduction does not guarantee smaller files. Unknown failure metrics and output paths are empty.
+
+JSON `files[]` 为逐文件记录，`clips[].kind` 为 `clip`／`take`／`split_clip`。FBX 文件总数按唯一 AnimationCurve 计算，Take 和拆分 Clip 可重叠，不相加；`.anim` 统计实际序列化键，包括运行／编辑器副本。CSV 每 Clip 一行，重复的文件指标不可逐行相加。标准输出仅为计数摘要，结构化数据读取报告。
+
+JSON `files[]` contains per-file records; `clips[].kind` is `clip`, `take` or `split_clip`. FBX file totals count unique AnimationCurve objects; Take and split-Clip counts can overlap and must not be summed. `.anim` counts serialized keys, including runtime/editor copies. CSV repeats file metrics per Clip; do not sum those repeated values. Stdout is a count summary; structured results are in reports.
+
+退出码：`0` 成功（含无变化），`1` 文件失败但报告已写，`2` 参数／目录发现／输出目录或报告错误。PowerShell 中等待 GUI 子系统 EXE 并读取退出码：
+
+Exit codes: `0` success including unchanged files, `1` file failures with reports written, `2` argument/discovery/report-directory/report error. To wait for the GUI-subsystem EXE and obtain its exit code in PowerShell:
+
+```powershell
+$p = Start-Process -FilePath ".\unity_yaml_viewer.exe" -ArgumentList 'clipopt "D:\Project Assets\Walk.anim" --report-dir "D:\Reports\walk-new"' -Wait -PassThru
+$p.ExitCode
+```
+
+### 输出副本 / Export mode
+
+`--export-dir <directory>` 将优化结果写入指定目录，原文件和原 `.meta` 保持不变；不能与 `--in-place` 同用。目录可已存在，输出文件名前加处理序号，使用独占创建，不覆盖已有同名文件。无减键也输出副本。元文件保留导入／拆分设置，但移除副本 GUID，让 Unity 重新分配资产身份；原位模式不改变 GUID。`--output` 仍只指定报告目录，导出目标请使用 `--export-dir`。
+
+`--export-dir <directory>` writes optimized copies to the selected directory and leaves source assets and sidecars unchanged. It conflicts with `--in-place`. The destination may exist; filenames are prefixed with processing order and created exclusively, never overwriting existing files. Unchanged inputs also produce copies. Copied metadata retains importer/split settings but omits its GUID for Unity to regenerate; in-place mode preserves GUIDs. `--output` still names reports only; use `--export-dir` for asset copies.
+
+```powershell
+.\unity_yaml_viewer.exe clipopt "Walk.anim" "Hero.fbx" --export-dir "D:\Optimized" --report-dir "D:\Reports\export-new"
+```
