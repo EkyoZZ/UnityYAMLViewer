@@ -5373,3 +5373,11 @@ mask_enabled=false时缩略图加红色斜线，启用即移除，不改数据�
 - 重新核验当前 EXE：1.4.2，39,781,888 字节，SHA-256 9C7FBD092FE956DC323166ADE20CE58D7CD3728EF6C6FC0E7059859F0C54BD6D，与用户通过产物一致。关于摘要七语言各三条，默认两版 1.4.2／1.4.1，旧版默认收起，静态核对通过。
 - 后续仅在用户提交后通知发布时继续：核对最终提交包含本轮全部源码和文档（特别是新文件 drawing_colors.rs 与发布说明），核对候选哈希，按主程序渠道发布 v1.4.2，附件 UnityYAMLViewer-v1.4.2-windows-x64.exe，上传后核验大小和 GitHub SHA-256。公开正文仅使用发布说明的功能五条，不上传重复校验附件，不修改 PS 插件渠道。
 - 当前未暂存、提交、推送、创建标签或 Release；不将文档准备或用户测试通过视为已经发布。
+
+## 2026-12-04 v1.4.2 已正式发布
+
+- 用户完成提交并明确授权发布；开始时工作区干净，本地 HEAD 与远端 master 一致，为 8112989a5d535fddba4a8140f59c64cd7996bb97。未重建，直接使用用户已通过测试的 EXE。
+- GitHub Release ID 468741027，标签／显示标题 v1.4.2，正式版 draft=false、prerelease=false，已核验 Latest；北京时间 2026-12-04 13:44:05 发布。地址 https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.2 。独立核验标签指向上述用户提交。
+- 唯一附件 UnityYAMLViewer-v1.4.2-windows-x64.exe，附件 ID 830680346，大小 39,781,888 字节，GitHub SHA-256 9c7fbd092fe956dc323166ade20ce58d7cd3728ef6c6fc0e7059859f0c54bd6d，与本地已测试文件一致。未上传重复校验附件。
+- 公开正文仅为用户认可的五条更新，已回读对照；PS 插件 ps-v0.1.0 状态核验未变，未修改插件清单。发布元数据存于 target/v1.4.2-release-*.json。
+- 已回填发布说明、版本记录、版本索引及 CHANGELOG。发布后文档变更保留本地，未暂存、提交或推送；源码及嵌入摘要未改变。
