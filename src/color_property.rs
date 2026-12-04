@@ -46,10 +46,10 @@ pub(crate) fn edit_rgba_live(ui: &mut egui::Ui, name: &str, color: &mut [u8; 4],
     }
 }
 
-/// Editable RGB palette. A mixed value displays a question mark and requires confirmation.
+/// Editable RGB palette. Mixed values remain marked until the first live edit.
 pub(crate) fn rgb_picker_open(ui: &egui::Ui, name: &str) -> bool {
     let id = ui.id().with(("color_preview", name, false));
-    ui.ctx().data(|data| data.get_temp::<Preview>(id)).is_some_and(|state| state.open)
+    ui.ctx().data(|data| data.get_temp::<Preview>(id.with("live")).or_else(||data.get_temp::<Preview>(id))).is_some_and(|state| state.open)
 }
 
 pub fn show_editable_rgb(
@@ -109,7 +109,7 @@ pub fn edit_rgb_float(ui: &mut egui::Ui, name: &str, color: &mut [f32; 3]) -> bo
 }
 
 fn show_impl(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: Option<egui::Vec2>, alpha_enabled: bool, mixed: bool, live: bool) -> Option<[f64; 4]> {
-    show_on(ui, name, rgba, drawing, size, alpha_enabled, mixed, live, None, None)
+    show_on(ui, name, rgba, drawing, size, alpha_enabled, mixed, live || drawing || crate::editing::active(ui), None, None)
 }
 
 fn show_on(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: Option<egui::Vec2>, alpha_enabled: bool, mixed: bool, live: bool, trigger: Option<&egui::Response>, on_input: Option<&mut dyn FnMut(&egui::Context)>) -> Option<[f64; 4]> {
@@ -154,19 +154,38 @@ fn show_on(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: O
         response.on_hover_text(if drawing { name.to_owned() } else { crate::lf!("RGB: {0}, {1}, {2}\nAlpha: {3}\n点击打开调色板（仅预览）", rgba[0], rgba[1], rgba[2], rgba[3]) });
     }
     if !ui.is_enabled() { state.open = false; }
-    let editable = drawing || crate::editing::active(ui);
-    let mut apply = false;
+
     if state.open {
         let mut open = true;
         let window = crate::native_window::Window::new(name)
             .id(id.with("window")).open(&mut open).resizable(false)
             .default_width(220.0).min_width(220.0).max_width(220.0);
         let window = if drawing { window.always_on_top() } else { window };
-        let mut cancel = false;
+
         window.show(ui.ctx(), |ui| {
                 if let Some(on_input) = on_input { on_input(ui.ctx()); }
                 ui.set_width(220.0);
                 if !drawing { ui.small(if crate::editing::active(ui) { crate::localization::tr("编辑颜色，保存编辑后写入文件。") } else { crate::localization::tr("仅预览，不修改属性或资源文件。") }); }
+                let swatch = |ui: &mut egui::Ui, color| {
+                    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(18.0), Sense::hover());
+                    if alpha_enabled {
+                        paint_alpha_swatch(ui, rect, color, 6.0);
+                        response.on_hover_text(format!("Alpha {:.1}%", color[3] * 100.0));
+                    } else {
+                        ui.painter().rect_filled(rect, 0.0, rgb_color(color));
+                    }
+                };
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.small(crate::localization::tr("当前"));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 0.0;
+                        swatch(ui, state.rgba);
+                        swatch(ui, state.original);
+                    });
+                    ui.small(crate::localization::tr("之前"));
+                    if ui.add(egui::Button::new(egui::RichText::new(crate::localization::tr("恢复原始颜色")).small())).clicked() { state.rgba = state.original; state.hue = state.original_hue; }
+                });
                 palette(ui, &mut state.rgba, &mut state.hue);
                 egui::ComboBox::from_id_salt("color_units")
                     .selected_text(["RGB 0–1", "RGB 0–255", "HSV"][state.mode as usize])
@@ -219,39 +238,9 @@ fn show_on(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: O
                 if state.original.iter().any(|value| *value < 0.0 || *value > 1.0) {
                     ui.small(crate::localization::tr("原始颜色包含 HDR 或超出 0–1 的值；色块和调色区域仅显示 0–1 范围。"));
                 }
-                let swatch = |ui: &mut egui::Ui, color| {
-                    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(18.0), Sense::hover());
-                    if alpha_enabled {
-                        paint_alpha_swatch(ui, rect, color, 6.0);
-                        response.on_hover_text(format!("Alpha {:.1}%", color[3] * 100.0));
-                    } else {
-                        ui.painter().rect_filled(rect, 0.0, rgb_color(color));
-                    }
-                };
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.small(crate::localization::tr("当前"));
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        swatch(ui, state.rgba);
-                        swatch(ui, state.original);
-                    });
-                    ui.small(crate::localization::tr("之前"));
-                    if ui.add(egui::Button::new(egui::RichText::new(crate::localization::tr("恢复原始颜色")).small())).clicked() { state.rgba = state.original; state.hue = state.original_hue; }
-                });
-                if editable && !live {
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        let width = 86.0;
-                        let gap = ui.spacing().item_spacing.x;
-                        ui.add_space(((ui.available_width() - 2.0 * width - gap) * 0.5).max(0.0));
-                        cancel = ui.add_sized([width, 28.0], egui::Button::new(crate::localization::tr("取消"))).clicked();
-                        apply = ui.add_sized([width, 28.0], egui::Button::new(crate::localization::tr("确定"))).clicked();
-                    });
-                }
             });
-        state.open = open && !apply && !cancel;
-        if !live && !apply && !state.open {
+        state.open = open;
+        if !live && !state.open {
             state.rgba = state.original;
             state.hue = state.original_hue;
         }
@@ -260,7 +249,7 @@ fn show_on(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: O
         state.rgba = before;
         crate::editing::warning(ui, crate::localization::tr("颜色分量必须为有效浮点数，已恢复之前的颜色。"));
     }
-    let changed = (apply || (live && before != state.rgba)).then_some(state.rgba);
+    let changed = (live && before != state.rgba).then_some(state.rgba);
     ui.ctx().data_mut(|data| data.insert_temp(id, state));
     changed
 }

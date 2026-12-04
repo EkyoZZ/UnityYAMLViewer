@@ -38,6 +38,11 @@ fn segment_error(keys: &[ufbx::Keyframe], first: usize, last: usize) -> (usize, 
                         - line(right.time - f64::from(right.left.dx)))
                     .abs(),
                 );
+        } else if left.interpolation == Interpolation::ConstantPrev {
+            // The hold value applies up to the next key, not a linear ramp.
+            error = error.max((left.value - line(right.time)).abs());
+        } else if left.interpolation == Interpolation::ConstantNext {
+            error = error.max((right.value - line(left.time)).abs());
         }
         if error > worst.1 {
             worst = (i, error);
@@ -48,19 +53,20 @@ fn segment_error(keys: &[ufbx::Keyframe], first: usize, last: usize) -> (usize, 
 
 fn reduce(
     keys: &[ufbx::Keyframe],
-    start: f64,
-    end: f64,
+    _start: f64,
+    _end: f64,
     tolerance: f64,
 ) -> Option<(Vec<usize>, f64)> {
     if !(3..=4096).contains(&keys.len())
-        || keys.first()?.time < start - 1e-8
-        || keys.last()?.time > end + 1e-8
         || keys.iter().any(|key| {
             !key.time.is_finite()
                 || !key.value.is_finite()
                 || !matches!(
                     key.interpolation,
-                    Interpolation::Linear | Interpolation::Cubic
+                    Interpolation::Linear
+                        | Interpolation::Cubic
+                        | Interpolation::ConstantPrev
+                        | Interpolation::ConstantNext
                 )
                 || [key.left.dx, key.left.dy, key.right.dx, key.right.dy]
                     .iter()
@@ -70,6 +76,10 @@ fn reduce(
     {
         return None;
     }
+    // Reduce the complete curve and preserve both endpoint times. Exporters may
+    // place the final sample slightly beyond the declared take; clipping to the
+    // take (or refusing the entire curve) is unnecessary when the full curve's
+    // error is checked and curves shared with other takes have been excluded.
     let mut keep = vec![0, keys.len() - 1];
     let mut todo = vec![(0, keys.len() - 1)];
     let mut error = 0.0_f64;
@@ -266,14 +276,17 @@ fn rewrite(source: &[u8], curves: &HashMap<i64, (usize, Vec<usize>)>) -> Option<
     // Some exporters emit an entire padding block when already aligned.
     let footer = source.get(tail..)?;
     let padding = footer.len().checked_sub(160)?;
-    if padding > 16 || (tail + padding) % 16 != 0
+    if padding > 16
+        || (tail + padding) % 16 != 0
         || footer.get(16..16 + padding)?.iter().any(|&byte| byte != 0)
     {
         return None;
     }
     writer.output.extend_from_slice(&footer[..16]);
     let output_padding = 16 - writer.output.len() % 16;
-    writer.output.resize(writer.output.len() + output_padding, 0);
+    writer
+        .output
+        .resize(writer.output.len() + output_padding, 0);
     writer.output.extend_from_slice(&footer[16 + padding..]);
     Some(writer.output)
 }
@@ -414,6 +427,31 @@ fn replacement(name: &[u8], props: &[u8], count: usize, keep: &[usize]) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn constant_tracks_with_terminal_hold_can_reduce_without_losing_step_changes() {
+        let mut keys: Vec<_> = (0..3810)
+            .map(|i| ufbx::Keyframe {
+                time: i as f64 / 1920.0,
+                value: 90.0,
+                interpolation: Interpolation::Cubic,
+                ..Default::default()
+            })
+            .collect();
+        keys.last_mut().unwrap().interpolation = Interpolation::ConstantPrev;
+        let end = keys.last().unwrap().time;
+        let (keep, error) = reduce(&keys, 0.0, end, 0.001).unwrap();
+        assert_eq!(keep, [0, 3809]);
+        assert_eq!(error, 0.0);
+        let beyond_take=reduce(&keys,0.0,end-1.0/1920.0,0.001).unwrap();
+        assert_eq!(beyond_take.0,[0,3809],"Retain the real endpoint even when it extends beyond the take");
+        keys[1905].value = 100.0;
+        keys[1904].interpolation = Interpolation::ConstantPrev;
+        assert!(
+            reduce(&keys, 0.0, end, 0.001).is_none(),
+            "A discontinuity larger than tolerance must not become a ramp"
+        );
+    }
 
     #[test]
     fn reducer_keeps_euler_turns_and_checks_cubic_error_between_keys() {

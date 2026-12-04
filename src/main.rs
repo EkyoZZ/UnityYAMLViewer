@@ -1639,7 +1639,7 @@ impl eframe::App for ViewerApp {
     }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.assets.cancel_network_downloads();
-        self.assets.pause_media();
+        self.assets.stop_all_media();
         playlist::flush_writes();
         if let Some(error) = media_history::take_error() {
             rfd::MessageDialog::new().set_title("Unity YAML Viewer")
@@ -1785,6 +1785,12 @@ impl eframe::App for ViewerApp {
                 }
                 self.remember_recent_file();
             }else{self.open_file(list);}
+        }
+        self.assets.show_floating_media(ctx);
+        if let Some(path)=media_preview::floating::take_return(ctx) {
+            if let Some(index)=self.tabs.iter().position(|tab|tab.path==path) {
+                if self.active_tab!=index{self.activate_tab(index);}
+            }
         }
         if asset_viewer::pdf_preview::update_fullscreen(ctx,self.path.as_deref()) {
             egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::BLACK)).show(ctx,|ui|{

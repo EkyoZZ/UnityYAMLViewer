@@ -69,6 +69,96 @@ fn render(properties: &Properties, pixels: &RgbaImage, light: Light) -> RgbaImag
 }
 
 #[test]
+fn non_rectangular_text_shadow_does_not_wrap_to_opposite_tip() {
+    let mut p = Properties::default();
+    let mut text = crate::asset_viewer::graphic_editor::text_layer::Text::new(15, [255; 4]);
+    text.repeat = true;
+    p.text = Some(text);
+    p.effects.shadow.enabled = true;
+    p.effects.shadow.radius = 0;
+    p.effects.shadow.offset = [-3, 0];
+    p.effects.shadow.opacity = 100;
+    let mut source = RgbaImage::new(15, 15);
+    source.put_pixel(1, 7, Rgba([255; 4]));
+    let mut finite = RgbaImage::new(15, 15);
+    p.composite_with_gradient_frames(&mut finite, &source, 0, Light::default(), None, None, false);
+    assert_eq!(finite.get_pixel(13, 7)[3], 0, "No invented caster across the bounding box");
+    let periodic = render(&p, &source, Light::default());
+    assert!(periodic.get_pixel(13, 7)[3] > 0, "Rectangular repeating text retains its wrap");
+    assert_eq!(finite.get_pixel(1, 7), source.get_pixel(1, 7));
+}
+
+#[test]
+fn diamond_text_outline_crosses_sloped_cell_edge_without_a_gap() {
+    use crate::asset_viewer::graphic_editor::{Editor, text_layer};
+    let mut editor = Editor::default();
+    editor.diamond = true;
+    editor.multiple = false;
+    editor.wrap = true;
+    editor.reset_document(RgbaImage::new(16, 16));
+    let index = editor.active_layer;
+    let mut text = text_layer::Text::new(16, [255; 4]);
+    text.repeat = true;
+    let p = &mut editor.layers[index].settings;
+    p.text = Some(text);
+    p.effects.stroke.enabled = true;
+    p.effects.stroke.size = 2;
+    p.effects.stroke.opacity = 100;
+    p.effects.stroke.color = [255, 0, 0];
+    // (3,3) belongs to this cell; (4,3) belongs to the next diamond.
+    let mut source = RgbaImage::new(16, 16);
+    source.put_pixel(11, 11, Rgba([255; 4]));
+    editor.layers[index].tiles = vec![source.clone()];
+    editor.tiles = vec![source.clone()];
+    editor.pixels = source;
+    let out = editor.composite(0);
+    assert!(out.get_pixel(4, 3)[3] > 0, "Outline must reach the neighboring diamond across the slope");
+    assert_eq!(out.get_pixel(11, 11), &Rgba([255; 4]), "Caster content is retained");
+    assert_eq!(out.get_pixel(0, 0)[3], 0, "No rectangular corner ghosts");
+}
+
+#[test]
+fn diamond_2x2_fx_reads_actual_neighbors_without_subgroup_linkage() {
+    use crate::asset_viewer::graphic_editor::{Editor, text_layer};
+    for shadow in [false, true] {
+        let mut editor = Editor::default();
+        editor.diamond = true;
+        editor.reset_document(RgbaImage::new(16, 16));
+        editor.multiple = true;
+        editor.columns = 2;
+        editor.rows = 2;
+        editor.layout[0] = 0;
+        editor.layout[1] = 1;
+        editor.layout[8] = 2;
+        editor.layout[9] = 3;
+        editor.subgroup_enabled = false;
+        for layer in &mut editor.layers { layer.tiles = vec![RgbaImage::new(16, 16); 4]; }
+        let index = editor.active_layer;
+        let p = &mut editor.layers[index].settings;
+        p.text = Some(text_layer::Text::new(16, [255; 4]));
+        if shadow {
+            p.effects.shadow.enabled = true;
+            p.effects.shadow.radius = 0;
+            p.effects.shadow.offset = [1, 0];
+            p.effects.shadow.opacity = 100;
+        } else {
+            p.effects.stroke.enabled = true;
+            p.effects.stroke.size = 2;
+        }
+        let mut tiles = vec![RgbaImage::new(16, 16); 4];
+        tiles[0].put_pixel(11, 11, Rgba([255; 4]));
+        editor.layers[index].tiles = tiles.clone();
+        editor.tiles = tiles;
+        editor.pixels = editor.tiles[0].clone();
+        let before = editor.layers[index].tiles.clone();
+        let neighbor = editor.composite(1);
+        assert!(neighbor.get_pixel(4, 3)[3] > 0, "FX must cross from Slot 0 into Slot 1 (shadow={shadow})");
+        assert_eq!(neighbor.get_pixel(11, 11)[3], 0, "Do not repeat Slot 0's caster inside Slot 1");
+        assert!(editor.layers[index].tiles == before, "FX sampling must not link or alter slot pixels");
+    }
+}
+
+#[test]
 fn fill_controls_content_and_opacity_controls_all_eight_effects() {
     let source = square();
     for kind in Kind::ALL {

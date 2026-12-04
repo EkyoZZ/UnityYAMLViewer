@@ -26,6 +26,7 @@ pub struct Recorder {
     shortcuts_ready: bool,
     preferences: Preferences,
     draft: Preferences,
+    settings_attempt: Preferences,
     settings_open: bool,
     applying: bool,
     settings_error: Option<String>,
@@ -68,6 +69,7 @@ impl Default for Recorder {
             shortcuts: None,
             shortcuts_ready: false,
             draft: preferences.clone(),
+            settings_attempt: preferences.clone(),
             preferences,
             settings_open: false,
             applying: false,
@@ -166,11 +168,10 @@ impl Recorder {
                                 self.pending_select = self.open && preferences.camera.source == camera::Source::Screen && self.mode == 2;
                             }
                             self.preferences = preferences;
-                            self.draft = self.preferences.clone();
-                            if self.applying {
-                                self.settings_error = None;
-                                self.settings_open = false;
+                            if !self.applying || self.draft == self.settings_attempt {
+                                self.draft = self.preferences.clone();
                             }
+                            self.settings_error = None;
                         }
                         Err(error) => self.settings_error = Some(error),
                     }
@@ -620,8 +621,7 @@ impl Recorder {
             return;
         }
         let mut open = true;
-        let mut save = false;
-        let mut cancel = false;
+        let mut close = false;
         crate::native_window::Window::new(tr("录屏设置")).id(egui::Id::new("screen_record_settings")).open(&mut open).default_width(480.0).default_height(570.0).resizable(true).always_on_top().show(ctx,|ui|{
             ui.small(tr("自动保存到用户下载目录，使用时间戳命名。"));
             ui.separator();
@@ -656,30 +656,31 @@ impl Recorder {
                             .integer().show_value(false));
                 });
                 ui.separator();
-                ui.label(tr("停止录制快捷键"));preferences::hotkey_editor(ui,"record_stop_key",&mut self.draft.stop);
-                ui.small(tr("快捷键在程序运行期间全局生效。保存时检查系统占用，其他软件的局部快捷键仍可能相同。"));
                 if self.draft.camera.source != camera::Source::Camera {
                     ui.label(tr("进入指定区域快捷键"));preferences::hotkey_editor(ui,"record_select_key",&mut self.draft.select);
                     ui.small(tr("单击吸附或拖拽创建选区，圆圈十字重新选择；框内可拖动移动，边中点单轴缩放，录制前 Esc 退出。"));
                 }
+                ui.label(tr("停止录制快捷键"));preferences::hotkey_editor(ui,"record_stop_key",&mut self.draft.stop);
+                ui.small(tr("修改后自动保存设置。"));
             });
             if let Some(error)=&self.settings_error{ui.colored_label(ui.visuals().error_fg_color,error);}
             if self.applying{ui.horizontal(|ui|{ui.spinner();ui.label(tr("正在保存设置…"));});}
             ui.separator();ui.horizontal(|ui|{
-                if ui.add_enabled(!self.applying && !self.busy(),egui::Button::new(tr("保存"))).clicked(){save=true;}
-                if ui.add_enabled(!self.applying,egui::Button::new(tr("取消"))).clicked(){cancel=true;}
+                if ui.button(tr("关闭")).clicked(){close=true;}
                 if ui.button(tr("第三方支持")).clicked(){crate::third_party::request_open(ctx);}
             });
         });
-        if !open || cancel {
+        if !open || close {
             self.settings_open = false;
-            self.draft = self.preferences.clone();
         }
-        if save {
+        if !self.applying && !self.busy() && self.draft != self.preferences
+            && self.draft != self.settings_attempt
+        {
+            self.settings_attempt = self.draft.clone();
             match self.draft.validate() {
                 Ok(()) => {
-                    self.applying = true;
                     if let Some(shortcuts) = &self.shortcuts {
+                        self.applying = true;
                         if let Err(error) = shortcuts.apply(self.draft.clone()) {
                             self.applying = false;
                             self.shortcuts_ready = false;

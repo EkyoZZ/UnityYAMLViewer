@@ -2737,3 +2737,9 @@ PSD（保留智能对象）	PSD（保留智慧型物件）	PSD (preserve smart o
 保存后加载	儲存後載入	Save and load	保存して読み込む	저장 후 불러오기	Speichern und laden	Enregistrer puis charger
 OBJ 缺少 UV，无法绘画或预览 UV；请先在建模软件中展开 UV 后重新导出。	OBJ 缺少 UV，無法繪畫或預覽 UV；請先在建模軟體中展開 UV 後重新匯出。	OBJ is missing UVs. Unwrap UVs in your modeling application and export again to enable painting and UV previews.	OBJ に UV がありません。モデリングソフトで UV を展開して再出力してください。	OBJ에 UV가 없습니다. 모델링 프로그램에서 UV를 펼친 후 다시 내보내세요.	Dem OBJ fehlen UVs. Bitte im Modellierungsprogramm UVs abwickeln und erneut exportieren.	Le fichier OBJ ne contient pas d’UV. Dépliez les UV dans votre logiciel de modélisation puis exportez à nouveau.
 未检测到可用麦克风，请连接设备后重新扫描。	未偵測到可用麥克風，請連接裝置後重新掃描。	No available microphone detected. Connect a device and scan again.	使用可能なマイクがありません。接続して再スキャンしてください。	사용 가능한 마이크가 없습니다. 연결 후 다시 검색하세요.	Kein verfügbares Mikrofon erkannt. Gerät anschließen und erneut suchen.	Aucun microphone disponible. Connectez un appareil et relancez la recherche.
+修改后自动保存设置。	修改後自動儲存設定。	Settings are saved automatically after changes.	変更後、設定は自動保存されます。	변경 후 설정이 자동 저장됩니다.	Änderungen werden automatisch gespeichert.	Les modifications des paramètres sont enregistrées automatiquement.
+独立窗口播放（置顶）	獨立視窗播放（置頂）	Play in a floating window (always on top)	独立ウィンドウで再生（最前面）	독립 창에서 재생 (항상 위)	In eigenem Fenster abspielen (immer im Vordergrund)	Lire dans une fenêtre flottante (toujours au premier plan)
+返回页签播放	返回分頁播放	Return to tab playback	タブでの再生に戻る	탭 재생으로 돌아가기	Zur Wiedergabe im Tab zurückkehren	Revenir à la lecture dans l’onglet
+已悬浮显示	已浮動顯示	Playing in a floating window	フローティングウィンドウで表示中	플로팅 창에 표시 중	Im schwebenden Fenster angezeigt	Affiché dans une fenêtre flottante
+拖动移动窗口	拖曳移動視窗	Drag to move the window	ドラッグしてウィンドウを移動	드래그하여 창 이동	Zum Verschieben des Fensters ziehen	Faire glisser pour déplacer la fenêtre
+关闭悬浮窗口并暂停	關閉浮動視窗並暫停	Close floating window and pause	フローティングウィンドウを閉じて一時停止	플로팅 창을 닫고 일시 정지	Schwebendes Fenster schließen und pausieren	Fermer la fenêtre flottante et mettre en pause

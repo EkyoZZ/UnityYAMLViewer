@@ -413,7 +413,7 @@ impl Workspace {
             let grid_height = (ui.available_height() - if has_values { 96.0 } else { 55.0 }).max(40.0);
             let before = self.time;
             clip_grid(ui, &data, &parsed.curves, &bindings, &mut self.track, &mut self.keyframe, &mut self.time,
-                self.filter_keys, grid_height, &mut curves, toolbar_line.center().y);
+                self.filter_keys, grid_height, &mut curves, toolbar_line.center().y,None);
             if let Some(time) = fixed_time { self.time = time; }
             if self.time != before { self.playing = false; }
             if has_values && !curves {
@@ -1149,6 +1149,7 @@ const CLIP_RULER_HEIGHT: f32 = 28.0;
 const CLIP_RANGE_BAR_HEIGHT: f32 = 21.0;
 
 pub(crate) struct ReadOnlyTimeline {
+    grid:ClipGridCache,
     clip: ParsedClip,
     key_times: Vec<f32>,
     track: Option<AnimationTrackSelection>,
@@ -1165,7 +1166,8 @@ impl ReadOnlyTimeline {
             .filter(|time| (0.0..=clip.duration).contains(time)).collect();
         key_times.sort_by(f32::total_cmp);
         key_times.dedup();
-        Self { clip, key_times, track: None, key: None, curves: false }
+        let grid=ClipGridCache{summaries:animation_summaries(&animation_groups(bindings.iter().copied())),duration:clip.duration,rate:animation_sample_rate(&clip.text)};
+        Self { clip, key_times, grid, track: None, key: None, curves: false }
     }
 
     pub(crate) fn transport(timeline: Option<&Self>, ui: &mut egui::Ui, time: &mut f64,
@@ -1200,7 +1202,7 @@ impl ReadOnlyTimeline {
         let controls_height = CLIP_RULER_HEIGHT + CLIP_RANGE_BAR_HEIGHT + 2.0 * ui.spacing().item_spacing.y;
         let height = (ui.available_height() - controls_height).max(1.0);
         clip_grid(ui, &self.clip.text, &self.clip.curves, &bindings, &mut self.track, &mut self.key,
-            &mut position, false, height, &mut self.curves, line.center().y);
+            &mut position, false, height, &mut self.curves, line.center().y,Some(&self.grid));
         if position != before_grid {
             *playing = false;
             *time = f64::from(position);
@@ -1210,22 +1212,11 @@ impl ReadOnlyTimeline {
     }
 }
 
-fn clip_grid(
-    ui: &mut egui::Ui, text: &str, curve_data: &animation_curves::CurveData, bindings: &[&AnimationBinding], track: &mut Option<AnimationTrackSelection>,
-    keyframe: &mut Option<SelectedKeyframe>, time: &mut f32, filter: bool, height: f32, curves: &mut bool, divider_top: f32,
-) {
-    const ROW_HEIGHT: f32 = 24.0;
-    const RULER_HEIGHT: f32 = CLIP_RULER_HEIGHT;
-    let divider = CLIP_DIVIDER_WIDTH;
-    let id = ui.id().with("aligned_clip_grid");
-    let width = ui.available_width();
-    let max_labels = (width - 125.0).max(90.0);
-    let labels = clip_label_width(ui);
-    let visible = bindings.iter().copied().filter(|binding| {
-        !filter || track.as_ref().is_some_and(|selected| track_matches(selected, binding))
-    });
+struct ClipGridCache {summaries:Vec<AnimationBinding>,duration:f32,rate:Option<f32>}
+
+fn animation_groups<'a>(bindings:impl Iterator<Item=&'a AnimationBinding>)->Vec<(&'a AnimationBinding,Vec<&'a AnimationBinding>)>{
     let mut groups: Vec<(&AnimationBinding, Vec<&AnimationBinding>)> = Vec::new();
-    for binding in visible {
+    for binding in bindings {
         if let Some(root) = curve_group_root(&binding.attribute)
             && let Some((_, members)) = groups.iter_mut().find(|(first, _)| {
                 first.path == binding.path && first.class_name == binding.class_name
@@ -1237,9 +1228,12 @@ fn clip_grid(
             groups.push((binding, vec![binding]));
         }
     }
+    groups
+}
+
+fn animation_summaries(groups:&[(&AnimationBinding,Vec<&AnimationBinding>)])->Vec<AnimationBinding>{
     let mut summaries = Vec::new();
-    let mut lanes = Vec::new();
-    for (first, members) in &groups {
+    for (first, members) in groups {
         if members.len() < 2 { continue; }
         let root = curve_group_root(&first.attribute).unwrap();
         let mut keys: Vec<AnimationKeyframe> = members.iter().flat_map(|binding| binding.keyframes.iter().cloned()).collect();
@@ -1254,6 +1248,24 @@ fn clip_grid(
             attribute: root.to_owned(), keyframes: keys,
         });
     }
+    summaries
+}
+
+fn clip_grid(
+    ui: &mut egui::Ui, text: &str, curve_data: &animation_curves::CurveData, bindings: &[&AnimationBinding], track: &mut Option<AnimationTrackSelection>,
+    keyframe: &mut Option<SelectedKeyframe>, time: &mut f32, filter: bool, height: f32, curves: &mut bool, divider_top: f32, cache:Option<&ClipGridCache>,
+) {
+    const ROW_HEIGHT: f32 = 24.0;
+    const RULER_HEIGHT: f32 = CLIP_RULER_HEIGHT;
+    let divider = CLIP_DIVIDER_WIDTH;
+    let id = ui.id().with("aligned_clip_grid");
+    let width = ui.available_width();
+    let max_labels = (width - 125.0).max(90.0);
+    let labels = clip_label_width(ui);
+    let groups=animation_groups(bindings.iter().copied().filter(|binding|!filter||track.as_ref().is_some_and(|selected|track_matches(selected,binding))));
+    let generated=cache.is_none().then(||animation_summaries(&groups));
+    let summaries=cache.map(|cache|cache.summaries.as_slice()).unwrap_or_else(||generated.as_deref().unwrap());
+    let mut lanes=Vec::new();
     let mut aggregate = summaries.iter();
     for (first, members) in &groups {
         if members.len() < 2 {
@@ -1270,8 +1282,9 @@ fn clip_grid(
     let rows: Vec<_> = lanes.iter().map(|(binding, _, _)| *binding).collect();
     let visible_paths: std::collections::HashSet<_> = rows.iter().map(|binding| binding.path.as_str()).collect();
     let summary_rows: Vec<_> = lanes.iter().map(|(_, summary, _)| *summary).collect();
-    let duration = animation_stop_time(text, bindings);
-    let display = animation_sample_rate(text).filter(|rate| rate.is_finite() && *rate > 0.0)
+    let duration = cache.map_or_else(||animation_stop_time(text,bindings),|cache|cache.duration);
+    let rate=cache.map_or_else(||animation_sample_rate(text),|cache|cache.rate);
+    let display = rate.filter(|rate| rate.is_finite() && *rate > 0.0)
         .map_or(duration, |rate| duration + 10.0 / rate);
     let right_width = (width - labels - divider - ui.spacing().scroll.allocated_width()).max(60.0);
     let zoom_id = id.with("time_zoom");
@@ -1305,7 +1318,7 @@ fn clip_grid(
     let matching: Vec<_> = bindings.iter().copied().filter(|binding| {
         track.as_ref().is_some_and(|selected| track_matches(selected, binding))
     }).collect();
-    if let Some(at) = show_animation_frame_ruler(&mut ruler, display, animation_sample_rate(text), duration, !matching.is_empty(), Some(time)) {
+    if let Some(at) = show_animation_frame_ruler(&mut ruler, display, rate, duration, !matching.is_empty(), Some(time)) {
         animation_curves::insert(&mut ruler, &matching, at);
     }
     ui.painter().hline(header.x_range(), header.bottom(), ui.visuals().widgets.noninteractive.bg_stroke);
@@ -1476,7 +1489,7 @@ fn clip_grid(
                         let display = timeline_edit::display_duration(ui, display);
                         let top = ui.cursor().top();
                         let before = keyframe.as_ref().map(|key| (key.yaml_line, key.time));
-                        let (_, lane) = timeline_edit::show(ui, &rows, display, animation_sample_rate(text), false, keyframe, &summary_rows);
+                        let (_, lane) = timeline_edit::show(ui, &rows, display, rate, false, keyframe, &summary_rows);
                         if let Some(key) = keyframe.as_ref()
                             && before != Some((key.yaml_line, key.time))
                             && let Some(binding) = rows.iter().find(|binding| binding.keyframes.iter().any(|frame| frame.yaml_line == key.yaml_line))
@@ -1630,6 +1643,30 @@ fn timeline_range_bar(ui: &mut egui::Ui, rail: egui::Rect, id: egui::Id, zoom: f
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dense_readonly_timeline_reuses_summaries_and_limits_marker_overdraw(){
+        use std::fmt::Write;
+        let mut text="--- !u!74 &74\nAnimationClip:\n  m_SampleRate: 30\n  m_StopTime: 2\n  m_FloatCurves:\n".to_owned();
+        for axis in ["x","y","z"]{
+            text.push_str("  - curve:\n      m_Curve:\n");
+            for i in 0..3810{writeln!(text,"      - serializedVersion: 3\n        time: {}\n        value: 0",i as f64/1920.0).unwrap();}
+            writeln!(text,"    attribute: m_LocalPosition.{axis}\n    path: Bone\n    classID: 4").unwrap();
+        }
+        let mut timeline=ReadOnlyTimeline::new(text);
+        let summary=timeline.grid.summaries.as_ptr();
+        let ctx=egui::Context::default();
+        let mut time=0.0;let mut playing=true;let mut looping=true;
+        for _ in 0..3{
+            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,500.0))),..Default::default()},|ctx|{
+                egui::CentralPanel::default().show(ctx,|ui|{timeline.show(ui,&mut time,&mut playing,&mut looping);});
+            });
+            assert_eq!(summary,timeline.grid.summaries.as_ptr());
+            assert!(output.shapes.len()<2000,"{} drawing shapes for one dense summary lane",output.shapes.len());
+        }
+        let mut bindings=Vec::new();collect_animation_bindings(&timeline.clip.tree,&mut bindings);
+        assert_eq!(bindings.iter().map(|binding|binding.keyframes.len()).sum::<usize>(),3810*3,"Display optimization must preserve source keys");
+    }
 
     #[test]
     #[ignore = "Requires the local g001 project"]

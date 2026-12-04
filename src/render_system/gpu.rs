@@ -335,6 +335,11 @@ impl Gpu {
         if self.video.is_none(){self.video=Some(super::video::Renderer::new(&self.gl)?);}
         self.video.as_mut().unwrap().draw(&self.gl,frame,viewport,flip,crop)
     }}
+    pub unsafe fn round_video_window(&mut self,viewport:[i32;4],shadow_viewport:[i32;4],radius:f32,pixels_per_point:f32,opacity:f32)->Result<(),String>{unsafe{
+        if self.video.is_none(){self.video=Some(super::video::Renderer::new(&self.gl)?);}
+        self.video.as_ref().unwrap().round_window(&self.gl,viewport,shadow_viewport,radius,pixels_per_point,opacity);
+        Ok(())
+    }}
     pub(super) unsafe fn canvas_resources(&mut self, source: &Arc<Texture>) -> Result<(&glow::Context, &super::image_preview::Bindings, glow::Texture), String> {
         unsafe {
             if self.canvas_bindings.is_none() {

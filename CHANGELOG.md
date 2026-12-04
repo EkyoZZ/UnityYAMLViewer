@@ -2,7 +2,9 @@
 
 各版本完整功能、修复、限制及验证状态分别记录在 [版本记录目录](docs/versions/README.md)。正式发布时从对应记录整理 Release 更新日志。
 
-- [1.4.1：模型绘画、UV 预览与边界、凹多边形图集及 FBX 动作改进（测试通过，待发布）](docs/versions/1.4.1.md) · [发布说明](docs/releases/1.4.1.md)
+- [1.4.2：视频悬浮播放、模型绘画与文字移动优化](docs/versions/1.4.2.md) · [发布说明](docs/releases/1.4.2.md)
+
+- [1.4.1：模型绘画、UV 预览与边界、凹多边形图集及 FBX 动作改进（已正式发布）](docs/versions/1.4.1.md) · [发布说明](docs/releases/1.4.1.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.1)
 
 - [1.4.0：精灵图集工程、PSD 智能对象与预览缩放（已正式发布）](docs/versions/1.4.0.md) · [发布说明](docs/releases/1.4.0.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.0)
 

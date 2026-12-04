@@ -748,6 +748,12 @@ impl Editor {
             &layer.tiles[tile]
         };
         if p.has_effects() {
+            if self.wrap && (self.diamond || self.hex != 0)
+                && !self.elevated && p.text.as_ref().is_some_and(|text| text.repeat)
+            {
+                self.composite_lattice_text_effects(p, layer, index == self.active_layer && draft.is_none(), source, tile, out);
+                return;
+            }
             let mut clipped = source.clone();
             let (w, h) = clipped.dimensions();
             for (x, y, pixel) in clipped.enumerate_pixels_mut() {
@@ -775,9 +781,60 @@ impl Editor {
                 self.fx_light,
                 frames,
                 text_gradient.as_ref(),
+                self.wrap && !self.diamond && self.hex == 0 && !self.multiple,
             );
         } else {
             p.composite(out, source, tile, self.fx_light);
+        }
+    }
+    // Reconstruct actual neighboring lattice pixels before applying FX. Clipping
+    // the caster first destroys strokes/shadows where text crosses a sloped edge.
+    fn composite_lattice_text_effects(&self, p: &layer_properties::Properties, layer: &Layer, active: bool, source: &RgbaImage, tile: usize, out: &mut RgbaImage) {
+        let (w, h) = source.dimensions();
+        let origin = if self.multiple {
+            (0..self.rows).flat_map(|row| (0..self.columns).map(move |col| (col, row)))
+                .find(|&(col, row)| self.tile_at(col as i32, row as i32) == tile)
+                .map(|(col, row)| self.mapped_center(col as i32, row as i32, w, h))
+                .unwrap_or(Vec2::ZERO)
+        } else { Vec2::ZERO };
+        let pad = p.effects.context_margin(self.fx_light);
+        let (ew, eh) = (w + 2 * pad, h + 2 * pad);
+        let mut expanded = RgbaImage::new(ew, eh);
+        let mut backdrop = RgbaImage::new(ew, eh);
+        let mut mask = p.mask.as_ref().map(|_| vec![255; ew as usize * eh as usize]);
+        for y in 0..eh {
+            for x in 0..ew {
+                let cell = self.mapped_cell(origin.x as i32 + x as i32 - pad as i32 - w as i32 / 2, origin.y as i32 + y as i32 - pad as i32 - h as i32 / 2, w, h);
+                let at = if self.multiple { self.tile_at(cell.col, cell.row) } else { tile };
+                let neighbor = if at == tile { Some(source) }
+                    else if active { if at == self.selected { Some(&self.pixels) } else { self.tiles.get(at) } }
+                    else { layer.tiles.get(at) };
+                if let (Some(src), Some(dst)) = (neighbor.and_then(|image| image.get_pixel_checked(cell.x, cell.y)), out.get_pixel_checked(cell.x, cell.y)) {
+                    expanded.put_pixel(x, y, *src);
+                    backdrop.put_pixel(x, y, *dst);
+                    if let Some(mask) = &mut mask { mask[(y * ew + x) as usize] = (p.mask_value(at, (cell.y * w + cell.x) as usize) * 255.).round() as u8; }
+                }
+            }
+        }
+        let mut settings = p.clone();
+        settings.mask = mask.map(|mask| vec![mask]);
+        // Padding must not move or resize either gradient reference frame.
+        let mut bounds = [w, h, 0, 0];
+        for (x, y, pixel) in source.enumerate_pixels() {
+            if pixel[3] > 0 && self.inside_tile(x as i32, y as i32, w, h)
+                && p.mask_value(tile, (y * w + x) as usize) > 0.
+            { bounds = [bounds[0].min(x), bounds[1].min(y), bounds[2].max(x), bounds[3].max(y)]; }
+        }
+        if bounds[0] == w { bounds = [0, 0, w - 1, h - 1]; }
+        let frames = Some([
+            bounds.map(|v| (v + pad) as f32),
+            [pad as f32, pad as f32, (pad + w - 1) as f32, (pad + h - 1) as f32],
+        ]);
+        settings.composite_with_gradient_frames(&mut backdrop, &expanded, 0, self.fx_light, frames, None, false);
+        for y in 0..h {
+            for x in 0..w {
+                if self.inside_tile(x as i32, y as i32, w, h) { out.put_pixel(x, y, *backdrop.get_pixel(x + pad, y + pad)); }
+            }
         }
     }
     fn layer_gradient_frames(

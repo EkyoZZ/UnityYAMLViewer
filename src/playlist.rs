@@ -759,7 +759,17 @@ impl Lists {
     pub fn show_creator(&mut self,ui:&mut egui::Ui,path:&Path,preview:&mut Preview){
         let protected=self.dirty_paths();let creator=self.creators.entry(path.to_owned()).or_insert_with(||Creator::new(path));creator.protected=protected;creator.show(ui,path,preview);
     }
-    pub fn pause(&mut self){for(path,s)in &mut self.sessions{s.deactivate(path);}}
+    pub fn pause_except(&mut self,except:Option<&Path>){for(path,s)in &mut self.sessions{if Some(path.as_path())!=except{s.deactivate(path);}}}
+    pub fn pause_path(&mut self,path:&Path){if let Some(session)=self.sessions.get_mut(path){session.deactivate(path);}}
+    pub fn pause_floating(&mut self,path:&Path){if let Some(session)=self.sessions.get_mut(path){if let Some(preview)=&mut session.preview{preview.pause_floating();}session.save(path);}}
+    pub fn contains(&self,path:&Path)->bool{self.sessions.contains_key(path)}
+    pub fn native_video_size(&self,path:&Path)->Option<egui::Vec2>{self.sessions.get(path)?.preview.as_ref()?.native_video_size()}
+    pub fn playback_title(&self,path:&Path)->Option<String>{
+        let session=self.sessions.get(path)?;
+        let entry=session.entries.get(session.current)?;
+        if session.television(){if let Some(channel)=session.tv.entry_channel.get(&session.current){return Some(session.tv.channels[*channel].title.clone());}}
+        Some(if !network_path(&entry.path)||entry.title.trim().is_empty(){entry.path.file_name().unwrap_or_default().to_string_lossy().into_owned()}else{entry.title.clone()})
+    }
     pub fn forget(&mut self,path:&Path){if let Some(mut s)=self.sessions.remove(path){s.deactivate(path);flush_writes();s.poll_writes();}self.errors.remove(path);self.creators.remove(path);}
     pub fn request(&mut self,path:&Path){if let Some(s)=self.sessions.get_mut(path){s.request_playback();}}
     pub fn has_video(&self,path:&Path)->bool{self.sessions.get(path).is_some_and(Session::has_video)}

@@ -539,6 +539,28 @@ pub(crate) struct Effects {
 fn rows<'a, T>(first: &'a T, extra: &'a [T]) -> impl DoubleEndedIterator<Item = &'a T> {
     std::iter::once(first).chain(extra.iter())
 }
+
+impl Effects {
+    pub(in crate::asset_viewer::graphic_editor) fn context_margin(&self, light: Light) -> u32 {
+        let mut margin = 1;
+        for s in rows(&self.shadow, &self.extra_shadows).filter(|s| s.enabled) {
+            let offset = s.shape.offset(s.offset, light);
+            margin = margin.max(u32::from(s.radius) + offset[0].unsigned_abs().max(offset[1].unsigned_abs()) + 2);
+        }
+        for s in rows(&self.inner_shadow, &self.extra_inner_shadows).filter(|s| s.enabled) {
+            let offset = s.shape.offset([0, 0], light);
+            margin = margin.max(u32::from(s.size) + offset[0].unsigned_abs().max(offset[1].unsigned_abs()) + 2);
+        }
+        for s in rows(&self.stroke, &self.extra_strokes).filter(|s| s.enabled) {
+            margin = margin.max(u32::from(s.size) + 2);
+        }
+        for glow in [&self.inner_glow, &self.outer_glow].into_iter().filter(|s| s.enabled) {
+            margin = margin.max(u32::from(glow.size) + 2);
+        }
+        if self.bevel.enabled { margin = margin.max(u32::from(self.bevel.size) + u32::from(self.bevel.soften) + 2); }
+        margin
+    }
+}
 fn row_at<'a, T>(first: &'a T, extra: &'a [T], index: usize) -> &'a T {
     if index == 0 { first } else { &extra[index - 1] }
 }

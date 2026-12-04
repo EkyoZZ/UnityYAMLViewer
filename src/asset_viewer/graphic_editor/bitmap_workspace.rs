@@ -149,7 +149,7 @@ fn open_image(path: &Path, max_side: u32) -> Result<OpenedImage, String> {
 }
 
 impl Workspace {
-    pub(in super::super) fn open_model(&mut self, model: &Path, texture: &Path) {
+    pub(in super::super) fn open_model(&mut self, model: &Path, texture: &Path, textures:&[(usize,PathBuf)]) {
         if self.image.model.as_ref().is_some_and(|document|document.path==model) {
             self.open=true;
             self.tile_mode=false;
@@ -159,6 +159,22 @@ impl Workspace {
         self.open_image_tab(texture);
         self.tile_mode = false;
         self.image.attach_model(model);
+        if let Some(document)=&mut self.image.model {
+            document.surface.slot=textures.iter().find(|(slot,path)|path==texture&&document.surface.has_slot(*slot)).map_or(0,|(slot,_)|*slot);
+            for (slot,path) in textures {
+                if !document.surface.has_slot(*slot){continue;}
+                document.slot_paths.insert(*slot,path.clone());
+                match open_image(path,MAX_IMAGE_SIDE) {
+                    Ok(doc)=>{
+                        let mut editor=Editor::default();
+                        editor.apply_opened_image(path,doc);
+                        document.surface.bind_slot_texture(*slot,&editor.composite(0));
+                        if *slot!=document.surface.slot && !same_file(path,texture) && !document.slots.values().any(|editor|editor.image_target.as_ref().is_some_and(|other|same_file(path,other))) {document.slots.insert(*slot,editor);}
+                    },
+                    Err(error)=>self.image.message=format!("mat{slot}: {error}"),
+                }
+            }
+        }
     }
     pub(in super::super) fn open_image_tab(&mut self, path: &Path) {
         if !self.active()
@@ -220,25 +236,12 @@ impl Workspace {
                 self.loading = None;
                 match result {
                     Ok(doc) => {
-                        self.image.init_image(&doc.pixels);
-                        self.image.image_target = Some(path.to_owned());
-                        self.image.image_version = Some(doc.version);
-                        self.image.fx_light = psd::global_light(&doc.resources);
-                        self.image.psd_resources = doc.resources;
-                        self.image.psd_patterns = doc.patterns;
-                        self.image.image_readonly = doc.restriction.is_some();
-                        self.image.image_source_protected = self.image.image_readonly;
-                        self.image.smart_composite_only = doc.smart_composite_only;
-                        self.image.psd_smart_sources = doc.layers.iter().filter_map(|l| l.settings.smart.as_ref())
-                            .map(|s| s.source_id().map(<[u8]>::to_vec)).collect();
-                        self.image.message = doc.restriction.unwrap_or_default();
-                        if let Some(i) = doc.layers.len().checked_sub(1) {
-                            self.image.tiles = doc.layers[i].tiles.clone();
-                            self.image.pixels = self.image.tiles[0].clone();
-                            self.image.layers = doc.layers;
-                            self.image.active_layer = i;
-                            self.image.selected_layers = vec![i];
-                            self.image.layer_anchor = i;
+                        self.image.apply_opened_image(path,doc);
+                        let pixels=self.image.composite(0);
+                        if let Some(model)=&mut self.image.model {
+                            model.slot_paths.insert(model.surface.slot,path.to_owned());
+                            model.binding_stamp=None;
+                            model.surface.bind_texture(&pixels);
                         }
                         self.loaded_image = true;
                     }
@@ -291,7 +294,12 @@ impl Workspace {
             if self.image.changed && !discard_texture {
                 self.image.model_texture_pending=Some(texture);
             } else {
-                let model=self.image.model.take();
+                let mut model=self.image.model.take();
+                if let Some(model)=&mut model {
+                    let current=model.surface.slot;
+                    let alias=model.slot_paths.iter().find(|(slot,path)|**slot!=current&&model.slot_paths.get(&current).is_some_and(|other|same_file(path,other))).map(|(&slot,_)|slot);
+                    if let Some(alias)=alias {model.slots.insert(alias,std::mem::take(&mut self.image));}
+                }
                 self.image=Editor::default();
                 self.image.model=model;
                 self.image.model_mode=true;
@@ -333,12 +341,18 @@ impl Workspace {
         };
         model.switch_ready=false;
         self.image.finish_stroke();
+        if model.slot_paths.get(&slot).zip(model.slot_paths.get(&model.surface.slot)).is_some_and(|(a,b)|same_file(a,b)) {
+            model.surface.slot=slot;model.binding_stamp=None;
+            self.image.model=Some(model);
+            return;
+        }
         model.surface.bind_texture(&self.image.composite(0));
         let old_slot=model.surface.slot;
         let mode=self.image.model_mode;
         let dimensions=self.image.pixels.dimensions();
         let previous=std::mem::take(&mut self.image);
-        let next=model.slots.remove(&slot).unwrap_or_else(|| {
+        let key=model.slots.keys().find(|key|model.slot_paths.get(key).zip(model.slot_paths.get(&slot)).is_some_and(|(a,b)|same_file(a,b))).copied().unwrap_or(slot);
+        let next=model.slots.remove(&key).unwrap_or_else(|| {
             let mut editor=Editor::default();
             let pixels=model.surface.slot_texture(slot).unwrap_or_else(||std::sync::Arc::new(
                 RgbaImage::from_pixel(dimensions.0,dimensions.1,Rgba([255;4]))));
@@ -347,6 +361,7 @@ impl Workspace {
         });
         model.slots.insert(old_slot,previous);
         model.surface.slot=slot;
+        model.binding_stamp=None;
         self.image=next;
         self.image.model=Some(model);
         self.image.model_mode=mode;
@@ -359,6 +374,31 @@ impl Workspace {
 }
 
 impl Editor {
+    fn apply_opened_image(&mut self,path:&Path,doc:OpenedImage){
+        self.init_image(&doc.pixels);
+        self.image_target = Some(path.to_owned());
+        self.image_version = Some(doc.version);
+        self.fx_light = psd::global_light(&doc.resources);
+        self.psd_resources = doc.resources;
+        self.psd_patterns = doc.patterns;
+        self.image_readonly = doc.restriction.is_some();
+        self.image_source_protected = self.image_readonly;
+        self.smart_composite_only = doc.smart_composite_only;
+        self.psd_smart_sources = doc.layers.iter().filter_map(|l| l.settings.smart.as_ref())
+            .map(|s| s.source_id().map(<[u8]>::to_vec)).collect();
+        self.message = doc.restriction.unwrap_or_default();
+        if let Some(i) = doc.layers.len().checked_sub(1) {
+            self.tiles = doc.layers[i].tiles.clone();
+            self.pixels = self.tiles[0].clone();
+            self.layers = doc.layers;
+            self.active_layer = i;
+            self.selected_layers = vec![i];
+            self.layer_anchor = i;
+        }
+        self.revision=self.revision.wrapping_add(1);
+        self.invalidate_textures();
+    }
+
     pub(super) fn smart_rasterize_confirmation(&mut self, ui: &egui::Ui) {
         let Some(index) = self.pending_smart_rasterize else { return; };
         let Some(layer) = self.layers.get(index) else { self.pending_smart_rasterize = None; return; };
@@ -650,6 +690,58 @@ pub(super) fn write_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Set UYAV_MODEL_SWITCH_FBX to a local FBX model with two materials"]
+    fn model_slots_inherit_bindings_and_loaded_texture_updates_without_slot_switch() {
+        let model=PathBuf::from(std::env::var_os("UYAV_MODEL_SWITCH_FBX").unwrap());
+        let root=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("target").join(format!("model-slot-refresh-{}",std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let first=root.join("first.png");let second=root.join("second.png");let replacement=root.join("replacement.png");
+        for (path,color) in [(&first,[255,0,0,255]),(&second,[0,0,255,128]),(&replacement,[0,255,0,255])] {
+            RgbaImage::from_pixel(8,8,Rgba(color)).save(path).unwrap();
+        }
+        let mut workspace=Workspace::default();
+        workspace.open_model(&model,&first,&[(0,first.clone()),(1,second.clone())]);
+        let document=workspace.image.model.as_ref().expect("FBX loads");
+        assert!(document.surface.has_slot(1));
+        assert_eq!(document.surface.slot_texture(0).unwrap().get_pixel(0,0).0,[255,0,0,255]);
+        assert_eq!(document.surface.slot_texture(1).unwrap().get_pixel(0,0).0,[0,0,255,128]);
+        assert_eq!(document.slots[&1].image_target.as_deref(),Some(second.as_path()));
+        let mut shared=Workspace::default();
+        shared.open_model(&model,&first,&[(0,first.clone()),(1,first.clone())]);
+        shared.image.init_image(&RgbaImage::from_pixel(8,8,Rgba([255,0,0,255])));
+        shared.image.image_target=Some(first.clone());
+        assert!(shared.image.insert_empty_layer(false));
+        shared.image.color=[20,200,30,255];shared.image.brush_size=1;shared.image.soft_brush=false;
+        shared.image.plane_stroke((0,0),(0,0),false);
+        shared.image.finish_stroke();
+        assert!(shared.image.changed,"Painting establishes an unsaved shared draft");
+        let revision=shared.image.revision;
+        let active_layer=shared.image.active_layer;
+        {let document=shared.image.model.as_mut().unwrap();document.pending_slot=Some(1);document.switch_ready=true;}
+        shared.switch_model_slot();
+        assert_eq!(shared.image.model.as_ref().unwrap().surface.slot,1);
+        assert_eq!(shared.image.layers.len(),2,"Same texture keeps the actual editor rather than a copy");
+        assert_eq!(shared.image.active_layer,active_layer);
+        assert_eq!(shared.image.revision,revision);
+        assert!(shared.image.changed);
+        assert!(shared.image.model.as_ref().unwrap().slots.is_empty());
+        let document=workspace.image.model.take();
+        workspace.image=Editor::default();workspace.image.model=document;workspace.image.model_mode=true;
+        workspace.model_texture=Some(replacement.clone());
+        let(tx,rx)=mpsc::sync_channel(1);tx.send(open_image(&replacement,MAX_IMAGE_SIDE)).unwrap();
+        workspace.loading=Some(rx);
+        let ctx=egui::Context::default();ctx.set_embed_viewports(true);
+        let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(900.,600.))),..Default::default()},|ctx|workspace.show(ctx,&first,None));
+        assert!(workspace.loaded_image);
+        let document=workspace.image.model.as_ref().unwrap();
+        assert_eq!(document.surface.slot,0);
+        assert_eq!(document.surface.slot_texture(0).unwrap().get_pixel(0,0).0,[0,255,0,255]);
+        assert_eq!(document.surface.slot_texture(1).unwrap().get_pixel(0,0).0,[0,0,255,128]);
+        for path in [first,second,replacement]{std::fs::remove_file(path).unwrap();}
+        std::fs::remove_dir(root).unwrap();
+    }
 
     #[test]
     #[ignore = "Set UYAV_MODEL_SWITCH_FBX to a local FBX model"]

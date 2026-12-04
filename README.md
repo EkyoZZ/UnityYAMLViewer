@@ -12,7 +12,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 **Unity 相关**
 
 - **资源查看与编辑**：浏览 Prefab、Scene、Asset 的层级和引用，预览 Prefab 动画，编辑已识别属性并校验、保存与撤销修改。
-- **材质与场景预览**：查看材质、Shader、场景、模型、Spine 和部分粒子效果。独立 FBX 按模型记住贴图设置和动作列表，支持后加子骨骼播放旧动作、欧拉旋转减键对比，以及保存受支持的 FBX 和 Unity .anim 草稿。 Model 和 Image 按材质槽共用独立的贴图图层与撤销记录，可加载带 UV 的 FBX / OBJ，支持模型线框、UV 边界预览与 UV 图层、二维与模型分屏编辑，保存分层 PSD 或导出 PNG、TGA。
+- **材质与场景预览**：查看材质、Shader、场景、模型、Spine 和部分粒子效果。独立 FBX 按模型记住贴图设置和动作列表，支持后加子骨骼播放旧动作、欧拉旋转减键对比，以及保存受支持的 FBX 和 Unity .anim 草稿。 Model 和 Image 共用贴图图层与撤销记录，引用同一贴图的材质槽共享编辑，不同贴图独立编辑，可加载带 UV 的 FBX / OBJ，支持透明与单双面预览、模型线框、UV 边界预览与 UV 图层及二维与模型分屏编辑，保存分层 PSD 或导出 PNG、TGA。
 - **目录与图片浏览**：多根目录、同目录等比缩略图和自动居中切图，自动恢复目录并保留页签修改。
 - **序列与精灵图集**：拆分或合成序列，制作支持矩形和多边形排布的 `.uyatlas` 工程，可查看精灵轮廓，开启凹多边形后会简化轮廓近点，并可将小图排进凹口。导出 PNG 时可设置透明像素的颜色处理，并生成 Unity TexturePacker Importer 使用的 `.tpsheet`。
 - **图片工具**：按倍率自动调整预览采样，支持通道查看、PNG／TGA 原位 Alpha Bleed、九宫格、Sprite Border、去底色、多格式导出和 PNG 批量优化。
@@ -22,7 +22,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 - **文档阅读与编辑**：文本和代码高亮；Markdown／RTF 原生直读，支持常用 HTML 与富文本。Windows RTF 支持独立编辑、图片和表格。
 - **文件与表格预览**：预览 PDF、办公文档及常见图片，图片预览共用缩放模式和通道选择。可编辑 CSV／TSV／PSV，或只读查看 XLS／XLSX／ODS，支持查找复制与固定行列编号。
-- **音视频工具**：多文件编辑、转码与队列／合并导出，支持播放列表、多音轨与字幕、内嵌／外部音轨波形与试听、独立字幕预览、透明视频 GPU 播放及编辑预览、序列输出、画面比例和可续编／打包的工程。字幕支持生成与语言匹配、中英日韩离线／实时翻译及缓存回放、统一或原生 ASS 显示、ASS／SSA／SRT／WebVTT 编辑与字幕转换，以及内嵌字幕原格式提取、MKV 样式保留和画面烧录。
+- **音视频工具**：多文件编辑、转码与队列／合并导出，支持页签／可选置顶的画中画／全屏播放、播放列表、多音轨与字幕、内嵌／外部音轨波形与试听、独立字幕预览、透明视频 GPU 播放及编辑预览、序列输出、画面比例和可续编／打包的工程。字幕支持生成与语言匹配、中英日韩离线／实时翻译及缓存回放、统一或原生 ASS 显示、ASS／SSA／SRT／WebVTT 编辑与字幕转换，以及内嵌字幕原格式提取、MKV 样式保留和画面烧录。
 - **录屏**：Windows 支持屏幕、区域和摄像头录制，以及带实时预览的摄像头画中画。可录制系统声音、麦克风或两者混音，成品自动保存为 MKV／MP4。
 - **网络视频**：频道列表支持分组、台标和多源切换；网页 HLS 或视频提取支持格式选择、下载与缓存，Windows 提供浏览器助手。
 - **四方连续图**：提取最小循环、错位排列图案，在矩形、菱形或六边形 Tile 上分层绘制并回绕边缘。可将单张矩形或菱形图拆成独立格子、逐格或合并导出 PNG，也可保存含图层和素材库的工程，另提供独立 PS 插件。
@@ -52,7 +52,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 **Unity features**
 
 - **Asset browsing and editing**: Inspect Prefab, Scene and Asset hierarchies and references, preview Prefab animations, and edit recognized properties with validation, saving and undo.
-- **Materials and scenes**: View materials, shaders, scenes, models, Spine and supported particle effects. Standalone FBX previews remember texture settings and motion lists per model, play older clips on skeletons with added child bones, compare keyframe reduction including Euler rotations, and save supported FBX and Unity .anim drafts. Model and Image share texture layers and undo history independently for each material slot, loading FBX / OBJ models with UVs, model wireframes, UV border previews and UV layers, side-by-side 2D and model editing, layered PSD saves, and PNG or TGA export.
+- **Materials and scenes**: View materials, shaders, scenes, models, Spine and supported particle effects. Standalone FBX previews remember texture settings and motion lists per model, play older clips on skeletons with added child bones, compare keyframe reduction including Euler rotations, and save supported FBX and Unity .anim drafts. Model and Image share texture layers and undo history, with shared editing for material slots referencing the same texture and independent editing for different textures, loading FBX / OBJ models with UVs, transparent/opaque and single/double-sided previews, model wireframes, UV border previews and UV layers, side-by-side 2D and model editing, layered PSD saves, and PNG or TGA export.
 - **Folders and images**: Browse multiple roots, browse proportional thumbnails and recenter images when switching, and restore folders while retaining tab edits.
 - **Sequences and sprite atlases**: Split or combine frames, pack sprites into `.uyatlas` projects using rectangles or polygons, and inspect sprite outlines. Concave packing simplifies closely spaced corners and fits smaller sprites into notches. PNG export includes transparent pixel handling and optional `.tpsheet` metadata for TexturePacker Importer for Unity.
 - **Image tools**: Previews adjust filtering to the zoom level. Inspect channels, apply Alpha Bleed in place to PNG and TGA files, use nine-slice and Sprite Border, remove backgrounds, export in multiple formats and optimize PNGs in batches.
@@ -62,7 +62,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 - **Documents**: Highlight text and code; read Markdown/RTF directly with common HTML and rich-text support. Edit RTF with images and tables on Windows.
 - **Files and tables**: Preview PDFs, Office documents and common images with shared image scale modes and channel selections. Edit CSV/TSV/PSV or read XLS/XLSX/ODS, with search, copy and fixed row/column coordinates.
-- **Audio and video**: Edit and transcode multiple files, export queues or merged media, and use playlists, multiple tracks, subtitles, embedded/external audio waveforms with track switching and independent subtitle previews, GPU playback/editor previews including transparency, image sequences, display ratios and resumable or shareable projects. Subtitles support generation and language matching, offline/live translation among Chinese, English, Japanese and Korean, cached replay, unified or native ASS display, ASS/SSA/SRT/WebVTT editing, subtitle conversion, extraction in the embedded track's original format, style retention in MKV and burn-in.
+- **Audio and video**: Edit and transcode multiple files, export queues or merged media, and use tabbed, optionally always-on-top picture-in-picture or fullscreen playback, playlists, multiple tracks, subtitles, embedded/external audio waveforms with track switching and independent subtitle previews, GPU playback/editor previews including transparency, image sequences, display ratios and resumable or shareable projects. Subtitles support generation and language matching, offline/live translation among Chinese, English, Japanese and Korean, cached replay, unified or native ASS display, ASS/SSA/SRT/WebVTT editing, subtitle conversion, extraction in the embedded track's original format, style retention in MKV and burn-in.
 - **Screen recording**: On Windows, record screens, regions or a webcam, with live picture-in-picture preview. Recordings save automatically as MKV/MP4 with optional system audio, microphone audio or a mix of both.
 - **Online video**: Channel lists support groups, logos and multiple sources; webpage HLS and video extraction support format selection, downloads and caching, with a browser assistant on Windows.
 - **Seamless repeats**: Extract repeat units, offset motifs, and paint layered rectangular, diamond or hexagonal tiles with edge wrapping. Split a rectangular or diamond image into editable cells, export individual cells or the assembled PNG, or save layers and materials together in a project. A standalone Photoshop plugin is also available.

@@ -7,13 +7,24 @@ pub(crate) struct Surface {
     texture: Option<egui::TextureHandle>,
     stamp: Option<(u64, [usize; 2], [u32; 5], usize)>,
     pub slot: usize,
+    shared_slots: Vec<usize>,
     wire: bool,
     image_wire: bool,
-    color: [u8;3],
+    color: [u8; 3],
     model_border: bool,
     image_border: bool,
-    border_color: [u8;3],
-    boundary_edges: Vec<[bool;3]>,
+    border_color: [u8; 3],
+    boundary_edges: Vec<[bool; 3]>,
+}
+
+fn mirror_for_painting(triangles:&mut [Triangle]) {
+    for triangle in triangles {
+        for point in &mut triangle.points {point[0]=-point[0];}
+        // Reflection reverses handedness: restore the imported front-face winding
+        // while keeping every vertex paired with its original UV.
+        triangle.points.swap(1,2);
+        triangle.uv.swap(1,2);
+    }
 }
 
 impl Surface {
@@ -28,10 +39,18 @@ impl Surface {
     pub(crate) fn load(path: &Path) -> Result<Self, String> {
         let mut resources = Resources::default();
         let (scene, scale) = resources.fbx(path, true)?;
-        if path.extension().is_some_and(|ext|ext.eq_ignore_ascii_case("obj"))
-            && scene.meshes.iter().any(|mesh|mesh.num_faces > 0 && !mesh.vertex_uv.exists)
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("obj"))
+            && scene
+                .meshes
+                .iter()
+                .any(|mesh| mesh.num_faces > 0 && !mesh.vertex_uv.exists)
         {
-            return Err(crate::localization::tr("OBJ 缺少 UV，无法绘画或预览 UV；请先在建模软件中展开 UV 后重新导出。").into());
+            return Err(crate::localization::tr(
+                "OBJ 缺少 UV，无法绘画或预览 UV；请先在建模软件中展开 UV 后重新导出。",
+            )
+            .into());
         }
         let catalog = HashMap::new();
         let materials = imported_material_paths(path, &catalog);
@@ -51,33 +70,87 @@ impl Surface {
             return Err("没有可绘制的网格".into());
         }
         normalize(&mut model.triangles);
-        for p in model.triangles.iter_mut().flat_map(|t| &mut t.points) {
-            p[0] = -p[0];
-        }
+        mirror_for_painting(&mut model.triangles);
         if model.materials.is_empty() {
             model.materials.push(Material::default());
         }
         let boundary_edges = uv_boundary_edges(&model.triangles);
         Ok(Self {
-            boundary_edges, model_border: false, image_border: false, border_color: [30,255,80],
+            boundary_edges,
+            model_border: false,
+            image_border: false,
+            border_color: [30, 255, 80],
             model,
             camera: Camera::default(),
             texture: None,
             stamp: None,
-            slot: 0, wire: false, image_wire: false, color: [30,170,255],
+            slot: 0, shared_slots:Vec::new(),
+            wire: false,
+            image_wire: false,
+            color: [30, 170, 255],
         })
     }
 
     pub(crate) fn controls(&mut self, ui: &mut egui::Ui) -> Option<usize> {
         let mut selected = self.slot;
-            ui.spacing_mut().combo_width = 48.;
-            egui::ComboBox::from_id_salt("model_paint_slot").width(48.)
-                .selected_text(format!("mat{}", self.slot))
-                .show_ui(ui, |ui| {
-                    for slot in 0..self.model.materials.len() {
-                        ui.selectable_value(&mut selected, slot, format!("mat{slot}"));
-                    }
+        ui.spacing_mut().combo_width = 48.;
+        egui::ComboBox::from_id_salt("model_paint_slot")
+            .width(48.)
+            .selected_text(format!("mat{}", self.slot))
+            .show_ui(ui, |ui| {
+                for slot in 0..self.model.materials.len() {
+                    ui.selectable_value(&mut selected, slot, format!("mat{slot}"));
+                }
+            });
+        let response = ui.add_sized([22.0, 22.0], egui::Button::new(""));
+        crate::icons::paint(
+            ui,
+            crate::icons::Icon::Gear,
+            response.rect.shrink(3.0),
+            ui.visuals().text_color(),
+        );
+        let response = response.on_hover_text(crate::localization::tr("设置"));
+        let popup = ui.make_persistent_id("model_material_settings");
+        if response.clicked() {
+            ui.memory_mut(|memory| memory.toggle_popup(popup));
+        }
+        let material = &mut self.model.materials[self.slot];
+        let previous = (material.opaque, material.cull_back);
+        egui::popup::popup_below_widget(
+            ui,
+            popup,
+            &response,
+            egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+            |ui| {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(
+                        &mut material.opaque,
+                        false,
+                        crate::localization::tr("透明"),
+                    );
+                    ui.selectable_value(
+                        &mut material.opaque,
+                        true,
+                        crate::localization::tr("不透明"),
+                    );
                 });
+                ui.horizontal(|ui| {
+                    ui.selectable_value(
+                        &mut material.cull_back,
+                        false,
+                        crate::localization::tr("双面"),
+                    );
+                    ui.selectable_value(
+                        &mut material.cull_back,
+                        true,
+                        crate::localization::tr("单面"),
+                    );
+                });
+            },
+        );
+        if previous != (material.opaque, material.cull_back) {
+            self.stamp = None;
+        }
         (selected != self.slot).then_some(selected)
     }
 
@@ -85,59 +158,148 @@ impl Surface {
         ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 ui.label(crate::localization::tr("线框"));
-                if ui.checkbox(&mut self.wire,"Model").changed() {self.stamp=None;}
-                ui.checkbox(&mut self.image_wire,"Image");
-                if ui.color_edit_button_srgb(&mut self.color).changed() {self.stamp=None;}
+                if ui.checkbox(&mut self.wire, "Model").changed() {
+                    self.stamp = None;
+                }
+                ui.checkbox(&mut self.image_wire, "Image");
+                if ui.color_edit_button_srgb(&mut self.color).changed() {
+                    self.stamp = None;
+                }
             });
             ui.horizontal(|ui| {
-                let label=if crate::localization::language_index()==2 {"UV Borders"} else {crate::localization::tr("边界")};
+                let label = if crate::localization::language_index() == 2 {
+                    "UV Borders"
+                } else {
+                    crate::localization::tr("边界")
+                };
                 ui.label(label);
-                if ui.checkbox(&mut self.model_border,"Model").changed() {self.stamp=None;}
-                ui.checkbox(&mut self.image_border,"Image");
-                if ui.color_edit_button_srgb(&mut self.border_color).changed() {self.stamp=None;}
+                if ui.checkbox(&mut self.model_border, "Model").changed() {
+                    self.stamp = None;
+                }
+                ui.checkbox(&mut self.image_border, "Image");
+                if ui.color_edit_button_srgb(&mut self.border_color).changed() {
+                    self.stamp = None;
+                }
             });
         });
     }
     pub(crate) fn paint_uv_overlay(&self, painter: &egui::Painter, rect: egui::Rect) {
-        let painter=painter.with_clip_rect(painter.clip_rect().intersect(rect));
+        let painter = painter.with_clip_rect(painter.clip_rect().intersect(rect));
         // Draw all wire edges first, then UV borders, including overlapping islands.
-        for border in [false,true] {
-            if (border && !self.image_border) || (!border && !self.image_wire) {continue;}
-            let rgb=if border {self.border_color} else {self.color};
-            let width=if border && self.image_wire {3.} else {1.};
-            let stroke=egui::Stroke::new(width/painter.ctx().pixels_per_point(),Color32::from_rgb(rgb[0],rgb[1],rgb[2]));
-            for (index,t) in self.model.triangles.iter().enumerate().filter(|(_,t)|t.material==self.slot) {
-                let points=t.uv.map(|uv|egui::pos2(rect.left()+uv[0]*rect.width(),rect.top()+(1.-uv[1])*rect.height()));
-                for (edge,(a,b)) in [(1,2),(2,0),(0,1)].into_iter().enumerate() {
-                    if !border || self.boundary_edges[index][edge] {painter.line_segment([points[a],points[b]],stroke);}
+        for border in [false, true] {
+            if (border && !self.image_border) || (!border && !self.image_wire) {
+                continue;
+            }
+            let rgb = if border {
+                self.border_color
+            } else {
+                self.color
+            };
+            let width = if border && self.image_wire { 3. } else { 1. };
+            let stroke = egui::Stroke::new(
+                width / painter.ctx().pixels_per_point(),
+                Color32::from_rgb(rgb[0], rgb[1], rgb[2]),
+            );
+            for (index, t) in self
+                .model
+                .triangles
+                .iter()
+                .enumerate()
+                .filter(|(_, t)| self.accepts_slot(t.material))
+            {
+                let points = t.uv.map(|uv| {
+                    egui::pos2(
+                        rect.left() + uv[0] * rect.width(),
+                        rect.top() + (1. - uv[1]) * rect.height(),
+                    )
+                });
+                for (edge, (a, b)) in [(1, 2), (2, 0), (0, 1)].into_iter().enumerate() {
+                    if !border || self.boundary_edges[index][edge] {
+                        painter.line_segment([points[a], points[b]], stroke);
+                    }
                 }
             }
         }
     }
-    pub(crate) fn uv_image(&self,w:u32,h:u32)->image::RgbaImage {
-        let mut image=image::RgbaImage::new(w,h);
-        for t in self.model.triangles.iter().filter(|t|t.material==self.slot) {
-            for (a,b) in [(0,1),(1,2),(2,0)] {
-                let a=[t.uv[a][0]*w as f32,(1.-t.uv[a][1])*h as f32];
-                let b=[t.uv[b][0]*w as f32,(1.-t.uv[b][1])*h as f32];
-                let d=[b[0]-a[0],b[1]-a[1]];
-                let mut lo=0_f32; let mut hi=1_f32;
+    pub(crate) fn uv_image(&self, w: u32, h: u32) -> image::RgbaImage {
+        let mut image = image::RgbaImage::new(w, h);
+        for t in self
+            .model
+            .triangles
+            .iter()
+            .filter(|t| self.accepts_slot(t.material))
+        {
+            for (a, b) in [(0, 1), (1, 2), (2, 0)] {
+                let a = [t.uv[a][0] * w as f32, (1. - t.uv[a][1]) * h as f32];
+                let b = [t.uv[b][0] * w as f32, (1. - t.uv[b][1]) * h as f32];
+                let d = [b[0] - a[0], b[1] - a[1]];
+                let mut lo = 0_f32;
+                let mut hi = 1_f32;
                 for axis in 0..2 {
-                    let limit=if axis==0 {w} else {h} as f32;
-                    if d[axis].abs()<1e-12 {if a[axis]<0. || a[axis]>limit {hi= -1.;}}
-                    else {let x= -a[axis]/d[axis];let y=(limit-a[axis])/d[axis];lo=lo.max(x.min(y));hi=hi.min(x.max(y));}
+                    let limit = if axis == 0 { w } else { h } as f32;
+                    if d[axis].abs() < 1e-12 {
+                        if a[axis] < 0. || a[axis] > limit {
+                            hi = -1.;
+                        }
+                    } else {
+                        let x = -a[axis] / d[axis];
+                        let y = (limit - a[axis]) / d[axis];
+                        lo = lo.max(x.min(y));
+                        hi = hi.min(x.max(y));
+                    }
                 }
-                if lo>hi || w==0 || h==0 {continue;}
-                let point=|t:f32|[(a[0]+d[0]*t).floor().clamp(0.,(w-1) as f32) as i32,(a[1]+d[1]*t).floor().clamp(0.,(h-1) as f32) as i32];
-                let [mut x,mut y]=point(lo);let [ex,ey]=point(hi);
-                let dx=(ex-x).abs();let dy= -(ey-y).abs();let sx=if x<ex {1}else{-1};let sy=if y<ey {1}else{-1};let mut err=dx+dy;
-                loop {image.put_pixel(x as u32,y as u32,image::Rgba([0,0,0,255]));if x==ex && y==ey {break;}let e=2*err;if e>=dy {err+=dy;x+=sx;}if e<=dx {err+=dx;y+=sy;}}
+                if lo > hi || w == 0 || h == 0 {
+                    continue;
+                }
+                let point = |t: f32| {
+                    [
+                        (a[0] + d[0] * t).floor().clamp(0., (w - 1) as f32) as i32,
+                        (a[1] + d[1] * t).floor().clamp(0., (h - 1) as f32) as i32,
+                    ]
+                };
+                let [mut x, mut y] = point(lo);
+                let [ex, ey] = point(hi);
+                let dx = (ex - x).abs();
+                let dy = -(ey - y).abs();
+                let sx = if x < ex { 1 } else { -1 };
+                let sy = if y < ey { 1 } else { -1 };
+                let mut err = dx + dy;
+                loop {
+                    image.put_pixel(x as u32, y as u32, image::Rgba([0, 0, 0, 255]));
+                    if x == ex && y == ey {
+                        break;
+                    }
+                    let e = 2 * err;
+                    if e >= dy {
+                        err += dy;
+                        x += sx;
+                    }
+                    if e <= dx {
+                        err += dx;
+                        y += sy;
+                    }
+                }
             }
         }
         image
     }
+    fn accepts_slot(&self,slot:usize)->bool {slot==self.slot||self.shared_slots.contains(&slot)}
+    pub(crate) fn share_texture(&mut self,slots:&[usize],image:&image::RgbaImage){
+        self.shared_slots=slots.to_vec();
+        let texture=Arc::new(image.clone());
+        for &slot in slots {
+            if let Some(material)=self.model.materials.get_mut(slot){
+                material.texture=Some(texture.clone());material.color=[255;4];material.pf=None;
+                material.scale=[1.;2];material.offset=[0.;2];
+            }
+        }
+        self.stamp=None;
+    }
     pub(crate) fn bind_texture(&mut self, image: &image::RgbaImage) {
-        let material = &mut self.model.materials[self.slot];
+        self.bind_slot_texture(self.slot,image);
+    }
+    pub(crate) fn bind_slot_texture(&mut self, slot:usize, image: &image::RgbaImage) {
+        let Some(material) = self.model.materials.get_mut(slot) else {return;};
         material.texture = Some(Arc::new(image.clone()));
         material.color = [255; 4];
         material.pf = None;
@@ -152,6 +314,7 @@ impl Surface {
             .get(slot)
             .and_then(|material| material.texture.clone())
     }
+    pub(crate) fn has_slot(&self,slot:usize)->bool {self.model.materials.get(slot).is_some()}
 
     pub(crate) fn show(
         &mut self,
@@ -169,8 +332,7 @@ impl Surface {
         if response.dragged_by(egui::PointerButton::Secondary)
             || (rotate && response.dragged_by(egui::PointerButton::Primary))
         {
-            self.camera.yaw += delta.x * 0.01;
-            self.camera.pitch = (self.camera.pitch + delta.y * 0.01).clamp(-1.5, 1.5);
+            self.camera.rotate(delta);
         }
         if response.dragged_by(egui::PointerButton::Middle)
             || (pan && response.dragged_by(egui::PointerButton::Primary))
@@ -226,9 +388,17 @@ impl Surface {
                 self.camera.pitch,
                 self.camera.zoom,
                 pan,
-                1., if self.wire {"overlay"} else {"solid"}, 1., self.color,
+                1.,
+                if self.wire { "overlay" } else { "solid" },
+                1.,
+                self.color,
                 None,
-                self.model_border.then_some((self.boundary_edges.as_slice(),self.border_color,if self.wire {3.} else {1.})),
+                self.model_border.then_some((
+                    self.boundary_edges.as_slice(),
+                    self.border_color,
+                    if self.wire { 3. } else { 1. },
+                )),
+                true,
             );
             self.texture = Some(ui.ctx().load_texture(
                 "model_paint_composite",
@@ -237,7 +407,8 @@ impl Surface {
             ));
             self.stamp = Some(stamp);
         }
-        ui.painter().rect_filled(rect, 0., Color32::from_gray(40));
+        // The editor paints its selected checker/custom background underneath.
+        // Keep the cached model image transparent instead of covering that background.
         if let Some(texture) = &self.texture {
             ui.painter().image(
                 texture.id(),
@@ -340,7 +511,14 @@ impl Surface {
                 (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
             };
             let area = edge(points[0], points[1], [points[2][0], points[2][1]]);
-            if area.abs() < 1e-6 {
+            if area.abs() < 1e-6
+                || (area < 0.0
+                    && self
+                        .model
+                        .materials
+                        .get(triangle.material)
+                        .is_some_and(|material| material.cull_back))
+            {
                 continue;
             }
             let weights = [(1, 2), (2, 0), (0, 1)]
@@ -351,7 +529,7 @@ impl Surface {
             let z = (0..3).map(|i| weights[i] * points[i][2]).sum();
             if z > nearest {
                 nearest = z;
-                hit = (triangle.material == self.slot).then(|| {
+                hit = (self.accepts_slot(triangle.material)).then(|| {
                     (
                         index,
                         std::array::from_fn(|axis| {
@@ -367,28 +545,52 @@ impl Surface {
 
 // Pair endpoints using both geometry and UVs: shared geometric edges with
 // different UV coordinates remain visible seams. Material borders stay visible.
-fn uv_boundary_edges(triangles: &[Triangle]) -> Vec<[bool;3]> {
-    let bits = |x:f32| if x==0. {0} else {x.to_bits()};
-    let key = |t:&Triangle,a:usize,b:usize| {
-        let vertex = |i:usize| [bits(t.points[i][0]),bits(t.points[i][1]),bits(t.points[i][2]),bits(t.uv[i][0]),bits(t.uv[i][1])];
-        let a=vertex(a); let b=vertex(b);
-        (t.material, if a<b {[a,b]} else {[b,a]})
+fn uv_boundary_edges(triangles: &[Triangle]) -> Vec<[bool; 3]> {
+    let bits = |x: f32| if x == 0. { 0 } else { x.to_bits() };
+    let key = |t: &Triangle, a: usize, b: usize| {
+        let vertex = |i: usize| {
+            [
+                bits(t.points[i][0]),
+                bits(t.points[i][1]),
+                bits(t.points[i][2]),
+                bits(t.uv[i][0]),
+                bits(t.uv[i][1]),
+            ]
+        };
+        let a = vertex(a);
+        let b = vertex(b);
+        (t.material, if a < b { [a, b] } else { [b, a] })
     };
-    let side = |t:&Triangle,a:usize,b:usize| {
-        let c=3-a-b;
-        let u=t.uv[a]; let v=t.uv[b]; let w=t.uv[c];
-        let cross=(v[0] as f64-u[0] as f64)*(w[1] as f64-u[1] as f64)-(v[1] as f64-u[1] as f64)*(w[0] as f64-u[0] as f64);
+    let side = |t: &Triangle, a: usize, b: usize| {
+        let c = 3 - a - b;
+        let u = t.uv[a];
+        let v = t.uv[b];
+        let w = t.uv[c];
+        let cross = (v[0] as f64 - u[0] as f64) * (w[1] as f64 - u[1] as f64)
+            - (v[1] as f64 - u[1] as f64) * (w[0] as f64 - u[0] as f64);
         // Orient by UV endpoints consistently; folded/stacked UV faces on the
         // same side of an edge must retain the visible outline.
-        if u[0].total_cmp(&v[0]).then(u[1].total_cmp(&v[1])).is_lt() {cross} else {-cross}
+        if u[0].total_cmp(&v[0]).then(u[1].total_cmp(&v[1])).is_lt() {
+            cross
+        } else {
+            -cross
+        }
     };
-    let mut counts=HashMap::<_,Vec<f64>>::new();
-    for t in triangles {for (a,b) in [(1,2),(2,0),(0,1)] {counts.entry(key(t,a,b)).or_default().push(side(t,a,b));}}
-    triangles.iter().map(|t|[(1,2),(2,0),(0,1)].map(|(a,b)| {
-        let sides=&counts[&key(t,a,b)];
-        !(sides.len()==2 && sides[0]*sides[1]<0.)
-    })).collect()
-
+    let mut counts = HashMap::<_, Vec<f64>>::new();
+    for t in triangles {
+        for (a, b) in [(1, 2), (2, 0), (0, 1)] {
+            counts.entry(key(t, a, b)).or_default().push(side(t, a, b));
+        }
+    }
+    triangles
+        .iter()
+        .map(|t| {
+            [(1, 2), (2, 0), (0, 1)].map(|(a, b)| {
+                let sides = &counts[&key(t, a, b)];
+                !(sides.len() == 2 && sides[0] * sides[1] < 0.)
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -396,21 +598,228 @@ mod tests {
     use super::*;
 
     #[test]
+    fn painting_mirror_preserves_imported_front_winding_and_vertex_uv_pairs() {
+        let original=Triangle{points:[[-0.5,-0.5,0.0],[0.0,0.5,0.0],[0.5,-0.5,0.0]],uv:[[0.0,0.0],[0.25,1.0],[1.0,0.0]],material:1};
+        let mut triangles=vec![original.clone()];
+        mirror_for_painting(&mut triangles);
+        let winding=|triangle:&Triangle|{
+            let [a,b,c]=triangle.points;
+            (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
+        };
+        assert_eq!(winding(&triangles[0]).signum(),winding(&original).signum());
+        assert_eq!(triangles[0].material,original.material);
+        for (new,old) in [(0,0),(1,2),(2,1)] {
+            let [x,y,z]=original.points[old];
+            assert_eq!(triangles[0].points[new],[-x,y,z]);
+            assert_eq!(triangles[0].uv[new],original.uv[old]);
+        }
+        mirror_for_painting(&mut triangles);
+        assert_eq!(triangles[0].points,original.points);
+        assert_eq!(triangles[0].uv,original.uv);
+    }
+
+    #[test]
+    fn model_surface_keeps_alpha_and_does_not_cover_caller_background() {
+        let mut surface = Surface {
+            model: Model {
+                vertex_count: 3,
+                triangles: vec![Triangle {
+                    points: [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]],
+                    uv: [[0.0; 2]; 3],
+                    material: 0,
+                }],
+                materials: vec![Material::default()],
+                warnings: vec![],
+            },
+            camera: Camera::front(),
+            texture: None,
+            stamp: None,
+            slot: 0, shared_slots:Vec::new(),
+            wire: false,
+            image_wire: false,
+            color: [30, 170, 255],
+            model_border: false,
+            image_border: false,
+            border_color: [30, 255, 80],
+            boundary_edges: vec![],
+        };
+        let ctx = egui::Context::default();
+        for alpha in [0, 128] {
+            let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, alpha]));
+            for background in ["checker", "custom"] {
+                let output = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(128.0, 128.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(ctx, |ui| {
+                                let area = ui.available_rect_before_wrap();
+                                ui.painter().add(crate::static_preview::background_shape(
+                                    area,
+                                    background,
+                                    [12, 34, 56],
+                                ));
+                                surface.show(ui, &image, alpha as u64, false);
+                            });
+                    },
+                );
+                assert!(!output.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Rect(rect) if rect.fill==Color32::from_gray(40))),"Model must not cover the selected background with fixed gray");
+                if background == "checker" {
+                    let id = surface.texture.as_ref().unwrap().id();
+                    let delta = &output
+                        .textures_delta
+                        .set
+                        .iter()
+                        .find(|(texture, _)| *texture == id)
+                        .unwrap()
+                        .1;
+                    let egui::ImageData::Color(pixels) = &delta.image else {
+                        panic!("Model render must be a color image");
+                    };
+                    assert!(pixels.pixels.iter().any(|pixel| pixel.a() == alpha));
+                    assert!(pixels.pixels.iter().any(|pixel| pixel.a() == 0));
+                }
+            }
+            assert_eq!(image.get_pixel(0, 0).0, [255, 0, 0, alpha]);
+        }
+    }
+
+    #[test]
+    fn material_preview_modes_are_per_slot_and_match_paint_hit_culling() {
+        let mut surface = Surface {
+            model: Model {
+                vertex_count: 3,
+                triangles: vec![Triangle {
+                    points: [[-0.5, -0.5, 0.0], [0.0, 0.5, 0.0], [0.5, -0.5, 0.0]],
+                    uv: [[0.0; 2]; 3],
+                    material: 0,
+                }],
+                materials: vec![Material::default(), Material::default()],
+                warnings: vec![],
+            },
+            camera: Camera::front(),
+            texture: None,
+            stamp: None,
+            slot: 0, shared_slots:Vec::new(),
+            wire: false,
+            image_wire: false,
+            color: [30, 170, 255],
+            model_border: false,
+            image_border: false,
+            border_color: [30, 255, 80],
+            boundary_edges: vec![],
+        };
+        let transparent = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 10, 20, 0]));
+        surface.bind_texture(&transparent);
+        assert_eq!(sample(Some(&surface.model.materials[0]), [0.0; 2]).a(), 0);
+        surface.model.materials[0].opaque = true;
+        surface.model.materials[0].cull_back = true;
+        surface.slot = 1;
+        surface.bind_texture(&image::RgbaImage::from_pixel(
+            2,
+            2,
+            image::Rgba([0, 255, 0, 64]),
+        ));
+        assert!(!surface.model.materials[1].opaque && !surface.model.materials[1].cull_back);
+        assert!(surface.model.materials[0].opaque && surface.model.materials[0].cull_back);
+        surface.slot = 0;
+        surface.bind_texture(&transparent);
+        assert_eq!(sample(Some(&surface.model.materials[0]), [0.0; 2]).a(), 255);
+        let render = |model: &Model| {
+            render_raw(
+                model,
+                [64, 64],
+                0.0,
+                0.0,
+                1.0,
+                egui::Vec2::ZERO,
+                1.0,
+                "solid",
+                1.0,
+            )
+        };
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(64.0, 64.0));
+        assert!(
+            render(&surface.model)
+                .pixels
+                .iter()
+                .any(|pixel| pixel.a() == 255)
+        );
+        assert!(surface.hit(rect, rect.center()).is_some());
+        surface.model.triangles[0].points.swap(1, 2);
+        assert!(
+            render(&surface.model)
+                .pixels
+                .iter()
+                .all(|pixel| pixel.a() == 0)
+        );
+        assert!(surface.hit(rect, rect.center()).is_none());
+        surface.model.materials[0].cull_back = false;
+        assert!(
+            render(&surface.model)
+                .pixels
+                .iter()
+                .any(|pixel| pixel.a() == 255)
+        );
+        assert!(surface.hit(rect, rect.center()).is_some());
+        surface.model.materials[0].opaque = false;
+        assert!(
+            render(&surface.model)
+                .pixels
+                .iter()
+                .all(|pixel| pixel.a() == 0)
+        );
+        assert_eq!(transparent.get_pixel(0, 0).0, [255, 10, 20, 0]);
+    }
+
+    #[test]
     fn folded_uvs_keep_the_shared_outline() {
-        let a=Triangle {points:[[0.,0.,0.],[1.,0.,0.],[1.,1.,0.]],uv:[[0.,0.],[1.,0.],[1.,1.]],material:0};
-        let b=Triangle {points:[[0.,0.,0.],[1.,1.,0.],[0.,1.,0.]],uv:[[0.,0.],[1.,1.],[1.,0.]],material:0};
-        assert_eq!(uv_boundary_edges(&[a,b]),vec![[true;3],[true;3]]);
+        let a = Triangle {
+            points: [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.]],
+            uv: [[0., 0.], [1., 0.], [1., 1.]],
+            material: 0,
+        };
+        let b = Triangle {
+            points: [[0., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
+            uv: [[0., 0.], [1., 1.], [1., 0.]],
+            material: 0,
+        };
+        assert_eq!(uv_boundary_edges(&[a, b]), vec![[true; 3], [true; 3]]);
     }
 
     #[test]
     fn uv_boundaries_hide_diagonals_and_keep_seams_and_material_borders() {
-        let first = Triangle {points:[[0.,0.,0.],[1.,0.,0.],[1.,1.,0.]],uv:[[0.,0.],[1.,0.],[1.,1.]],material:0};
-        let mut second = Triangle {points:[[0.,0.,0.],[1.,1.,0.],[0.,1.,0.]],uv:[[0.,0.],[1.,1.],[0.,1.]],material:0};
-        assert_eq!(uv_boundary_edges(&[first.clone(),second.clone()]),vec![[true,false,true],[true,true,false]]);
-        second.uv[0]=[0.2,0.];
-        assert_eq!(uv_boundary_edges(&[first.clone(),second.clone()]),vec![[true;3],[true;3]]);
-        second.uv[0]=[0.,0.]; second.material=1;
-        assert_eq!(uv_boundary_edges(&[first,second]),vec![[true;3],[true;3]]);
+        let first = Triangle {
+            points: [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.]],
+            uv: [[0., 0.], [1., 0.], [1., 1.]],
+            material: 0,
+        };
+        let mut second = Triangle {
+            points: [[0., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
+            uv: [[0., 0.], [1., 1.], [0., 1.]],
+            material: 0,
+        };
+        assert_eq!(
+            uv_boundary_edges(&[first.clone(), second.clone()]),
+            vec![[true, false, true], [true, true, false]]
+        );
+        second.uv[0] = [0.2, 0.];
+        assert_eq!(
+            uv_boundary_edges(&[first.clone(), second.clone()]),
+            vec![[true; 3], [true; 3]]
+        );
+        second.uv[0] = [0., 0.];
+        second.material = 1;
+        assert_eq!(
+            uv_boundary_edges(&[first, second]),
+            vec![[true; 3], [true; 3]]
+        );
     }
 
     #[test]
@@ -424,7 +833,11 @@ mod tests {
                 ..Default::default()
             },
         ] {
-            let mut surface = Surface { model_border: false, image_border: false, border_color: [30,255,80], boundary_edges: vec![],
+            let mut surface = Surface {
+                model_border: false,
+                image_border: false,
+                border_color: [30, 255, 80],
+                boundary_edges: vec![],
                 model: Model {
                     vertex_count: 3,
                     triangles: vec![Triangle {
@@ -438,7 +851,10 @@ mod tests {
                 camera: Camera::front(),
                 texture: None,
                 stamp: None,
-                slot: 0, wire: false, image_wire: false, color: [30,170,255],
+                slot: 0, shared_slots:Vec::new(),
+                wire: false,
+                image_wire: false,
+                color: [30, 170, 255],
             };
             let image = image::RgbaImage::from_pixel(4, 4, image::Rgba([255; 4]));
             let ctx = egui::Context::default();
@@ -509,7 +925,11 @@ mod tests {
 
     #[test]
     fn space_left_drag_pans_without_painting_then_left_click_paints_again() {
-        let mut surface = Surface { model_border: false, image_border: false, border_color: [30,255,80], boundary_edges: vec![],
+        let mut surface = Surface {
+            model_border: false,
+            image_border: false,
+            border_color: [30, 255, 80],
+            boundary_edges: vec![],
             model: Model {
                 vertex_count: 3,
                 triangles: vec![Triangle {
@@ -523,7 +943,10 @@ mod tests {
             camera: Camera::front(),
             texture: None,
             stamp: None,
-            slot: 0, wire: false, image_wire: false, color: [30,170,255],
+            slot: 0, shared_slots:Vec::new(),
+            wire: false,
+            image_wire: false,
+            color: [30, 170, 255],
         };
         let texture = image::RgbaImage::from_pixel(4, 4, image::Rgba([255; 4]));
         let ctx = egui::Context::default();
@@ -616,7 +1039,11 @@ mod tests {
             uv: [[0., 0.], [1., 0.], [0.5, 1.]],
             material,
         };
-        let mut surface = Surface { model_border: false, image_border: false, border_color: [30,255,80], boundary_edges: vec![],
+        let mut surface = Surface {
+            model_border: false,
+            image_border: false,
+            border_color: [30, 255, 80],
+            boundary_edges: vec![],
             model: Model {
                 vertex_count: 6,
                 triangles: vec![triangle(0., 0), triangle(0.2, 1)],
@@ -626,7 +1053,10 @@ mod tests {
             camera: Camera::front(),
             texture: None,
             stamp: None,
-            slot: 0, wire: false, image_wire: false, color: [30,170,255],
+            slot: 0, shared_slots:Vec::new(),
+            wire: false,
+            image_wire: false,
+            color: [30, 170, 255],
         };
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400., 400.));
         assert!(surface.hit(rect, rect.center()).is_none());

@@ -23,6 +23,10 @@ pub(crate) fn paint_layer_button(ui: &egui::Ui, rect: egui::Rect, color: egui::C
 }
 
 pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) {
+    if matches!(icon,Icon::Play|Icon::Pause|Icon::Stop|Icon::Next|Icon::Previous|Icon::TriangleRight|Icon::TriangleDown|Icon::ChevronLeft|Icon::ChevronRight){
+        paint_playback(ui,icon,rect,color);
+        return;
+    }
     if matches!(icon, Icon::AddLayer) {
         paint_layer_button(ui, rect, color, true);
         return;
@@ -222,6 +226,44 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
     let mut image=egui::Image::new(source).fit_to_exact_size(rect.size()).tint(color);
     if matches!(icon,Icon::Previous) {image=image.uv(egui::Rect::from_min_max(egui::pos2(1.0,0.0),egui::pos2(0.0,1.0)));}
     image.paint_at(ui,rect);
+}
+
+/// Small playback/disclosure symbols are final-resolution vector geometry.
+/// Snap filled edges to physical pixels rather than resampling a tiny SVG tile.
+fn paint_playback(ui:&egui::Ui,icon:Icon,rect:egui::Rect,color:egui::Color32){
+    let ppp=ui.ctx().pixels_per_point();
+    let snap=|p:egui::Pos2|egui::pos2((p.x*ppp).round()/ppp,(p.y*ppp).round()/ppp);
+    let r=rect.shrink(rect.width().min(rect.height())/9.0);
+    let fill_rect=|rect:egui::Rect,radius:f32|{ui.painter().rect_filled(egui::Rect::from_min_max(snap(rect.min),snap(rect.max)),radius,color);};
+    let triangle=|points:[egui::Pos2;3]|{ui.painter().add(egui::Shape::convex_polygon(points.into_iter().map(snap).collect(),color,egui::Stroke::NONE));};
+    match icon{
+        Icon::Play=>{
+            let r=egui::Rect::from_center_size(r.center()+egui::vec2(r.width()*0.05,0.0),egui::vec2(r.width()*0.8,r.height()));
+            triangle([r.left_top(),r.left_bottom(),r.right_center()]);
+        },
+        Icon::Pause=>{
+            let width=r.width()*0.28;
+            fill_rect(egui::Rect::from_min_max(r.min,egui::pos2(r.left()+width,r.bottom())),0.5);
+            fill_rect(egui::Rect::from_min_max(egui::pos2(r.right()-width,r.top()),r.max),0.5);
+        },
+        Icon::Stop=>fill_rect(r,0.75),
+        Icon::Next|Icon::Previous=>{
+            let p=|x:f32,y:f32|egui::pos2(if matches!(icon,Icon::Previous){r.right()-x*r.width()}else{r.left()+x*r.width()},r.top()+y*r.height());
+            triangle([p(0.0,0.0),p(0.0,1.0),p(0.68,0.5)]);
+            fill_rect(egui::Rect::from_two_pos(p(0.78,0.0),p(1.0,1.0)),0.5);
+        },
+        Icon::TriangleRight=>triangle([r.left_top(),r.left_bottom(),r.right_center()]),
+        Icon::TriangleDown=>triangle([r.left_top(),r.right_top(),r.center_bottom()]),
+        Icon::ChevronLeft|Icon::ChevronRight=>{
+            let pixels=(1.5*ppp).round().max(1.0);
+            let phase=if pixels as i32%2==0{0.0}else{0.5};
+            let align=|p:egui::Pos2|egui::pos2(((p.x*ppp-phase).round()+phase)/ppp,((p.y*ppp-phase).round()+phase)/ppp);
+            let r=r.shrink2(egui::vec2(r.width()*0.2,r.height()*0.05));
+            let points=if matches!(icon,Icon::ChevronRight){[r.left_top(),r.right_center(),r.left_bottom()]}else{[r.right_top(),r.left_center(),r.right_bottom()]};
+            ui.painter().add(egui::Shape::line(points.into_iter().map(align).collect(),egui::Stroke::new(pixels/ppp,color)));
+        },
+        _=>unreachable!("playback icon"),
+    }
 }
 
 /// Square vector-icon button shared by compact toolbar controls.

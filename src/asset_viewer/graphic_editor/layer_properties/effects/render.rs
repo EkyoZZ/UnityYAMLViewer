@@ -474,11 +474,14 @@ impl Effects {
         light: Light,
         gradient_frames: Option<[[f32; 4]; 2]>,
         text_gradient: Option<&crate::asset_viewer::graphic_editor::text_layer::TextGradient>,
+        rectangular_repeat: bool,
     ) {
         if p.opacity == 0 {
             return;
         }
-        let periodic = p.text.as_ref().is_some_and(|t| t.repeat);
+        // A diamond/hex cell is not a rectangular torus. Repeating its bounding
+        // box invents shadow casters at the other tips of the cell.
+        let periodic = rectangular_repeat && p.text.as_ref().is_some_and(|t| t.repeat);
         if self.legacy_appearance && !periodic && gradient_frames.is_none() {
             self.composite_legacy(p, out, source, tile);
             return;

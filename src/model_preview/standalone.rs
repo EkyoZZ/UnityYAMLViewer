@@ -11,6 +11,25 @@ pub(super) struct Action {
     mapping: Vec<(u32, u32, bool)>,
 }
 
+/// Exporters may add/remove scene or mesh containers outside the skeleton.
+/// Keep the hierarchy below the first bone intact, including intermediate nulls.
+fn skeleton_path(node: &ufbx::Node, weighted: &std::collections::HashSet<u32>) -> Option<String> {
+    let mut chain: Vec<_> = std::iter::successors(Some(node), |node| node.parent.as_deref())
+        .take_while(|node| !node.is_root)
+        .collect();
+    chain.reverse();
+    let root = chain
+        .iter()
+        .position(|node| node.bone.is_some() || weighted.contains(&node.element.typed_id))?;
+    Some(
+        chain[root..]
+            .iter()
+            .map(|node| node.element.name.as_ref())
+            .collect::<Vec<_>>()
+            .join("/"),
+    )
+}
+
 impl Action {
     fn load(
         path: PathBuf,
@@ -54,7 +73,15 @@ impl Action {
         }
         let mut paths = HashMap::new();
         let mut names = HashMap::new();
+        let mut skeleton_paths = HashMap::new();
+        let no_weights = std::collections::HashSet::new();
         for node in scene.nodes.iter().filter(|n| !n.is_root) {
+            if let Some(path) = skeleton_path(node, &no_weights) {
+                skeleton_paths
+                    .entry(path)
+                    .and_modify(|slot| *slot = None)
+                    .or_insert(Some(node.element.typed_id));
+            }
             paths
                 .entry(crate::animation_workspace::fbx_binding_path(node))
                 .and_modify(|slot| *slot = None)
@@ -70,6 +97,21 @@ impl Action {
                 .entry(node.element.name.as_ref())
                 .or_insert(0_usize) += 1;
         }
+        let weighted: std::collections::HashSet<_> = model
+            .meshes
+            .iter()
+            .flat_map(|mesh| mesh.skin_deformers.iter())
+            .flat_map(|skin| skin.clusters.iter())
+            .filter(|cluster| cluster.weights.iter().any(|&weight| weight > 0.0))
+            .filter_map(|cluster| cluster.bone_node.as_ref())
+            .map(|node| node.element.typed_id)
+            .collect();
+        let mut model_skeleton_paths = HashMap::new();
+        for node in model.nodes.iter().filter(|node| !node.is_root) {
+            if let Some(path) = skeleton_path(node, &weighted) {
+                *model_skeleton_paths.entry(path).or_insert(0_usize) += 1;
+            }
+        }
         let mapping: Vec<_> = model
             .nodes
             .iter()
@@ -81,6 +123,21 @@ impl Action {
                     .flatten()
                 {
                     return Some((node.element.typed_id, source, false));
+                }
+                if let Some(source) = skeleton_path(node, &weighted)
+                    .filter(|path| model_skeleton_paths.get(path) == Some(&1))
+                    .and_then(|path| skeleton_paths.get(&path).copied().flatten())
+                {
+                    let target_parent = node
+                        .parent
+                        .as_deref()
+                        .and_then(|parent| skeleton_path(parent, &weighted));
+                    let source_parent = scene.nodes[source as usize]
+                        .parent
+                        .as_deref()
+                        .and_then(|parent| skeleton_path(parent, &no_weights));
+                    let world = target_parent.is_none() || target_parent != source_parent;
+                    return Some((node.element.typed_id, source, world));
                 }
                 // Some skin exports flatten bones directly below the scene root.
                 // A unique name can bind these bones to the action's world pose.
@@ -98,15 +155,6 @@ impl Action {
             })
             .collect();
         let mapped: std::collections::HashSet<_> = mapping.iter().map(|&(id, _, _)| id).collect();
-        let weighted: std::collections::HashSet<_> = model
-            .meshes
-            .iter()
-            .flat_map(|mesh| mesh.skin_deformers.iter())
-            .flat_map(|skin| skin.clusters.iter())
-            .filter(|cluster| cluster.weights.iter().any(|&weight| weight > 0.0))
-            .filter_map(|cluster| cluster.bone_node.as_ref())
-            .map(|node| node.element.typed_id)
-            .collect();
         let incompatible = model
             .nodes
             .iter()
@@ -168,15 +216,28 @@ impl Action {
             .iter()
             .map(|&(node_id, source, world)| {
                 let mut transform = if world {
-                    ufbx::matrix_to_transform(
-                        &action_pose.as_ref().unwrap().nodes[source as usize].node_to_world,
-                    )
+                    let mut matrix =
+                        action_pose.as_ref().unwrap().nodes[source as usize].node_to_world;
+                    matrix.m03 *= ratio;
+                    matrix.m13 *= ratio;
+                    matrix.m23 *= ratio;
+                    if let Some(parent) = model.nodes[node_id as usize]
+                        .parent
+                        .as_deref()
+                        .filter(|parent| !parent.is_root)
+                    {
+                        matrix =
+                            ufbx::matrix_mul(&ufbx::matrix_invert(&parent.node_to_world), &matrix);
+                    }
+                    ufbx::matrix_to_transform(&matrix)
                 } else {
                     ufbx::evaluate_transform(&stack.anim, &self.scene.nodes[source as usize], time)
                 };
-                transform.translation.x *= ratio;
-                transform.translation.y *= ratio;
-                transform.translation.z *= ratio;
+                if !world {
+                    transform.translation.x *= ratio;
+                    transform.translation.y *= ratio;
+                    transform.translation.z *= ratio;
+                }
                 let p = transform.translation;
                 let r = transform.rotation;
                 let s = transform.scale;
@@ -206,7 +267,7 @@ impl Action {
 pub(super) struct Info {
     slots: Vec<String>,
     action: Option<(f64, f64)>,
-    timeline: Option<String>,
+    timeline: Option<crate::animation_workspace::ReadOnlyTimeline>,
     error: Option<String>,
 }
 
@@ -297,12 +358,14 @@ fn render_pose(
             },
         ));
         if request.timeline {
-            info.timeline = Some(crate::animation_workspace::fbx_key_timeline(
-                &action.scene,
-                stack,
-                "74",
-                (stack.time_begin, stack.time_end),
-                scale,
+            info.timeline = Some(crate::animation_workspace::ReadOnlyTimeline::new(
+                crate::animation_workspace::fbx_key_timeline(
+                    &action.scene,
+                    stack,
+                    "74",
+                    (stack.time_begin, stack.time_end),
+                    scale,
+                ),
             ));
         }
         Some(action.pose(&base, request.time)?)
@@ -392,6 +455,132 @@ const TEXTURES: &[&str] = &["tga", "png", "jpg", "jpeg", "bmp", "webp"];
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "Set UYAV_DRAGONFLY_DIR to the dragonfly fixture directory"]
+    fn dragonfly_idle2_dense_keys_reduce_within_tolerance() {
+        let directory = PathBuf::from(std::env::var_os("UYAV_DRAGONFLY_DIR").unwrap());
+        let draft = optimize_action(&directory.join("Anim/dragonfly@idle2.fbx"), 0.001).unwrap();
+        assert_eq!(draft.before, 1_752_600);
+        assert!(
+            draft.after < draft.before / 3,
+            "{} -> {}",
+            draft.before,
+            draft.after
+        );
+        assert!(draft.error <= 0.001);
+        let load = |bytes: &[u8]| {
+            ufbx::load_memory(bytes, crate::animation_workspace::fbx_preview_options()).unwrap()
+        };
+        let original = load(&draft.source);
+        let reduced = load(&draft.bytes);
+        let stack = &original.anim_stacks[0];
+        for layer in &stack.layers {
+            for prop in &layer.anim_props {
+                let factor = match prop.prop_name.as_ref() {
+                    "Lcl Translation" => original.settings.unit_meters,
+                    "Lcl Rotation" | "Lcl Scaling" => 1.0,
+                    _ => continue,
+                };
+                for curve in prop.anim_value.curves.iter().flatten() {
+                    let actual = &reduced.anim_curves[curve.element.typed_id as usize];
+                    for i in 0..=64 {
+                        let t = stack.time_begin
+                            + (stack.time_end - stack.time_begin) * i as f64 / 64.0;
+                        let a = ufbx::evaluate_curve(curve, t, 0.0);
+                        let b = ufbx::evaluate_curve(actual, t, 0.0);
+                        assert!(
+                            (a - b).abs() * factor <= 0.00101,
+                            "{} at {t}: {a} != {b}",
+                            prop.prop_name.as_ref()
+                        );
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "idle2 keys: {} -> {}, bound={}",
+            draft.before, draft.after, draft.error
+        );
+    }
+
+    #[test]
+    #[ignore = "Set UYAV_DRAGONFLY_DIR to the dragonfly model and Anim fixture directory"]
+    fn dragonfly_actions_ignore_only_the_outer_mesh_container() {
+        let directory = PathBuf::from(std::env::var_os("UYAV_DRAGONFLY_DIR").unwrap());
+        let mut resources = Resources::default();
+        let (base, _) = resources
+            .fbx(&directory.join("dragonfly_skin.fbx"), false)
+            .unwrap();
+        let matrix_values = |m: &ufbx::Matrix| {
+            [
+                m.m00, m.m10, m.m20, m.m01, m.m11, m.m21, m.m02, m.m12, m.m22, m.m03, m.m13, m.m23,
+            ]
+        };
+        for name in [
+            "flying_down",
+            "flying_up",
+            "idle1",
+            "idle2",
+            "idle3",
+            "walk",
+            "flying",
+        ] {
+            let action = Action::load(
+                directory.join("Anim").join(format!("dragonfly@{name}.fbx")),
+                &base,
+                None,
+                0,
+            )
+            .unwrap();
+            let torso = base.find_node("Torso").unwrap();
+            assert!(
+                action
+                    .mapping
+                    .iter()
+                    .any(|entry| entry.0 == torso.element.typed_id)
+            );
+            let stack = &action.scene.anim_stacks[0];
+            let ratio = action.scene.settings.unit_meters / base.settings.unit_meters;
+            let mut previous = None;
+            let mut moved = false;
+            for fraction in [0.0, 0.25, 0.5, 0.75, 1.0] {
+                let time = (stack.time_end - stack.time_begin) * fraction;
+                let pose = action.pose(&base, time).unwrap();
+                let reference = ufbx::evaluate_scene(
+                    &action.scene,
+                    &stack.anim,
+                    stack.time_begin + time,
+                    ufbx::EvaluateOpts::default(),
+                )
+                .unwrap();
+                let mut values = Vec::new();
+                for &(target, source, _) in &action.mapping {
+                    let actual = matrix_values(&pose.nodes[target as usize].node_to_world);
+                    let mut expected = reference.nodes[source as usize].node_to_world;
+                    expected.m03 *= ratio;
+                    expected.m13 *= ratio;
+                    expected.m23 *= ratio;
+                    for (a, b) in actual.into_iter().zip(matrix_values(&expected)) {
+                        assert!(
+                            (a - b).abs() < 1e-5 * a.abs().max(b.abs()).max(1.0),
+                            "{name}: {} at {fraction}: {a} != {b}",
+                            base.nodes[target as usize].element.name.as_ref()
+                        );
+                    }
+                    values.extend(actual);
+                }
+                if let Some(previous) = &previous {
+                    moved |= values
+                        .iter()
+                        .zip(previous)
+                        .any(|(a, b): (&f64, &f64)| (a - b).abs() > 1e-5);
+                }
+                previous = Some(values);
+            }
+            assert!(moved, "{name}: all sampled poses are identical");
+        }
+    }
 
     #[test]
     #[ignore = "Set UYAV_CHILDREN_SLEEP_FBX to the children@sleep FBX regression fixture"]
@@ -594,9 +783,18 @@ fn optimize_action(path: &Path, tolerance: f64) -> Result<OptimizationDraft, Str
 }
 
 impl Setup {
+    pub(super) fn painting_textures(&self)->Vec<(usize,PathBuf)> {
+        let mut textures:Vec<_>=self.request.assets.textures.iter().map(|(&slot,path)|(slot,path.clone())).collect();
+        textures.sort_by_key(|(slot,_)|*slot);
+        textures
+    }
     pub(super) fn painting_texture(&self) -> Option<PathBuf> {
-        self.request.assets.textures.get(&0).cloned()
-            .or_else(||self.request.assets.textures.values().next().cloned())
+        self.request
+            .assets
+            .textures
+            .get(&0)
+            .cloned()
+            .or_else(|| self.request.assets.textures.values().next().cloned())
     }
     pub(super) fn new(path: &Path, materials: Vec<Option<PathBuf>>) -> Self {
         let file = crate::app_cache::root().map(|root| assets::cache_file(&root, path));
@@ -1346,6 +1544,9 @@ impl Setup {
         request.timeline = request.action.is_some() && self.timeline.is_none();
         request
     }
+    pub(super) fn has_pose_framing(&self) -> bool {
+        self.duration.is_some()
+    }
 
     pub(super) fn loaded(&mut self, info: Info) {
         self.slots = info.slots;
@@ -1357,8 +1558,8 @@ impl Setup {
         if self.error.is_some() {
             self.playing = false;
         }
-        if let Some(text) = info.timeline {
-            self.timeline = Some(crate::animation_workspace::ReadOnlyTimeline::new(text));
+        if let Some(timeline) = info.timeline {
+            self.timeline = Some(timeline);
         }
     }
 

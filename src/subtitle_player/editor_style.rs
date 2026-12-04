@@ -110,23 +110,16 @@ impl EditorPreviewStyle {
         }
         let before = self.draft.clone();
         let mut open = true;
-        let mut apply = false;
-        let mut cancel = false;
+
+
         crate::native_window::Window::new(tr("字幕编辑预览样式")).id(id).open(&mut open).default_width(360.0).fit_height().show(ctx,|ui|{
             ui.small(tr("仅用于字幕编辑预览，不修改字幕文档，也不影响普通播放；保存、转换和烧录不自动带入此样式。"));
-            ui.small(tr("修改后预览；应用保存，取消或关闭恢复原样。"));
+
             ui.push_id(id,|ui|uniform_style_controls(ui,&mut self.draft,&mut self.search));
             if let Some(error)=&self.error{ui.colored_label(ui.visuals().error_fg_color,error);}
-            ui.separator();ui.horizontal(|ui|{
-                let labels=[tr("应用"),tr("取消"),tr("重置")];
-                let widths=labels.map(|label|ui.painter().layout_no_wrap(label.to_owned(),egui::FontId::proportional(16.0),ui.visuals().text_color()).size().x+24.0).map(|width|width.max(88.0));
-                ui.add_space(((ui.available_width()-widths.iter().sum::<f32>()-ui.spacing().item_spacing.x*2.0)/2.0).max(0.0));
-                apply=ui.add_sized([widths[0],32.0],egui::Button::new(egui::RichText::new(labels[0]).size(16.0))).clicked();
-                cancel=ui.add_sized([widths[1],32.0],egui::Button::new(egui::RichText::new(labels[1]).size(16.0))).clicked();
-                if ui.add_sized([widths[2],32.0],egui::Button::new(egui::RichText::new(labels[2]).size(16.0))).clicked(){self.draft=Style::default();self.search.clear();}
-            });
+            if ui.button(tr("重置")).clicked(){self.draft=Style::default();self.search.clear();}
         });
-        if apply {
+        if self.draft != before {
             let result = (|| {
                 let mut value = preference().lock().unwrap();
                 let path = config_path().ok_or("APPDATA is unavailable")?;
@@ -139,15 +132,13 @@ impl EditorPreviewStyle {
             match result {
                 Ok(()) => {
                     self.draft = self.saved.clone();
-                    open = false;
+
                     self.error = None;
                 }
                 Err(error) => self.error = Some(error),
             }
         }
-        if cancel {
-            open = false;
-        }
+
         self.open = open;
         if !open {
             self.draft = self.saved.clone();

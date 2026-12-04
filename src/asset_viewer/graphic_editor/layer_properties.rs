@@ -473,7 +473,7 @@ impl Properties {
         }
     }
     pub fn composite(&self, out: &mut RgbaImage, source: &RgbaImage, tile: usize, light: effects::Light) {
-        self.composite_with_gradient_frames(out, source, tile, light, None, None);
+        self.composite_with_gradient_frames(out, source, tile, light, None, None, true);
     }
 
     pub(super) fn has_gradient_overlay(&self) -> bool {
@@ -488,6 +488,7 @@ impl Properties {
         &self, out: &mut RgbaImage, source: &RgbaImage, tile: usize, light: effects::Light,
         gradient_frames: Option<[[f32; 4]; 2]>,
         text_gradient: Option<&super::text_layer::TextGradient>,
+        rectangular_repeat: bool,
     ) {
         if let Some(adjust) = &self.adjustment {
             let lut = if let Adjustment::CurvesBezier { channels } = adjust {
@@ -519,7 +520,7 @@ impl Properties {
             return;
         }
         if self.has_effects() {
-            self.effects.composite(self, out, source, tile, light, gradient_frames, text_gradient);
+            self.effects.composite(self, out, source, tile, light, gradient_frames, text_gradient, rectangular_repeat);
         } else {
             for (i, (dst, src)) in out.pixels_mut().zip(source.pixels()).enumerate() {
                 *dst = over(*dst, *src, self.blend,

@@ -40,6 +40,10 @@ fn identity() -> [f32; 4] {
 }
 
 impl Text {
+    pub(super) fn move_stamp(&self,w:u32,h:u32,fonts:&font_samples::Catalog)->Result<(RgbaImage,[i32;2]),String>{
+        let(stamp,start,_)=self.stamp_with_layout(w,h,fonts)?;
+        Ok((place_stamp(&stamp,[0,0],stamp.width(),stamp.height(),false),start))
+    }
     fn without_color(&self) -> Self {
         let mut text = self.clone();
         character::apply_layer_style(&mut text, character::Style { color: Some([255; 3]), ..Default::default() });

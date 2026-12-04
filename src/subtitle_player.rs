@@ -529,7 +529,7 @@ impl Subtitles {
         }
     }
     pub fn header(&mut self,ui:&mut egui::Ui,sources:&[Source]){
-        if self.selected.is_some() && self.preview_style.is_some(){ui.small(tr("预览（尚未保存）"));}
+        if self.selected.is_some() && self.preview_style.is_some() && self.draft!=self.style{ui.small(tr("预览（尚未保存）"));}
         if !self.sidecars.is_empty() || !self.external.is_empty() || !sources.is_empty() {
             let current=self.selected.as_ref().map_or_else(||tr("关闭字幕"),|source|source.label.as_str()).to_owned();
             let width=ui.available_width().min(140.0);
@@ -750,9 +750,9 @@ impl Subtitles {
     pub fn style_window(&mut self,ctx:&egui::Context,path:&Path){
         let id=egui::Id::new(("subtitle_style",path));self.settings_id=Some(id);
         if !self.settings_open{return;}
-        let mut open=true;let mut apply=false;let mut cancel=false;
+        let mut open=true;let before=self.draft.clone();
         crate::native_window::Window::new(tr("字幕样式")).id(id).open(&mut open).default_width(320.0).fit_height().show(ctx,|ui|{
-            ui.small(tr("修改后预览；应用保存，取消或关闭恢复原样。"));
+
             let s=&mut self.draft;
             ui.horizontal(|ui|{ui.selectable_value(&mut s.native_ass,false,tr("统一样式"));ui.selectable_value(&mut s.native_ass,true,tr("原生 ASS"));});
             if s.native_ass {ui.small(tr("保留字幕自身的字体、定位、换行和特效；统一样式参数不参与渲染。"));}
@@ -760,26 +760,20 @@ impl Subtitles {
             uniform_style_controls(ui,s,&mut self.font_search);
             });
             if let Some(error)=&self.style_error{ui.colored_label(ui.visuals().error_fg_color,error);}
-            ui.separator();
-            ui.horizontal(|ui| {
-                let font=egui::FontId::proportional(16.0);
-                let labels=[tr("应用"),tr("取消"),tr("重置")];
-                let widths=labels.map(|label|ui.painter().layout_no_wrap(label.to_owned(),font.clone(),ui.visuals().text_color()).size().x+24.0);
-                let widths=widths.map(|width|width.max(88.0));
-                let total=widths.iter().sum::<f32>()+ui.spacing().item_spacing.x*2.0;
-                ui.add_space(((ui.available_width()-total)/2.0).max(0.0));
-                apply=ui.add_sized([widths[0],32.0],egui::Button::new(egui::RichText::new(labels[0]).size(16.0))).clicked();
-                cancel=ui.add_sized([widths[1],32.0],egui::Button::new(egui::RichText::new(labels[1]).size(16.0))).clicked();
-                if ui.add_sized([widths[2],32.0],egui::Button::new(egui::RichText::new(labels[2]).size(16.0))).clicked() {self.draft=Style::default();self.font_search.clear();}
-            });
+            if ui.button(tr("重置")).clicked(){self.draft=Style::default();self.font_search.clear();}
         });
-        if apply {
+        if self.draft!=before {
             match save_style(&self.draft) {
-                Ok(())=>{self.style=self.draft.clone();self.preview_style=None;self.preview_pending=None;if let Some(source)=self.selected.clone(){self.load(source,ctx);}else{self.revision+=1;}open=false;}
+                Ok(())=>{
+                    let visible=self.render_style().clone();
+                    self.style=self.draft.clone();self.style_error=None;
+                    self.preview_style=Some(visible);
+                    self.preview_pending=Some((self.draft.clone(),std::time::Instant::now()));
+                }
                 Err(error)=>self.style_error=Some(error),
             }
         }
-        if cancel{open=false;}
+
         self.settings_open=open;
         if open {
             let now=std::time::Instant::now();
@@ -793,7 +787,7 @@ impl Subtitles {
         if self.render_style()==&self.draft {self.preview_pending=None;return false;}
         if self.preview_pending.as_ref().is_none_or(|(style,_)|style!=&self.draft){self.preview_pending=Some((self.draft.clone(),now));return false;}
         if self.preview_pending.as_ref().is_some_and(|(_,start)|now.saturating_duration_since(*start)>=std::time::Duration::from_millis(180)){
-            self.preview_style=Some(self.draft.clone());self.preview_pending=None;return true;
+            self.preview_style=if self.style==self.draft{None}else{Some(self.draft.clone())};self.preview_pending=None;return true;
         }
         false
     }

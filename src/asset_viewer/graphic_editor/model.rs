@@ -6,6 +6,8 @@ pub(super) struct Document {
     pub(super) slots: std::collections::BTreeMap<usize, Editor>,
     pub(super) pending_slot: Option<usize>,
     pub(super) switch_ready: bool,
+    pub(super) slot_paths: std::collections::BTreeMap<usize,PathBuf>,
+    pub(super) binding_stamp: Option<(usize,u64)>,
     split: bool,
     split_width: f32,
     flat_rect: Option<egui::Rect>,
@@ -43,6 +45,7 @@ impl Editor {
                     slots: Default::default(),
                     pending_slot: None,
                     switch_ready: false,
+                    slot_paths: Default::default(),binding_stamp:None,
                     split: false, split_width: 300., flat_rect: None, shared_toolbar: None,
                     zoom_drag: None,
                 });
@@ -93,6 +96,7 @@ impl Editor {
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.;
+            ui.spacing_mut().interact_size.y = 22.;
             if let Some(model) = &mut self.model {
                 if let Some(slot) = model.surface.controls(ui) {
                     model.pending_slot = Some(slot);
@@ -164,6 +168,10 @@ impl Editor {
             return;
         };
         self.finish_stroke();
+        if self.model.as_ref().is_some_and(|model|model.slot_paths.get(&slot).zip(model.slot_paths.get(&model.surface.slot)).is_some_and(|(a,b)|same_file(a,b))) {
+            self.model.as_mut().unwrap().switch_ready=true;
+            return;
+        }
         if !self.changed {
             self.model.as_mut().unwrap().switch_ready = true;
             return;
@@ -284,10 +292,24 @@ impl Editor {
             return;
         }
         let composite = self.composite(0);
+        if let Some(model)=&mut self.model {
+            if model.binding_stamp!=Some((model.surface.slot,self.revision)) {
+                let path=model.slot_paths.get(&model.surface.slot);
+                let slots:Vec<_>=model.slot_paths.iter().filter(|(_,other)|path.is_some_and(|path|same_file(path,other))).map(|(&slot,_)|slot).collect();
+                model.surface.share_texture(&slots,&composite);
+                model.binding_stamp=Some((model.surface.slot,self.revision));
+            }
+        }
         let pan = ui.input(|i| Shortcut::Pan.down(i)) && !Self::text_input_active(ui.ctx());
         let rotate = !pan && ui.input(|i| i.modifiers.ctrl && !i.modifiers.alt);
         if pan || rotate {
             self.finish_stroke();
+        }
+        let area=ui.available_rect_before_wrap();
+        if !self.background_custom && !(self.plain_image && !self.image_alpha) {
+            ui.painter().add(crate::static_preview::background_shape(area,"checker",self.background_color));
+        } else {
+            self.paint_background(ui.painter(),area,area.min,Vec2::splat(1.0));
         }
         let (response, hits) =
             self.model

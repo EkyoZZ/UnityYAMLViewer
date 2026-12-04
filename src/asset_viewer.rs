@@ -407,6 +407,7 @@ pub struct Assets {
     playlists: crate::playlist::Lists,
     material_graphs: HashMap<PathBuf, crate::material_graph::Preview>,
     media: HashMap<PathBuf, crate::media_preview::Preview>,
+    floating_media: Option<PathBuf>,
     network_sources: HashMap<PathBuf, NetworkTab>,
     network_downloads: HashMap<(PathBuf, String), crate::remote_file::Download>,
     network_errors: HashMap<(PathBuf, String), String>,
@@ -554,6 +555,12 @@ impl Assets {
         if let Some(preview)=self.media.get_mut(path){preview.retry_missing_decoder();}
     }
     pub fn media_fullscreen(&mut self,ctx:&egui::Context,path:Option<&Path>)->bool {
+        if path.is_some() && crate::media_preview::floating::owner(ctx).as_deref()==path {
+            if ctx.input_mut(|input|input.consume_key(egui::Modifiers::NONE,egui::Key::F11)) {
+                crate::media_preview::floating::fullscreen_window(ctx);
+            }
+            return false;
+        }
         let video=path.is_some_and(|path|self.playlists.has_video(path)||self.media.get(path).is_some_and(|preview|preview.has_video()));
         let fullscreen=crate::media_preview::is_fullscreen(ctx);
         let owner_id=egui::Id::new("media_fullscreen_path");
@@ -567,6 +574,7 @@ impl Assets {
         fullscreen
     }
     pub fn show_media_fullscreen(&mut self,ui:&mut egui::Ui,path:&Path) {
+        crate::media_preview::floating::set_source(ui.ctx(),path);
         if self.has_network_source(path) { self.show_network(ui, path, true); return; }
         if crate::playlist::is_playlist(path){self.playlists.show(ui,path,true);return;}
         if let Some(preview)=self.media.get_mut(path){preview.show(ui,path);}
@@ -579,7 +587,38 @@ impl Assets {
     pub fn update_rtf_editor_theme(&self, ctx: &egui::Context) { self.rtf.update_editor_theme(ctx); }
     pub fn resolve_playlist_dirty(&mut self,path:&Path,save:bool)->bool{self.playlists.resolve_dirty(path,save)}
     pub fn playlist_in_use(&self)->Vec<PathBuf>{self.playlists.in_use()}
-    pub fn pause_media(&mut self) {self.playlists.pause();for tab in self.media.values_mut(){tab.deactivate();}}
+    pub fn pause_media(&mut self) {
+        self.playlists.pause_except(self.floating_media.as_deref());
+        for (path,tab) in &mut self.media {if Some(path.as_path())!=self.floating_media.as_deref(){tab.deactivate();}}
+    }
+    pub fn stop_all_media(&mut self) {self.floating_media=None;self.pause_media();}
+    pub fn show_floating_media(&mut self,ctx:&egui::Context) {
+        let next=crate::media_preview::floating::owner(ctx);
+        if next.is_some() && self.floating_media!=next {
+            if let Some(previous)=&self.floating_media {
+                if let Some(player)=self.media.get_mut(previous){player.deactivate();}
+                self.playlists.pause_path(previous);
+            }
+        }
+        self.floating_media=next;
+        if let Some(path)=self.floating_media.clone() {
+            if !self.media.contains_key(&path) && !self.playlists.contains(&path) {
+                crate::media_preview::floating::dismiss(ctx);
+                self.floating_media=None;
+                return;
+            }
+            let title=self.playlists.playback_title(&path)
+                .or_else(||self.network_sources.get(&path).map(|tab|tab.source.title.clone()))
+                .filter(|title|!title.trim().is_empty())
+                .unwrap_or_else(||path.file_name().unwrap_or_default().to_string_lossy().into_owned());
+            let video_size=self.playlists.native_video_size(&path).or_else(||self.media.get(&path).and_then(crate::media_preview::Preview::native_video_size));
+            crate::media_preview::floating::show(ctx,&path,&title,video_size,|ui|self.show_media_fullscreen(ui,&path));
+        }
+        if let Some(path)=crate::media_preview::floating::take_pause(ctx) {
+            if let Some(player)=self.media.get_mut(&path){player.pause_floating();}
+            self.playlists.pause_floating(&path);
+        }
+    }
     pub fn forget(&mut self, path: &Path) { self.atlas_projects.forget(path); if !self.tile_projects.get(path).is_some_and(|p|p.active()){self.tile_projects.remove(path);} if extension(path)=="rtf"{self.rtf.invalidate(path);} if extension(path)=="md" {self.markdown.invalidate();} self.prefetch_skipped.remove(path);if self.image_prefetch.as_ref().is_some_and(|(loading,_)|loading==path){self.image_prefetch=None;} self.browser.forget(path); self.material_graphs.remove(path); self.playlists.forget(path); self.media.remove(path);if !self.images.get(path).is_some_and(|t|t.graphic_editor.active()){self.images.remove(path);}if self.displayed_image.as_deref()==Some(path){self.displayed_image=None;} self.spine.remove(path); self.models.remove(path); self.svgs.remove(path); self.pdfs.remove(path);self.spreadsheets.remove(path); }
     pub fn pause_material_graphs(&mut self){for preview in self.material_graphs.values_mut(){preview.deactivate();}}
     pub fn show_material_graph(&mut self,ui:&mut egui::Ui,path:&Path,text:&str){
@@ -664,6 +703,7 @@ impl Assets {
     }
 
     pub fn show_network(&mut self, ui: &mut egui::Ui, key: &Path, fullscreen: bool) {
+        if crate::media_preview::floating::tab_placeholder(ui,key){return;}
         use crate::localization::tr;
         let Some(tab) = self.network_sources.get_mut(key) else { return; };
         let source = &mut tab.source;
@@ -793,6 +833,7 @@ impl Assets {
     pub fn network_downloads_active(&self) -> bool { !self.network_downloads.is_empty() }
     pub fn cancel_network_downloads(&mut self) { self.network_downloads.clear(); }
     pub fn show(&mut self, ui: &mut egui::Ui, path: &Path, text: &str) {
+        if crate::media_preview::floating::tab_placeholder(ui,path){return;}
         if is_atlas_project(path) { self.atlas_projects.show_tab(ui,path,self.session_image_fit); return; }
         if is_tile_project(path) {self.tile_projects.entry(path.to_owned()).or_insert_with(||graphic_editor::project_preview::ProjectPreview::new(path,ui.ctx())).show(ui,path);return;}
         if crate::media_preview::is_project(path) {crate::media_preview::show_project_tab(ui,path);return;}
@@ -820,6 +861,7 @@ impl Assets {
                 ui.button(crate::localization::tr("绘制贴图")).clicked()
             }).inner;
             if paint {
+                let textures=self.models.get(path).map(|preview|preview.painting_textures()).unwrap_or_default();
                 let bound = self.models.get(path).and_then(|preview|preview.painting_texture());
                 if let Some(texture) = bound.or_else(||rfd::FileDialog::new().add_filter("Texture", &["psd", "png", "tga", "jpg", "jpeg", "bmp"]).pick_file()) {
                     let entry = self.model_painting.entry(path.to_owned())
@@ -828,7 +870,7 @@ impl Assets {
                         entry.1.open = true;
                     } else {
                         entry.0 = texture.clone();
-                        entry.1.open_model(path, &texture);
+                        entry.1.open_model(path, &texture, &textures);
                     }
                 }
             }

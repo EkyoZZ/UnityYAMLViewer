@@ -59,8 +59,9 @@
 - 网站要求会话时，可开启“使用浏览器会话”并选择浏览器，再重新分析。Windows 登记的浏览器仅作参考。QQ 浏览器等无法直接读取的浏览器可选择只包含目标站点 Cookie 的 Netscape 文本文件。软件使用临时副本，保留原文件。
 - YouTube 提取需要 Deno 2.3+ 或 Node.js 22+，可加入 PATH 或放在 yt-dlp 同目录。运行时不会自动安装。遇到“登录验证”时，先在浏览器确认视频可播放，再主动选择“使用浏览器会话”或目标网站的 Cookie 文件并重新分析；安装运行时不能替代登录验证，也不保证解除站点限制。
 - RTP／RTSP 地址目前通过播放列表打开，RTP 必须有接收端口；标准 IPv6 地址须放在方括号内，例如 `rtp://[ff15::1234]:5140`、`rtsp://[2001:db8::1]/channel.smil`（仅为格式示例）。组播使用系统默认网络接口，需要线路、路由及防火墙允许对应频道数据；不自动选择网卡或改变网络配置。RTSP 优先尝试 TCP，允许 UDP/组播协商；RTP 使用 UDP 接收。媒体信息读取总超时约 20 秒，超时可重试或切换频道；实际接收和解码取决于 FFmpeg 与源站。需要额外 SDP 描述的动态 RTP 不在本次支持范围。源文件中已经写成省略号的地址不能还原；不要把这些占位地址当作完整频道链接。页签与列表标题还原下载缓存文件名中的一层 URL 编码，实际缓存路径、原始 URL 和签名参数不变；名称列表左对齐。
+- 小窗左上角菜单提供置顶开关（默认关闭）及整个窗口的不透明度（20%–100%，默认100%），三个选项修改即时生效并自动保存，下次启动和打开小窗恢复上次选择，设置菜单始终不透明。菜单最后为鼠标穿透开关（Windows、默认关闭，仅开启置顶时可用，未置顶灰色禁用；保留已保存的穿透选择）：开启后只保留左上设置按钮及展开菜单可点击，其余区域穿透；穿透时隐藏标题底条、标题和关闭按钮，只显示左上三横线：单击打开设置，按住拖动移动窗口；全屏暂不穿透。不透明度百分比可拖拽或直接输入。视频可在页签、独立窗口和全屏之间切换，每种模式只显示另外两种模式的入口。点击切入独立窗口后仅自动最小化主窗口一次，之后手动恢复不再干预。小窗首次按视频原始宽高比和屏幕空间设置适中尺寸，之后可自由调整宽高，重绘不会改回。独立窗口仅按原比例适应窗口显示，视频画面随窗口圆角裁切；顶部显示本地文件名、网络视频标题或电视台名称，顶部整行可拖动移动，四边和四角可调整大小。底部播放控件无整块半透明底板；独立窗口仅保留圆角与投影，不显示额外线框；全屏时不显示圆角和投影。全屏与独立窗口控件（含进度条）的底色为 35% 透明，图标和文字保持不透明，X 不绘制独立按钮底框。独立播放时原页签中央显示“已悬浮显示”，不重复渲染视频。鼠标进入小窗移动时显示悬浮控制，停止操作约 1 秒或移出窗口后隐藏；小窗不显示顶部缩放模式。折回箭头继续当前播放并返回对应页签，恢复和聚焦主窗口。右上角 X 仅在非全屏小窗显示，关闭小窗并暂停、保留进度，不唤醒或聚焦主窗口。主窗口已最小化时保持最小化。F11 切换当前窗口全屏；小窗全屏时 Esc 退出全屏，小窗非全屏时 Esc 返回页签。
 - 在视频画面右键菜单选择“比例 → 原始 / 16:9 / 4:3”。原始沿用源像素尺寸比例，16:9 / 4:3 只调整显示矩形，不重新解码或改写媒体。先确定显示比例，再叠加“适应窗口 / 原尺寸 / 自由缩放”；更改比例不改变已有缩放模式，自由缩放的倍数与平移保留。工具栏顺序为解码方式、三个缩放选项、比例状态、镜像状态、缩放百分比。窗口与全屏共用选择；同一列表切换频道或网络视频切换格式时保留比例，关闭并重开恢复原始，不写入编辑工程或导出结果。
-- 网络播放底部在播放时间右侧显示媒体接收速率；电视／电台列表按“网速 → 源 → 全屏”排列，例如 `↓ 300 KB/s`、`↓ 1.0 MB/s`，窗口与全屏一致。数字取当前音视频接收进程最近 3 秒读取的编码媒体包大小之和，使用十进制单位（1 MB = 1000 KB），不是解码后的画面/PCM 数据量或标称码率，也不是整机网卡流量；不含协议、分片封装等开销。独立音视频进程可能重复读取同一源，统计会合计这些读取；缓冲、解码消费节奏及暂停都会影响数值，不能单凭低值断定线路故障。开始尚无统计时显示 `— KB/s`，停止读入后约 3 秒降为 `0 KB/s`，切换或重建播放会话重新计数；停止后隐藏。本地文件、已切到本地缓存的播放、媒体探测或下载任务不显示此播放速率。只在内存读取 FFmpeg 包长诊断，不保存诊断日志或媒体包内容。
+- 网络播放底部在播放时间右侧显示媒体接收速率；电视／电台列表在页签模式按“网速 → 源 → 独立窗口 → 全屏”排列，例如 `↓ 300 KB/s`、`↓ 1.0 MB/s`，窗口与全屏一致。数字取当前音视频接收进程最近 3 秒读取的编码媒体包大小之和，使用十进制单位（1 MB = 1000 KB），不是解码后的画面/PCM 数据量或标称码率，也不是整机网卡流量；不含协议、分片封装等开销。独立音视频进程可能重复读取同一源，统计会合计这些读取；缓冲、解码消费节奏及暂停都会影响数值，不能单凭低值断定线路故障。开始尚无统计时显示 `— KB/s`，停止读入后约 3 秒降为 `0 KB/s`，切换或重建播放会话重新计数；停止后隐藏。本地文件、已切到本地缓存的播放、媒体探测或下载任务不显示此播放速率。只在内存读取 FFmpeg 包长诊断，不保存诊断日志或媒体包内容。
 - 含电视／电台属性的网络 M3U 自动使用频道视图：按 group-title 分组，按原文件顺序排列平铺的可折叠分组条并显示频道数，条宽跟随侧栏、文字居中，不使用树形缩进；默认全部折叠，关闭重开恢复折叠。展开后为固定宽度的台标卡片，上方台标、下方名称，每排数量按侧栏完整可用宽度计算，逐行对齐，不因文字占位而错排。同一个非空 tvg-id 合并为频道；缺少 ID 时按非空 tvg-name、再按末尾名称精确匹配，不做模糊匹配。同名但不同 ID 的频道不会混合；同 ID 跨组时在各所属组都可找到，完全相同的源地址在切换菜单中只列一次。名字仍使用参数后的名称。“更新时间 + 日期”记录单独显示为信息，保存时保留。右下角“源1”展开切换当前频道的源，悬停可查看地址；Prev/Next 切换频道，不在备用源间跳转。正在读取或播放失败时仍可换源。频道视图不显示“编号/名称”或片头片尾设置；编辑时使用原始条目列表逐条管理。
 - 台标只在展开且可见时后台加载，支持常见位图格式，失败时保留频道名称；不自动读取 EPG。台标本地缓存位于软件数据目录，可通过设置中的缓存清理删除，之后按需重新获取。每个地址缓存缩略 PNG，7 天后再次加载时尝试更新，网络失败可继续使用旧副本；最多 1024 张、32 MiB，内存最多 256 张，每列表最多 4 个并行加载。单次下载最多 1 MiB、8 秒，超大图片或不支持格式使用占位符；最多尝试该频道的前三个不同台标地址。
 - 管理菜单的“另存为”保存 M3U/M3U8 副本，重新计算本地媒体相对路径，并保留全部源、频道属性与文件头（包括 EPG 地址，但不下载节目单）。已存在目标须确认覆盖，等待期间被修改则中止。成功后显示路径，可点“打开列表”；副本不会自动覆盖原列表或清除原列表未保存的编辑。原有“保存列表”仍保存当前文件。
@@ -82,6 +83,10 @@
 - GPU 场景预览首次渲染完成后，鼠标离开画面或程序失去焦点时冻结最后一帧，返回后恢复；冻结画面在窗口缩放时保持比例。
 - GPU 场景预览首次渲染完成后，鼠标离开画面或程序失去焦点时冻结最后一帧，返回后恢复；冻结画面在窗口缩放时保持比例。
 - Spine 3.8 独立骨骼预览：动画、皮肤、多轨播放、速度、时间轴、缩放和平移。
+- FBX 关键帧优化可在误差阈值内减少恒定／保持值曲线的冗余键，无法安全线性化的跳变保留；只读密集时间轴缓存分组并合并屏幕像素上的重复绘制，原始键与数值保留。
+- 外部 FBX 动作可匹配骨架外层分组不同的同骨架文件；内部路径须唯一且保持对应，不支持任意重命名或通用骨架重定向。
+- 从模型预览进入绘画时继承全部材质槽贴图；手动加载完成后当前槽即时刷新。同一贴图文件的材质槽共用图层、修改状态与撤销，切换不会复制草稿；给一槽换成其他贴图才分开。绘画窗口的 Model 画布与 Image 共用预览背景选择，Model棋盘格亮度与主模型预览一致，棋盘格／自定义颜色只显示在贴图透明区域及模型外，不写入贴图和导出。预览背景调色即时生效，无需取消／确定；关闭调色窗口保留颜色，背景随工程保存。材质槽旁的齿轮设置可切换当前槽的透明／不透明、双面／单面，默认透明双面；单面预览不对被剔除的背面投射笔迹。模式在当前模型会话按槽保留，重新加载模型恢复默认，不作为贴图撤销记录。
+- 模型预览与模型绘画可沿横向和纵向连续旋转，经过顶部／底部仍可继续拖动；旋转到倒置方向时保持连续，不自动纠正为正立。平移、缩放和重置视角入口不变，固定 XY 视图仍不旋转。
 - FBX / OBJ 模型预览：贴图、颜色、实体 / 线框、网格统计、静态蒙皮与视角操作；单蒙皮 FBX 按名称匹配外部材质并保留多个槽，已识别的 PFCore/PF3D2_Default / PF3D2_Transparent 兼容主色、Alpha 与颜色调整公式。
 - 图片通道查看、缩放和平移；常见脚本 / 文本查看、基础语法高亮及工程字体预览。
 - 音频 / 视频播放：播放、暂停、停止、进度跳转、音量及空格键控制；音量弹窗仅显示竖直滑条，不显示百分比数字。上/下方向键调音量时居中显示“音量:70%”等百分比，长按期间保持，松键后 0.2 秒消失。视频支持音轨选择、暂停方向键逐帧及自动 / 软解 / 硬解选项。
@@ -278,6 +283,10 @@ The project now supports **property editing**: change recognized values through 
 - Static 2D / 3D scene and Prefab previews with Sprites, Tilemaps, common UI, models and Spine poses; support uncompressed text triangle Meshes referenced by local fileID (line topology is unsupported); nested Prefab expansion and common overrides, with per-level reference indexing and shared source templates (512 MiB each for templates and expanded text, up to 500,000 documents per level); picking a nested Prefab in the scene while expansion is enabled reveals, scrolls to and highlights its Hierarchy node; referenced nodes are read-only; expansion diagnostics can be copied with one click.
 - GPU scene previews complete their first render, then freeze when the pointer leaves the canvas or the app loses focus; returning resumes updates. Frozen images retain their aspect ratio on resize.
 - Standalone Spine 3.8 previews with animation, skins, multiple tracks, playback speed, timeline, zoom and pan.
+- FBX key optimization reduces redundant constant/hold keys within the tolerance while retaining discontinuities that cannot be safely linearized. Dense read-only timelines cache groups and merge duplicate marker drawing within a screen pixel, preserving source keys and values.
+- External FBX animations can match the same skeleton under different outer containers. Internal paths must remain unique and correspond; arbitrary renaming and general skeleton retargeting are not supported.
+- Opening Model painting inherits all material-slot texture bindings, and manual replacement refreshes the current slot immediately. Slots referencing the same file share layers, changes and undo; switching slots keeps the same draft. Assigning a different texture separates that slot. The Model checkerboard matches the main model preview; its checkerboard/custom background selection is shared with Image without baking it into textures or exports. Background color edits apply immediately without confirmation; closing the palette keeps the color, and the project stores the background. The gear next to the material slot selects transparent/opaque and double-sided/single-sided preview for that slot (transparent and double-sided by default). Culled back faces do not receive painting hits. Modes persist per slot for the current model session, reset when reloading the model and do not enter texture undo history.
+- Model previews and model painting rotate continuously on both axes, including through the top, bottom and upside-down orientations. Pan, zoom and view reset remain available; fixed XY views do not rotate.
 - FBX / OBJ previews with textures, colors, solid / wireframe display, mesh statistics, static skinning and camera controls; single-skinned FBX previews match external materials by name and retain multiple slots, with main color, alpha and color adjustment formulas for recognized PFCore/PF3D2_Default / PF3D2_Transparent shaders.
 - Image channels, zoom and pan; script / text viewing, basic syntax highlighting and project font previews.
 - Audio / video playback with pause, stop, seeking, volume and Space controls; the volume popup shows only a vertical slider without percentage numbers; video audio-track selection, paused arrow-key frame stepping and automatic / software / hardware decoding options.
@@ -666,9 +675,9 @@ Invoking the style window again refocuses the existing window while preserving p
 Explicit wrapping now matches the unified ASS canvas aspect to the video while retaining script height. Margins are script units, not percentages or fixed screen pixels: a 16:9 video with a 512×288 script displayed 744 pixels wide gives about 29 displayed pixels for a 20-unit horizontal margin. Native ASS retains its original canvas; the live overlay still uses UI logical pixels. Font measurement uses GDI cell height rather than EM height, with bold measurement and a small rasterization allowance to avoid overly narrow CJK lines.
 
 
-样式窗口中的文字字幕修改会在停止输入约 180 ms 后预览（后台重新生成字幕，可能短暂刷新画面）；播放页显示“预览（尚未保存）”及当前预览模式。“应用”才保存为全局设置，“取消”或直接关闭恢复当前已保存样式。重复呼出保留草稿；导出当前字幕使用当时已生成的预览资产及对应样式。实时语音覆盖层仍只读取已保存的边距 / 位置，不预览该窗口的草稿。
+字幕样式修改后自动保存，连续调整停止约180ms后合并重新生成预览，关闭窗口保留选择，无需应用／取消。导出使用已生成的预览资产与样式；实时语音覆盖层读取已保存的位置和边距。
 
-Text-subtitle style changes preview after about 180 ms without further edits, rebuilding subtitles in the background and potentially briefly refreshing the picture. The playback header identifies the mode and unsaved preview. Apply saves globally; Cancel or closing restores the saved style. Reopening preserves the draft, and exporting snapshots the prepared preview asset and its style. The live speech overlay still reads saved placement/margins rather than the dialog draft.
+Subtitle style changes save automatically, with preview regeneration combined after about 180 ms of inactivity. Closing keeps the choice; Apply/Cancel are no longer required. Export uses the prepared preview asset and style; live speech uses saved placement and margins.
 
 
 ### 长字幕分时显示 / Long subtitle paging
@@ -879,7 +888,7 @@ Format references: [WebVTT specification](https://www.w3.org/TR/webvtt1/) and [l
 
 ### 编辑器独立统一预览样式 / Independent editor preview style
 
-SRT／WebVTT 的顶部工具栏提供“统一预览样式”，位于“使用草稿烧录…”之前。点击打开独立设置窗口，可调整字体、字号、颜色、描边、X／Y 阴影、上下位置及边距；修改后短暂延迟预览，应用后保存，取消或关闭恢复已保存值。重置先恢复默认草稿，需点击应用才记录。重复点击按钮聚焦已打开的设置窗口，不丢弃当前草稿。
+SRT／WebVTT 的顶部工具栏提供“统一预览样式”，用于调整字体、字号、颜色、描边、阴影、位置和边距；修改即时预览并自动保存，关闭保留，重置也即时生效。重复呼出聚焦已有窗口，不修改字幕文档，也不影响普通播放样式。
 
 编辑器使用自己的 `subtitle_editor_preview_style.json`，与普通播放的 `subtitle_style.json` 分开；初始读取编辑器自己的配置或默认值，不复制普通播放偏好。应用后供其他没有未应用草稿的编辑器预览同步使用，重启后仍恢复。ASS／SSA 保留文档自身样式，不应用这套统一预览。编辑预览仅换行而不把原字幕拆成新的计时事件，字号和边距沿用字幕脚本单位。
 
@@ -887,7 +896,7 @@ SRT／WebVTT 的顶部工具栏提供“统一预览样式”，位于“使用�
 
 交互按用户最终确认保持：单击列表字幕，选中并将对应字幕移入时间轴视野，保留缩放，不跳视频；双击在此基础上定位视频到该句起点。时间轴点击选中对应列表字幕。跟随播放可同步选中和列表浏览，不强制把手动浏览的时间轴拉回播放位置。
 
-For SRT/WebVTT, **Unified preview style** appears in the top toolbar before **Burn in draft…**. It opens independent font, size, color, outline, signed X/Y shadow, position and margin settings. Changes preview after a short delay; Apply saves, Cancel/close restores saved values, and Reset changes only the draft until applied. Reopening focuses the existing window without discarding edits.
+For SRT/WebVTT, Unified preview style edits font, size, color, outline, shadow, position and margins. Changes and Reset apply and save automatically; closing keeps them. Reopening focuses the existing window. The subtitle document and normal playback preferences remain separate.
 
 The editor stores `subtitle_editor_preview_style.json` independently of normal playback's `subtitle_style.json`. It loads its own saved/default values, never copies normal playback preferences, and retains applied settings across restarts. Other editor previews without pending local changes receive applied values. ASS/SSA keep native document styles. Preview wrapping does not split source cues into new timed events; sizes/margins use subtitle script units.
 

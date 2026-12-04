@@ -4,7 +4,8 @@
 
 | 版本 | 记录 |
 | --- | --- |
-| 1.4.1 | [模型绘画、UV 预览与边界、凹多边形图集及 FBX 动作改进（测试通过，待发布）](1.4.1.md) · [发布说明](../releases/1.4.1.md) |
+| 1.4.2 | [视频悬浮播放、模型绘画与文字移动优化](1.4.2.md) · [发布说明](../releases/1.4.2.md) |
+| 1.4.1 | [模型绘画、UV 预览与边界、凹多边形图集及 FBX 动作改进（已正式发布）](1.4.1.md) · [发布说明](../releases/1.4.1.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.1) |
 | 1.4.0 | [精灵图集工程、PSD 智能对象与预览缩放（已正式发布）](1.4.0.md) · [发布说明](../releases/1.4.0.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.0) |
 | 1.3.9 | [摄像头与画中画录制、矢量路径与图层编辑（已正式发布）](1.3.9.md) · [发布说明](../releases/1.3.9.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.3.9) |
 | 1.3.8 | [独立 FBX 预览与关键帧优化（已正式发布）](1.3.8.md) · [发布说明](../releases/1.3.8.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.3.8) |

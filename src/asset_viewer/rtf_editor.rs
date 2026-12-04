@@ -801,6 +801,10 @@ unsafe extern "system" fn window_proc(
                 }
                 return 0;
             }
+            0x0111 if lparam as Handle == editor.font_size && wparam >> 16 == 0x0300 => {
+                if unsafe{GetFocus()}==editor.font_size {let _=editor.apply_font_size();}
+                return 0;
+            }
             0x0111 if lparam != 0 && wparam >> 16 == 0 => {
                 editor.command(wparam & 0xffff);
                 return 0;
@@ -975,7 +979,6 @@ fn run(
         (ALIGN_LEFT, tr("左对齐"), 442, 39, 36),
         (ALIGN_CENTER, tr("居中对齐"), 484, 39, 36),
         (ALIGN_RIGHT, tr("右对齐"), 526, 39, 36),
-        (FONT_SIZE, tr("应用"), 225, 70, 105),
         (NEW_PAGE, tr("插入分页符"), 336, 70, 170),
         (DELETE_PAGE, tr("删除当前页"), 512, 70, 153),
         (INSERT_TABLE, tr("插入表格"), 515, 101, 150),

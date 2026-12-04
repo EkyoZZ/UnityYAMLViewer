@@ -18,6 +18,7 @@ mod curve_editor;
 mod levels_editor;
 mod layer_groups;
 mod layer_move;
+mod drawing_colors;
 mod layer_drop;
 mod split;
 mod png_export;
@@ -552,6 +553,8 @@ pub(super) struct Editor {
     layer_move_group:bool,
     move_auto_select:bool,
     layer_drag:Option<layer_move::Drag>,
+    pending_geometry_move:Option<(std::time::Instant,Vec<usize>)>,
+    geometry_move_cache:std::collections::HashMap<usize,layer_move::CachedRaster>,
     show_slots: bool,
     infinite_view: bool,
     rendering_merged: bool,
@@ -587,6 +590,7 @@ pub(super) struct Editor {
     last: Option<(i32, i32)>,
     color: [u8; 4],
     drawing_background: [u8; 4],
+    drawing_color_stamp:Option<([u8;4],[u8;4])>,
     tool: Tool,
     rectangle: Option<RectangleDrag>,
     rectangle_ellipse: bool,
@@ -667,6 +671,8 @@ impl Default for Editor {
             layer_move_group:false,
             move_auto_select:false,
             layer_drag:None,
+            pending_geometry_move:None,
+            geometry_move_cache:Default::default(),
             show_slots: false,
             infinite_view: false,
             rendering_merged: false,
@@ -702,6 +708,7 @@ impl Default for Editor {
             last: None,
             color: [80, 180, 100, 255],
             drawing_background: [0, 0, 0, 255],
+            drawing_color_stamp:None,
             tool: Tool::Move,
             rectangle: None,
             diamond: true,
@@ -974,7 +981,7 @@ impl Editor {
                 for(value,label)in [(0,"棋盘格"),(1,"自定义")]{let rounding=egui::CornerRadius{nw:if value==0{4}else{0},sw:if value==0{4}else{0},ne:if value==1{4}else{0},se:if value==1{4}else{0}};if ui.add(egui::Button::new(tr(label)).selected(mode==value).corner_radius(rounding)).clicked(){mode=value;}}
                 self.background_custom=mode==1;
             });
-            if crate::color_property::edit_rgb(ui, tr("预览背景色"), &mut self.background_color) {
+            if crate::color_property::edit_rgb_live(ui, tr("预览背景色"), &mut self.background_color, None) {
                 self.background_custom=true;
             }
         });
@@ -983,6 +990,7 @@ impl Editor {
         self.color = self.composite(tile).get_pixel(x, y).0;
     }
     fn drawing_colors(&mut self, ui: &mut egui::Ui, height: f32) {
+        self.sync_drawing_colors();
         let (rect, _) = ui.allocate_exact_size(egui::vec2(44., height), egui::Sense::hover());
         let top = rect.center().y - 24.;
         let reset = Rect::from_min_size(egui::pos2(rect.left() + 5., top), Vec2::splat(16.));
@@ -1021,6 +1029,7 @@ impl Editor {
             std::mem::swap(&mut self.color, &mut self.drawing_background);
         }
         ui.painter().line_segment([rect.right_top(), rect.right_bottom()], ui.visuals().widgets.noninteractive.bg_stroke);
+        self.sync_drawing_colors();
     }
     fn composite(&self, tile: usize) -> RgbaImage {
         if self.layers.is_empty() {
@@ -1081,7 +1090,7 @@ impl Editor {
     fn select_layer(&mut self, index: usize) {
         if index!=self.active_layer{self.layer_detail=None; self.path_tool.clear_selection();}
         self.finish_stroke();
-        self.mask_editing=false;self.layer_drag=None;
+        self.mask_editing=false;self.layer_drag=None;self.pending_geometry_move=None;
         self.sync_layer();
         self.active_layer = index;self.selected_layers=vec![index];self.layer_anchor=index;
         self.tiles = self.layers[index].tiles.clone();
@@ -2164,6 +2173,7 @@ impl Editor {
         self.invalidate_textures();
     }
     fn finish_stroke(&mut self) {
+        self.settle_pending_geometry_move();
         self.subgroup_sync();
         self.subgroup_touches.clear();
         self.stroke_pressure = None;
@@ -2878,7 +2888,7 @@ impl Editor {
         self.rectangle_fill=p.rectangle_fill;
         self.brush_hardness = p.brush_hardness.min(100);
         self.selection.clear();
-        self.mask_editing=false;self.layer_drag=None;
+        self.mask_editing=false;self.layer_drag=None;self.pending_geometry_move=None;
         self.brush_mode = p.brush_mode;
         self.pressure_size = p.pressure_size;
         self.pressure_opacity = p.pressure_opacity;
@@ -4336,6 +4346,7 @@ impl Editor {
                 ))));
             }
         }
+        self.sync_drawing_colors();
         if !open {
             self.pending_tile_size = None; self.pending_smart_rasterize = None;
             self.finish_stroke();

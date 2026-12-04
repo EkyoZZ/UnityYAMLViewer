@@ -81,15 +81,20 @@ pub fn show(ui: &mut egui::Ui, bindings: &[&AnimationBinding], duration: f32, ra
     for (lane, binding) in bindings.iter().enumerate() {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
         rows.push(rect);
+        // Read-only playback needs hit targets only for visible rows. Keep the
+        // source bindings untouched so scrolling and precise selection remain available.
+        if !editable && !ui.is_rect_visible(rect.expand(8.0)){continue;}
         for key in &binding.keyframes {
             let x = animation_time_x(rect, key.time as f64, duration as f64);
+            let key_rect=egui::Rect::from_center_size(egui::pos2(x,rect.center().y),egui::vec2(16.0,16.0));
+            if !editable && !ui.is_rect_visible(key_rect){continue;}
             items.push(Key { line: key.yaml_line, time_lines: (&key.time_lines[..]).into(), lane, time: key.time as f64, value: &key.value,
-                rect: egui::Rect::from_center_size(egui::pos2(x, rect.center().y), egui::vec2(16.0, 16.0)) });
+                rect:key_rect });
         }
     }
     let Some(first) = rows.first() else { return (None, None) };
     let canvas = first.union(*rows.last().unwrap());
-    state.selected.retain(|line| items.iter().any(|key| key.line == *line));
+    if editable{state.selected.retain(|line| items.iter().any(|key| key.line == *line));}
     if state.primary.is_none() && let Some(key) = primary.as_ref().and_then(|selected| items.iter().find(|key| key.line == selected.yaml_line)) {
         select(&mut state, key, &items, grouped, false, false);
     }
@@ -163,8 +168,14 @@ pub fn show(ui: &mut egui::Ui, bindings: &[&AnimationBinding], duration: f32, ra
     for row in rows.iter().filter(|row| ui.is_rect_visible(**row)) {
         ui.painter().line_segment([egui::pos2(row.left(), row.center().y), egui::pos2(row.right(), row.center().y)], Stroke::new(1.0_f32, ui.visuals().widgets.noninteractive.bg_stroke.color));
     }
+    let mut painted=vec![None;rows.len()];
     for key in items.iter().filter(|key| ui.is_rect_visible(key.rect)) {
         let center = key.rect.center();
+        if !editable && !state.selected.contains(&key.line){
+            let pixel=(center.x*ui.ctx().pixels_per_point()).round() as i32;
+            if painted[key.lane]==Some(pixel){continue;}
+            painted[key.lane]=Some(pixel);
+        }
         let color = if state.selected.contains(&key.line) { if ui.visuals().dark_mode { Color32::YELLOW } else { Color32::from_rgb(190,95,0) } }
             else if summaries.get(key.lane) == Some(&true) { summary_color(ui) }
             else { crate::animation_curves::color(&bindings[key.lane].attribute) };

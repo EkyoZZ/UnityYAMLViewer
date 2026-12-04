@@ -459,12 +459,19 @@ impl Default for Camera {
 impl Camera {
     pub(crate) fn front() -> Self { Self { yaw: 0.0, pitch: 0.0, ..Self::default() } }
 
+    fn rotate(&mut self,delta:egui::Vec2){
+        if !delta.is_finite(){return;}
+        // The projection uses sin/cos directly, so passing either pole is safe.
+        // Wrap both axes instead of clamping pitch or accumulating huge angles.
+        self.yaw=(self.yaw+delta.x*0.01).rem_euclid(std::f32::consts::TAU);
+        self.pitch=(self.pitch+delta.y*0.01).rem_euclid(std::f32::consts::TAU);
+    }
+
     pub(crate) fn interact(&mut self, ui: &egui::Ui, response: &egui::Response, fixed_view: bool) {
         let primary = response.dragged_by(egui::PointerButton::Primary);
         let delta = ui.input(|input| input.pointer.delta());
         if primary && !fixed_view {
-            self.yaw += delta.x * 0.01;
-            self.pitch = (self.pitch + delta.y * 0.01).clamp(-1.5, 1.5);
+            self.rotate(delta);
         }
         if response.dragged_by(egui::PointerButton::Secondary) || (primary && fixed_view) {
             self.pan += delta;
@@ -518,6 +525,9 @@ pub(crate) struct Preview {
     gpu:Option<GpuModel>,gpu_error:Arc<std::sync::Mutex<Option<String>>>,camera:Camera,background:String,rgb:[u8;3],
 }
 impl Preview {
+    pub(crate) fn painting_textures(&self)->Vec<(usize,PathBuf)> {
+        self.standalone.as_ref().map(|setup|setup.painting_textures()).unwrap_or_default()
+    }
     pub(crate) fn painting_texture(&self) -> Option<PathBuf> {
         self.standalone.as_ref().and_then(|setup| setup.painting_texture())
     }
@@ -588,7 +598,9 @@ impl Preview {
             let ctx = ui.ctx().clone();
             let catalog = catalog_for(&ctx);
             let resources = self.resources.clone();
-            let framing = self.model.as_ref().map(|_| (self.particle_center, self.particle_scale));
+            // Frame a newly selected action from its first evaluated mesh, then
+            // keep that frame stable during playback (including root-scale animation).
+            let framing = self.model.as_ref().filter(|_|setup.has_pose_framing()).map(|_| (self.particle_center, self.particle_scale));
             std::thread::spawn(move || {
                 let result = standalone::render(request, &catalog, &mut resources.lock().unwrap(), framing);
                 let _ = send.send(result);
@@ -796,10 +808,10 @@ fn sample(material:Option<&Material>,uv:[f32;2])->Color32 {
         let rgb:[f32;3]=std::array::from_fn(|i|(0.5+((gray+(c[i]*p.brightness-gray)*p.saturation)-0.5)*p.contrast)*p.tint[i]*p.ambient[3].clamp(0.0,1.0)*p.ambient[i]);
         let high=0.22*rgb[0]+0.707*rgb[1]+0.071*rgb[2]>=0.5;
         let mut result=std::array::from_fn(|i|if i==3 {0} else {let v=if high {1.0-2.0*(1.0-rgb[i])*(1.0-p.overlay[i])}else{2.0*rgb[i]*p.overlay[i]};(v.clamp(0.0,1.0)*255.0).round() as u8});
-        result[3]=(c[3]*p.tint[3]*p.alpha).clamp(0.0,1.0).mul_add(255.0,0.0).round() as u8;
+        result[3]=if m.opaque{255}else{(c[3]*p.tint[3]*p.alpha).clamp(0.0,1.0).mul_add(255.0,0.0).round() as u8};
         return crate::asset_viewer::preview_color(result);
     }
-    crate::asset_viewer::preview_color(std::array::from_fn(|i|((pixel[i] as u16*m.color[i] as u16+127)/255) as u8))
+    crate::asset_viewer::preview_color(std::array::from_fn(|i|if i==3&&m.opaque{255}else{((pixel[i] as u16*m.color[i] as u16+127)/255) as u8}))
 }
 fn component_model(mesh:&str,renderer:&str,catalog:&HashMap<String,PathBuf>,matrix:crate::static_preview::Matrix,bones:&HashMap<String,crate::static_preview::Matrix>,local_mesh:Option<&str>)->Result<Model,String> {
     component_model_cached(mesh, renderer, catalog, matrix, bones, local_mesh, &mut Resources::default())
@@ -877,17 +889,33 @@ fn render_raw(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::V
 }
 #[allow(clippy::too_many_arguments)]
 fn render_raw_colored(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::Vec2,depth_direction:f32,mode:&str,line_scale:f32,rgb:[u8;3])->egui::ColorImage {
-    render_raw_edges(model,size,yaw,pitch,zoom,pan,depth_direction,mode,line_scale,rgb,None,None)
+    render_raw_edges(model,size,yaw,pitch,zoom,pan,depth_direction,mode,line_scale,rgb,None,None,false)
 }
 #[allow(clippy::too_many_arguments)]
-fn render_raw_edges(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::Vec2,depth_direction:f32,mode:&str,line_scale:f32,rgb:[u8;3],edges:Option<&[[bool;3]]>,borders:Option<(&[[bool;3]],[u8;3],f32)>)->egui::ColorImage {
+fn render_raw_edges(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::Vec2,depth_direction:f32,mode:&str,line_scale:f32,rgb:[u8;3],edges:Option<&[[bool;3]]>,borders:Option<(&[[bool;3]],[u8;3],f32)>,painting_transparency:bool)->egui::ColorImage {
     let mut image=egui::ColorImage{size,pixels:vec![Color32::TRANSPARENT;size[0]*size[1]]};let mut depth=vec![f32::NEG_INFINITY;image.pixels.len()];
     let scale=size[0].min(size[1]) as f32*0.75*zoom;
     let sorted_layers = model.materials.iter().any(|material| material.sorting != (0, 0));
+    let translucent:Vec<bool>=model.materials.iter().map(|material|painting_transparency && !material.opaque && (material.color[3]<255 || material.pf.is_some() || material.texture.as_ref().is_some_and(|texture|texture.pixels().any(|pixel|pixel[3]<255)))).collect();
+    let mut order:Vec<usize>=(0..model.triangles.len()).collect();
+    if painting_transparency && !sorted_layers {
+        let distance=|t:&Triangle|t.points.iter().map(|p|{
+            let z=-p[0]*yaw.sin()+p[2]*yaw.cos();
+            (p[1]*pitch.sin()+z*pitch.cos())*depth_direction
+        }).sum::<f32>()/3.0;
+        order.sort_by(|&a,&b|{
+            let ta=&model.triangles[a];let tb=&model.triangles[b];
+            let transparent_a=translucent.get(ta.material).copied().unwrap_or(false);
+            let transparent_b=translucent.get(tb.material).copied().unwrap_or(false);
+            transparent_a.cmp(&transparent_b).then_with(||if transparent_a {distance(ta).total_cmp(&distance(tb))}else{std::cmp::Ordering::Equal})
+        });
+    }
     let mut layer_pixels = sorted_layers.then(|| vec![(usize::MAX, Color32::TRANSPARENT); image.pixels.len()]);
     let mut group = 0;
     let mut sorting = None;
-    for (triangle_index,t) in model.triangles.iter().enumerate() {
+    for triangle_index in order {
+        let t=&model.triangles[triangle_index];
+        let transparent_pass=!sorted_layers&&translucent.get(t.material).copied().unwrap_or(false);
         let material = model.materials.get(t.material);
         let next_sorting = material.map_or((0, 0), |material| material.sorting);
         if sorted_layers && sorting != Some(next_sorting) {
@@ -895,7 +923,7 @@ fn render_raw_edges(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:e
             group += 1;
         }
         let p=t.points.map(|p|{let x=p[0]*yaw.cos()+p[2]*yaw.sin();let z=-p[0]*yaw.sin()+p[2]*yaw.cos();let y=p[1]*pitch.cos()-z*pitch.sin();let z=p[1]*pitch.sin()+z*pitch.cos();[size[0] as f32*0.5+x*scale+pan.x,size[1] as f32*0.5-y*scale+pan.y,z*depth_direction]});
-        let edge=|a:[f32;3],b:[f32;3],x:f32,y:f32|(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);let area=edge(p[0],p[1],p[2][0],p[2][1]);if area.abs()<1e-6{continue;}
+        let edge=|a:[f32;3],b:[f32;3],x:f32,y:f32|(b[0]-a[0])*(y-a[1])-(b[1]-a[1])*(x-a[0]);let area=edge(p[0],p[1],p[2][0],p[2][1]);if area.abs()<1e-6 || (area<0.0 && material.is_some_and(|material|material.cull_back)){continue;}
         let heights=[(1,2),(2,0),(0,1)].map(|(a,b)|area.abs()/((p[a][0]-p[b][0]).hypot(p[a][1]-p[b][1])).max(1e-6));
         let bounds=|axis:usize,max:usize|{let lo=p.iter().map(|p|p[axis]).fold(f32::INFINITY,f32::min).floor().clamp(0.0,max as f32) as usize;let hi=p.iter().map(|p|p[axis]).fold(f32::NEG_INFINITY,f32::max).ceil().clamp(0.0,max as f32) as usize;(lo,hi)};let (x0,x1)=bounds(0,size[0]);let(y0,y1)=bounds(1,size[1]);
         for y in y0..y1 {for x in x0..x1 {let w=[edge(p[1],p[2],x as f32+0.5,y as f32+0.5)/area,edge(p[2],p[0],x as f32+0.5,y as f32+0.5)/area,edge(p[0],p[1],x as f32+0.5,y as f32+0.5)/area];if w.iter().any(|v|*v<0.0){continue;}let z=(0..3).map(|i|w[i]*p[i][2]).sum::<f32>();let i=y*size[0]+x;
@@ -903,7 +931,7 @@ fn render_raw_edges(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:e
                 pixels[i] = (group, image.pixels[i]);
                 depth[i] = f32::NEG_INFINITY;
             }
-            if z>depth[i]{let uv=std::array::from_fn(|a|(0..3).map(|j|w[j]*t.uv[j][a]).sum());let c=sample(material,uv);if mode!="wire" && c.a()==0{continue;}let distance=(0..3).filter(|&j|edges.is_none_or(|edges|edges[triangle_index][j])).map(|j|w[j]*heights[j]).fold(f32::INFINITY,f32::min);depth[i]=z;let mut base=wire_pixel_color(c,distance/line_scale,zoom,mode,rgb);
+            if z>depth[i]{let uv=std::array::from_fn(|a|(0..3).map(|j|w[j]*t.uv[j][a]).sum());let c=sample(material,uv);if mode!="wire" && c.a()==0{continue;}let distance=(0..3).filter(|&j|edges.is_none_or(|edges|edges[triangle_index][j])).map(|j|w[j]*heights[j]).fold(f32::INFINITY,f32::min);if !transparent_pass{depth[i]=z;}let mut base=wire_pixel_color(c,distance/line_scale,zoom,mode,rgb);
                 if let Some((mask,border_rgb,width))=borders {
                     let d=(0..3).filter(|&j|mask[triangle_index][j]).map(|j|w[j]*heights[j]/line_scale).fold(f32::INFINITY,f32::min);
                     let coverage=(width*0.5+0.5-d).clamp(0.,1.);
@@ -911,7 +939,7 @@ fn render_raw_edges(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:e
                     base=crate::render_system::source_over(line,Color32::WHITE,base);
                 }
                 let color = base;
-                image.pixels[i] = layer_pixels.as_ref().map_or(color, |pixels| {
+                image.pixels[i] = layer_pixels.as_ref().map_or_else(||if transparent_pass{crate::render_system::source_over(color,Color32::WHITE,image.pixels[i])}else{color}, |pixels| {
                     crate::render_system::source_over(color, Color32::WHITE, pixels[i].1)
                 });}}}
     }image
@@ -944,6 +972,43 @@ fn downsample_twice(high:&egui::ColorImage)->egui::ColorImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn translucent_front_faces_blend_over_body_without_hiding_its_depth() {
+        let triangle=|z,material|Triangle{points:[[-0.5,-0.5,z],[0.0,0.5,z],[0.5,-0.5,z]],uv:[[0.0;2];3],material};
+        let body=Material{color:[255,0,0,255],..Default::default()};
+        let wing=Material{color:[0,0,255,128],..Default::default()};
+        let mut model=Model{vertex_count:6,triangles:vec![triangle(0.2,1),triangle(0.0,0)],materials:vec![body,wing],warnings:vec![]};
+        let draw=|model:&Model|render_raw_edges(model,[32,32],0.0,0.0,1.0,egui::Vec2::ZERO,1.0,"solid",1.0,[30,170,255],None,None,true).pixels[16*32+16];
+        let color=draw(&model);
+        assert_eq!(color.a(),255,"Opaque body remains behind the translucent wing");
+        assert!(color.r()>100&&color.b()>100,"Both body and wing contribute");
+        model.triangles.reverse();
+        assert_eq!(draw(&model),color,"Material input order must not remove the body");
+        model.materials[1].color[3]=0;
+        assert_eq!(draw(&model),Color32::RED);
+        model.materials[1].opaque=true;
+        assert_eq!(draw(&model),Color32::BLUE,"Explicit opaque mode still hides the body");
+        model.materials[1].opaque=false;model.materials[1].color[3]=128;
+        for point in &mut model.triangles.iter_mut().find(|t|t.material==1).unwrap().points {point[2]=-0.2;}
+        assert_eq!(draw(&model),Color32::RED,"Opaque depth rejects transparent geometry behind the body");
+    }
+    #[test]
+    fn orbit_camera_continues_through_vertical_poles_and_full_turns(){
+        let rect=egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0));
+        let mut camera=Camera{pitch:1.49,..Camera::default()};
+        camera.rotate(egui::vec2(0.0,20.0));
+        assert!(camera.pitch>1.5,"Pitch must pass the former limit");
+        let expected=camera.projection(rect,false,1.0);
+        camera.rotate(egui::Vec2::splat(std::f32::consts::TAU*100.0));
+        let actual=camera.projection(rect,false,1.0);
+        for (a,b) in actual.iter().flatten().zip(expected.iter().flatten()){assert!((a-b).abs()<1e-5);}
+        for delta in [egui::vec2(0.0,-400.0),egui::vec2(3000.0,4000.0)]{
+            camera.rotate(delta);
+            assert!(camera.projection(rect,false,1.0).iter().flatten().all(|v|v.is_finite()));
+        }
+        assert_eq!(camera.zoom,1.0);assert_eq!(camera.pan,egui::Vec2::ZERO);
+    }
     #[test]
     fn pf_fragment_alpha_preserves_texture_main_tint_and_script_scale() {
         let pf=PfColor{main:[1.0,0.5,0.25,0.4],tint:[1.0,1.0,1.0,0.5],ambient:[1.0;4],overlay:[0.5,0.5,0.5,0.0],alpha:0.5,brightness:1.0,saturation:1.0,contrast:1.0};

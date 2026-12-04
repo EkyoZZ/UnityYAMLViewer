@@ -96,6 +96,9 @@ pub fn video_decoder_selector(ui:&mut egui::Ui,preference:&mut String) {
 pub fn video_scale_selector(ui:&mut egui::Ui,preference:&mut String) {
     selector_inner(ui,preference,true,[("fit","适应窗口"),("native","原尺寸"),("free","自由缩放")]);
 }
+pub fn video_scale_selector_with_alpha(ui:&mut egui::Ui,preference:&mut String,alpha:u8){
+    selector_inner_sized(ui,preference,SelectorSize::Compact,[("fit","适应窗口"),("native","原尺寸"),("free","自由缩放")],1.0,Some(alpha));
+}
 
 pub fn toolbar_selector(ui: &mut egui::Ui, preference: &mut String) {
     selector_inner(ui, preference, true, [("light", "浅色"), ("dark", "深色"), ("system", "系统")]);
@@ -109,7 +112,7 @@ pub fn compact_selector<const N:usize>(ui:&mut egui::Ui,value:&mut String,labels
 /// Small variant of the shared joined tabs, used in timelines and preview controls.
 pub fn small_selector<const N: usize>(ui: &mut egui::Ui, value: &mut String, labels: [(&str, &str); N]) -> bool {
     let previous = value.clone();
-    selector_inner_sized(ui, value, SelectorSize::Small, labels, 1.0);
+    selector_inner_sized(ui, value, SelectorSize::Small, labels, 1.0,None);
     *value != previous
 }
 
@@ -187,7 +190,7 @@ fn selector_inner<const N:usize>(ui: &mut egui::Ui, preference: &mut String, com
 // explicitly for controls embedded in a zoomable node canvas.
 fn selector_inner_scaled<const N:usize>(ui: &mut egui::Ui, preference: &mut String, compact: bool, labels: [(&str, &str); N], scale: f32) -> bool {
     let size = if compact { SelectorSize::Compact } else { SelectorSize::Regular };
-    selector_inner_sized(ui, preference, size, labels, scale)
+    selector_inner_sized(ui, preference, size, labels, scale,None)
 }
 
 enum SelectorSize {
@@ -202,6 +205,7 @@ fn selector_inner_sized<const N: usize>(
     size: SelectorSize,
     labels: [(&str, &str); N],
     scale: f32,
+    background_alpha:Option<u8>,
 ) -> bool {
     let (height, radius, padding) = match size {
         SelectorSize::Regular => (30.0, 4.0, None),
@@ -227,8 +231,10 @@ fn selector_inner_sized<const N: usize>(
                 nw: if index == 0 { radius } else { 0 }, sw: if index == 0 { radius } else { 0 },
                 ne: if index == N-1 { radius } else { 0 }, se: if index == N-1 { radius } else { 0 },
             };
+            let fill=if selected{BLUE}else{ui.visuals().window_fill};
+            let fill=background_alpha.map_or(fill,|alpha|{let [r,g,b,_]=fill.to_srgba_unmultiplied();Color32::from_rgba_unmultiplied(r,g,b,alpha)});
             let button = egui::Button::new(RichText::new(crate::localization::tr(label)).color(if selected { Color32::WHITE } else { BLUE }))
-                .fill(if selected { BLUE } else { ui.visuals().window_fill })
+                .fill(fill)
                 .stroke(Stroke::new(scale, BLUE)).corner_radius(rounding);
             let response = ui.add_sized([widths[index], height], button.wrap());
             response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, response.enabled(), selected, crate::localization::tr(label)));
@@ -424,7 +430,7 @@ pub fn shared_preview_background(ui:&mut egui::Ui,mode:&mut String,rgb:&mut [u8;
     let old=state.0.clone();
     let mut current=old.clone();
     background_selector(ui,&mut current.mode);
-    if current.mode=="custom" {crate::color_property::edit_rgb(ui, crate::localization::tr("背景色"), &mut current.rgb);}
+    if current.mode=="custom" {crate::color_property::edit_rgb_live(ui, crate::localization::tr("背景色"), &mut current.rgb, None);}
     if current!=old {
         let saved=(||->Result<(),String>{
             let path=path.as_ref().ok_or_else(||"Cannot locate preview settings directory".to_owned())?;

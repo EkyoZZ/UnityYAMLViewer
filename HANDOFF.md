@@ -5115,3 +5115,261 @@ mask_enabled=false时缩略图加红色斜线，启用即移除，不改数据�
 - 用户确认最新录屏修复构建验证通过，要求更新发布文档，待其提交 Git 后另行通知发布。当前 1.4.1 整体状态为测试通过、待发布；上文构建前及待复测内容为历史记录。
 - 已统一 docs/releases/1.4.1.md 与版本记录顶部的候选信息：target/release/unity_yaml_viewer.exe，39,224,320 字节，文件/产品版本 1.4.1，SHA-256 845A5CD136044A2F218649FBC6FF557DEC99C10190D2D89899F979C92234E51D。本次重新核对，未重新构建，未修改源码或嵌入关于摘要。
 - 保持 Release 标题/标签 v1.4.1，附件 UnityYAMLViewer-v1.4.1-windows-x64.exe；后续按用户通知核对提交与产物、上传后核对大小/哈希，不公开重复校验附件。当前未提交、未推送、未建标签、未创建 Release 或上传。
+
+## 2026-12-03 v1.4.1 正式发布
+
+- 用户完成提交并明确授权发布，发布前工作区干净，本地与远程 master 均为 d44da6a3586ba1be1662a3a09462229d4da0a614。
+- 已发布 https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.1，Release ID 467282621；显示标题与标签均为 v1.4.1，标签指向上述提交；北京时间 2026-12-03 13:10:26 发布，draft=false、prerelease=false，已核对 Latest。PS 插件渠道未改动。
+- 仅上传 UnityYAMLViewer-v1.4.1-windows-x64.exe。GitHub 返回大小 39,224,320 字节，digest sha256:845a5cd136044a2f218649fbc6ff557dec99c10190d2d89899f979c92234e51d，与本地测试 EXE 一致。未重新构建，没有额外校验附件。
+- API 核验结果保留在 target/v1.4.1-release-verified.json；本地相邻 .sha256 保留。发布说明、版本记录和索引已回填结果。回填文档尚未提交，未自动提交或推送，后续由用户管理。
+
+## 2026-12-03 独立视频窗口与录屏自动保存测试构建
+
+- 用户明确授权后，主程序进程与固定 EXE 独占检查通过；cargo build --release --offline 成功，用时 81.7 秒。未自动启动程序。
+- 产物 target/release/unity_yaml_viewer.exe，文件与产品版本均为 1.4.1，大小 39,465,984 字节，SHA-256 73A8B9E33B058BE1961623123A2232A51121B5468F75FB2EAAE36BD9661C7D0C；相邻 .sha256 已更新并回读核验。日志 target/floating-video-release-build.log。
+- 包含录屏设置即时应用／持久化、进入指定区域与停止录制快捷键顺序调整，以及视频页签／置顶独立窗口／全屏互切。小窗固定适应窗口，支持移动缩放、圆角投影及主题 1 物理像素描边；X 暂停并保留进度、不恢复或聚焦主窗口；返回箭头保持播放状态并恢复、聚焦对应页签。全屏没有 X。
+- 实际置顶、透明边缘、多屏与 DPI、主窗口最小化后的小窗持续播放、X 不唤醒主窗口、返回页签焦点、六向模式切换与录屏配置持久化均待用户实测。本地测试产物，不代表更新 GitHub 已发布附件；未提交、推送或发布。
+
+## 2026-12-03 独立窗口试用反馈修复（待重建）
+
+- 去除人为黑色内边距，对视频与悬浮控件最终画面统一圆角裁切；主题 1 物理像素描边最后叠加，投影保留。修正下方两角热区受约束／控制栏覆盖的问题，四边四角按下即可启动系统缩放。
+- 顶部整行保持可拖动，保留延伸至 X 下方的悬浮标题背景，显示本地文件名／网络视频标题／电视台名称；长标题截断并可悬停查看。此方案按用户后续要求替代短胶囊。独立窗口底部取消整块半透明背板。
+- cargo check --offline --tests 通过，仅编译检查。实际圆角着色器、抗锯齿、标题切换、四角缩放和小窗原有焦点行为待复测。七语言摘要及当前版本记录已更新，保持 1.4.1。
+- 占用检查发现 unity_yaml_viewer.exe 正在运行（PID 28552），未自动关闭、未构建或覆盖 EXE。须用户关闭后再次明确确认编译，再检查进程及固定 EXE 占用。当前磁盘 EXE 仍为上节 73A8B9E3... 测试构建，不包含本节修复；未发布。
+
+- 同轮补充：点击切入独立窗口后仅最小化主窗口一次，待小窗创建后执行；手动恢复主窗口后不再干预。七语言摘要和使用指南同步，实际操作待复测。
+
+## 2026-12-03 独立窗口反馈修复测试构建
+
+- 用户关闭程序并再次明确授权编译，重新检查进程与固定 EXE 独占占用通过；cargo build --release --offline 成功，用时 93.3 秒。未自动启动程序。
+- 产物 target/release/unity_yaml_viewer.exe，文件／产品版本均为 1.4.1，大小 39,577,600 字节，SHA-256 84DE2C95B12C4C561B0CFABFD6683909C77C543FB02EA0496AAFE9DFC7A579C0；相邻 .sha256 已更新并回读。日志 target/floating-window-fixes-release-build.log。
+- 包含去除人为黑边、视频及悬浮控件最终画面圆角裁切、主题细描边、下角缩放热区修复、顶部整行拖拽及当前文件／网络视频／电视台标题、去除底部整块半透明背板，以及切入独立窗口后仅最小化主窗口一次。
+- 实际 GLSL 圆角效果、四角缩放、频道标题切换、单次最小化与后续手动恢复、X 暂停不唤醒、返回页签继续播放并聚焦均待用户复测。此为本地测试构建，未提交、推送或发布；既有 GitHub 附件未改动。
+
+## 2026-12-03 蜻蜓动作兼容与悬浮控件测试构建
+
+- 读取实际 dragonfly_skin.fbx 及 7 个动作，确认 51 个骨骼内部路径均一致，差异为模型多出 DragonFly_Mesh 外层分组。增加双侧唯一的骨架内部路径匹配，保留完整路径优先、扁平骨骼兼容和安全检查；源素材及 Unity 工程未改动。
+- 用户授权编译、进程与固定 EXE 占用检查通过后，执行 cargo test --release --offline dragonfly_actions_ignore_only_the_outer_mesh_container -- --ignored：1 项通过、0 失败，763 项未执行。测试覆盖 7 动作各 5 时间点的世界姿态矩阵与原动作对照，并确认动作有变化；运行 0.31 秒。日志 target/dragonfly-action-regression.log，结构证据 target/dragonfly-path-verification.json。
+- 主程序 cargo build --release --offline 成功，用时 86.4 秒。target/release/unity_yaml_viewer.exe 的文件／产品版本均为 1.4.1，大小 39,421,440 字节，SHA-256 715E91D5E8581B231AD65FE7675697B4B1EC913B0B1F495AD685DF741B946D53；相邻 .sha256 已写入并回读。日志 target/fbx-overlay-feedback-release-build.log。
+- 同轮包含取消独立窗口 1 物理像素线框、单次最终画面圆角遮罩与屏幕导数抗锯齿、X 无按钮底框、全屏／独立窗口控件及进度条底色 35% 透明（Alpha 166/255），图标文字保持不透明。进度条已播／未播部分分区绘制，避免底色重复叠加；播放与缩放控件不再叠加整块底板。
+- cargo check --offline --tests 与 git diff --check 通过。实际材质／相机下动作播放、不同 DPI 的圆角观感、底色和 X 交互待用户复测。未自动启动主程序，未提交、推送或发布；历史构建与公开附件未改动。
+
+## 2026-12-03 标题层级、原比例小窗与 idle2 密集动作源码修复（待重建）
+
+- 标题和 X 合并到同一 Area，分离点击区域，避免标题前置后背景盖住关闭图标；新增拖动标题后继续点击 X 的 egui 交互回归代码。
+- 小窗按原始视频比例初始化一次（目标内容面积约16万逻辑平方点、最大640×600，并按屏幕限制），不取原视频像素大小；加24点投影留白，之后自由缩放，重绘及小窗全屏返回不反复改尺寸。页签重新进入时重新初始化；未知比例暂用16:9。小窗画面按原比例适应，不用页签16:9/4:3覆盖。新增横竖屏及低分辨率视频初始尺寸测试。
+- 实际 idle2 为460曲线×3810键=1,752,600键，352曲线为常数；源含三次插值与保持值键，旧减帧逻辑整条跳过含保持值曲线。新增两类保持值区段的保守误差界检查，允许恒值及末尾保持值减帧，不能安全线性化的跳变保留。新增3810键与实际idle2减帧数量、65时间点曲线误差回归代码；原素材未改动。
+- 只读时间轴缓存分组摘要、时长和采样率，解析移至模型后台任务；只读键标记按可见行／时间范围构建并按物理像素消除重复绘制，不删除原始键。编辑路径保持完整；新增密集时间轴绘制数量与原始键保留测试。首次解析和非常密集选择仍需实测。
+- 初次选择新动作时按首个实际求值网格确定稳定取景范围，避免蜻蜓静态根缩放100与动作根缩放1导致沿用静态取景后模型显得异常小；播放中不逐帧重设取景，不改动作数值。
+- cargo check --offline --tests 与 git diff --check 通过。新测试尚未执行，实际减少键数、FPS、首次打开耗时与界面交互待复测；上一测试程序占用曾被检测到（PID33956），未自动关闭或重建。须关闭后再次明确确认编译，届时重查占用并执行测试／构建。保持1.4.1，当前磁盘EXE仍为715E91D5...上一测试构建，未包含本节改动，未发布。
+
+## 2026-12-03 模型连续旋转（待重建）
+
+- 模型预览及模型绘画取消俯仰 ±1.5 弧度限制，横纵角度按整周循环，可连续通过顶部与底部；保留平移、缩放、固定 XY 行为与既有手势。新增旧边界、完整周投影一致性、有限矩阵及平移缩放保持测试代码。
+- cargo check --offline --tests 通过；新增测试尚未执行，实际旋转与倒置绘画待复测。模型连续旋转与前述小窗、密集时间轴／减帧修改均未重建，仍检测到 PID33956 的上一测试程序运行；按占用规则等待关闭及再次确认。保持1.4.1，未发布。
+
+## 2026-12-03 连续旋转、原比例小窗与密集 idle2 测试构建
+
+- 用户明确授权编译，主程序进程及固定 EXE 独占检查通过；测试程序编译与问题修正后，主程序 cargo build --release --offline 成功，用时100.4秒。未自动启动程序。
+- target/release/unity_yaml_viewer.exe 文件／产品版本均为1.4.1，大小39,498,240字节，SHA-256 AE1E9E489FBE63BD88DCABCCAD24AE541E60929074B2CBBD4B6107E17A3B4891；相邻.sha256已更新回读。构建日志 target/dense-orbit-release-build.log。
+- 本轮8项定向回归通过：小窗标题拖动后X点击、原始比例初始尺寸（2项）；保持值／Take外端点保护；欧拉整圈及三次曲线误差；密集只读时间轴缓存与标记绘制数量；连续旋转；实际idle2减帧与曲线误差；原蜻蜓7动作×5时点姿态（共8项）。未运行完整770项测试集。
+- 首次实际idle2测试发现含保持值修正后仍未减帧，诊断出最后一个键比Take末尾多0.00052秒。现按完整曲线验证误差并保留端点；回归结果1,752,600→76,063，减少约95.66%，上界0.0009998951001594647，65时点逐曲线对照通过。原FBX未更改，用户需重新生成优化草稿并自行决定是否保存。
+- 测试输出 target/floating-window-ui-regression.log、hold-key-reducer-regression.log、euler-reducer-regression.log、dense-timeline-ui-regression.log、continuous-orbit-regression.log、idle2-reduction-regression.log及.err.log、dragonfly-poses-regression.log。中途诊断 target/idle2-diagnostic.err.log 保留为历史失败证据；最终以回归通过日志为准。
+- 产物包含X同层绘制、原比例适中小窗首次初始化且用户可自由缩放、密集时间轴缓存／后台解析／可见区域与同像素减绘、首帧动作固定取景及模型预览／绘画连续旋转。GUI真实FPS、首次解析内存、倒置绘画、实际多屏缩放等仍待用户复测；编译与自动回归不代替全部实机验证。
+- 未提交、推送或发布，既有GitHub附件未改动。历史“占用／待重建／未执行新测试”等记录为当时状态，当前以本节为准。
+
+## 2026-12-03 Model背景与材质预览模式（待重建）
+
+- 绘画窗口Model画布改为使用编辑器现有棋盘格／自定义背景，Surface移除固定深灰覆盖；单独Model及Model/Image分屏共用此路径。缓存模型图像保留Alpha，背景不进入贴图像素、保存导出或撤销，切背景不重算投射。
+- mat槽下拉框后新增SVG齿轮按钮，弹出透明／不透明、双面／单面两行选择，当前槽即时生效。默认透明双面，模式随Surface各材质保留，换槽／绑定贴图不清除；重新加载模型恢复默认，未新增跨会话设置格式。
+- CPU采样增加最终Alpha强制不透明模式，保留RGB；CPU栅格化按与GPU一致的正面绕序进行背面剔除，绘画命中同样剔除背面。贴图Alpha和图层未改写。
+- 新增 model_surface_keeps_alpha_and_does_not_cover_caller_background 与 material_preview_modes_are_per_slot_and_match_paint_hit_culling 回归代码，覆盖0/128 Alpha、棋盘格／自定义背景、每槽模式、重绑保留及单面绘制／命中一致。cargo check --offline --tests 与git diff --check通过，测试尚未执行，真实材质／背面及分屏视觉待复测。
+- 当前检测到上一测试程序仍运行（PID16132），未关闭或构建EXE；按AGENTS占用规则等待用户关闭并再次明确确认。版本保持1.4.1，磁盘产物仍为AE1E9E48...上一测试版，不包含本节源码改动；未发布。既有暂存内容保留，新修改未自动暂存或提交。
+
+## 2026-12-03 小窗阴影、播放控件与快进退提示（待重建）
+
+- 圆角裁切后再向画面背后合成完整圆角阴影，移除此前被矩形裁切截断的框架阴影；未恢复1像素边框。新增四边阴影预留范围回归代码，尚未执行。
+- 播放／暂停、停止、上一项／下一项、展开三角和左右箭头统一采用最终画布矢量绘制并按DPI对齐，不再缩放小SVG纹理。图标不透明度与半透明底色独立。共享图标的其他工具栏同步生效。
+- 快进退中央时间提示去掉毫秒，底部精确时间与帧信息保留。
+- cargo check --offline --tests 通过（target/floating-shadow-icon-check.log）；git diff --check通过。实际图标清晰度、浅色桌面四角及GLSL阴影尚待运行复测。
+- 仍检测到固定EXE运行，PID16132；未构建、未启动、未提交或发布。与前述Model背景／材质改动一并待用户关闭程序并再次授权编译。
+
+## 2026-12-03 小窗设置（待重建）
+
+- 左侧菜单：置顶小开关默认关闭；整体不透明度20%–100%、默认100%，本次运行保留，重启重置。最终圆角及阴影合成之后统一乘预乘RGBA，实现包括视频／字幕／控件／阴影的整体不透明度，全屏不受影响。层级通过ViewportBuilder与WindowLevel即时同步。
+- cargo check --offline --tests通过，GUI与真实桌面透明合成待验证；未构建、提交或发布。
+
+## 2026-12-03 小窗设置、图标及Model预览测试构建
+
+- 用户明确授权编译，主程序进程及固定EXE独占检查通过。cargo build --release --offline成功（83秒），日志target/floating-settings-release-build.log；未自动启动程序。
+- target/release/unity_yaml_viewer.exe 文件／产品版本1.4.1，大小39,562,752字节，SHA-256 9FF5FA9CEC6FE25E6E81C534BCC4F5E42084855F6937B7C8EBEF8D99CB10A462，相邻.sha256同步更新。
+- Release测试程序构建成功；5项定向回归通过：Model背景及Alpha保留、每槽透明／单面绘制与命中、小窗四边阴影预留、原比例初始尺寸、标题拖动后X可点击。日志target/settings-*.log；未运行完整773项测试集。
+- 产物包含本轮Model背景及材质设置、圆角阴影合成、矢量播放／展开图标、快进退整秒提示、左上菜单及默认关闭的置顶开关、整体窗口20%–100%不透明度。实际桌面透明合成、不同DPI图标清晰度、四角视觉和菜单交互仍待用户实机复测；自动测试不替代GLSL及窗口管理器验证。
+- 历史待构建／未执行条目为当时状态，当前构建和上述定向测试以本节为准。版本保持1.4.1，未提交、推送或发布。
+
+## 2026-12-03 不透明度紧凑数值框（待重建）
+
+- 移除悬浮设置不透明度Slider，改用DragValue，整数百分比、拖拽步速1、范围20%–100%，仍可直接输入并即时生效。菜单不再为滑条预留宽度。
+- cargo check --offline --tests通过，菜单实机宽度与交互待验证；未重建、提交或发布。
+
+## 2026-12-03 小窗鼠标穿透（待重建）
+
+- 菜单末尾新增默认关闭的鼠标穿透开关，Windows原生鼠标位置16毫秒轮询，设置按钮／展开菜单恢复命中，其余区域使用ViewportCommand::MousePassthrough。查询失败恢复命中，穿透期间设置入口持续可见，全屏停用穿透，新建窗口重置原生命中缓存。层叠窗口初始化Alpha255，整体不透明度仍走GPU最终合成。非Windows开关禁用。
+- 新增保护区域回归代码，尚未执行；cargo check --offline --tests通过。跨进程点击／不同DPI／暂停后关闭穿透及层叠窗口效果待实测。未生成新EXE、提交或发布。
+
+## 2026-12-03 鼠标穿透与紧凑菜单测试构建
+
+- 用户明确授权，进程与固定EXE独占检查通过；cargo build --release --offline成功（80秒），日志target/passthrough-release-build.log；未自动启动程序。
+- target/release/unity_yaml_viewer.exe 文件／产品版本1.4.1，大小39,547,392字节，SHA-256 7F97A8E17E479BA7E7E15A7DB26B2680068195135A2FC1D9332810B7291E779E；相邻.sha256已更新并回读核验。
+- Release测试程序构建通过，3项小窗定向测试通过：设置按钮及展开菜单保护与其他区域穿透判断、原比例初始尺寸、标题拖动后X可点击。日志target/passthrough-floating-regression.log及.err.log；未运行完整774项测试集。
+- 新产物包含可拖拽／输入的紧凑不透明度百分比、菜单末尾默认关闭的鼠标穿透开关；穿透期间保留设置入口。真实跨软件点击、不同DPI与暂停状态下恢复设置命中、原生层叠透明合成和菜单宽度仍待用户实机复测，自动回归不代表这些运行效果已验证。
+- 本节覆盖此前对应的待重建及新测试未执行状态。保持1.4.1，未提交、推送或发布。
+
+## 2026-12-03 穿透时仅显示三横线（待重建）
+
+- 穿透状态标题Area仅分配28×28设置入口，不绘制底条、标题、X，不注册标题拖动／X命中。三横线使用click_and_drag，单击开菜单，超过拖动阈值发送StartDrag，拖动不触发菜单。恢复非穿透后保留原有标题自动隐藏规则。
+- 新增UI回归代码检查仅三条线、无标题／底条、点击与拖动分离；cargo check --offline --tests通过（target/passthrough-title-check.log），测试尚未执行。真实原生拖动、跨软件穿透及菜单显示待重建实测，未生成新EXE、提交或发布。
+
+## 2026-12-03 穿透三横线入口测试构建
+
+- 用户授权编译，测试程序及两次主程序构建前均通过进程／固定EXE独占检查；未自动启动程序。首次构建后按用户追加要求缩小三横线，最终cargo build --release --offline成功（79秒），最终日志target/passthrough-menu-compact-release-build.log。
+- 最终target/release/unity_yaml_viewer.exe 文件／产品版本1.4.1，大小39548928字节，SHA-256 AC158EB1FA329280D3D38AD29E58EC3A80E4F1A2C6E307B125A089E33BDAF410；相邻.sha256已更新回读核验。
+- 4项小窗定向测试通过：仅三横线／无标题与底条，菜单单击与窗口拖动分离；穿透设置区域保护；原比例初始尺寸；标题拖动后X可点击。日志target/passthrough-menu-ui-regression.log及.err.log。随后仅缩小图标为宽12、高8、间距4逻辑像素，保留28×28命中区域；该尺寸调整后主程序重建通过，未重复运行行为测试。未运行完整775项测试集。
+- 穿透时仅保留三横线，可单击开菜单或拖动窗口；隐藏标题底条、标题与X。实际原生窗口拖动、跨软件穿透与不同DPI图标观感仍待用户实机复测。历史待重建／新测试未执行以本节为准，保持1.4.1，未提交、推送或发布。
+
+## 2026-12-03 小窗设置持久化及菜单不透明（待重建）
+
+- 三项设置修改立即保存floating_video.json（现有应用设置目录），首次懒加载并缓存；默认false/100/false，缺失字段兼容，不透明度读入限制20–100。临时文件sync后rename替换，失败菜单提示并记录日志。新增独立临时目录磁盘往返／覆盖／缺失字段／范围及损坏JSON测试代码，尚未执行。
+- 自定义设置弹窗使用Tooltip层及不透明Frame，最终圆角／不透明度回调改为置顶Foreground层，菜单在合成后绘制而不随窗口透明；完整菜单包含错误提示均保留穿透命中。
+- cargo check --offline --tests通过（target/floating-persist-menu-check.log），真实重启恢复、菜单不透明与穿透交互待运行验证。未重建EXE、提交或发布，保持1.4.1。
+
+## 2026-12-03 预览背景色即时调色（待重建）
+
+- 绘画background_controls改用已有edit_rgb_live，移除取消／确定，色盘及通道值变化直接更新自定义背景，关闭窗口保留结果。Image／Model共用预览路径；不改贴图像素，背景仍随工程保存，未增加全局跨启动记忆。
+- cargo check --offline --tests通过（target/live-preview-background-check.log），真实交互待重建验证。与小窗设置持久化及不透明菜单修改一起尚未生成新EXE；保持1.4.1，未提交、推送或发布。
+
+## 2026-12-03 调色板对照色上移（待重建）
+
+- 共用color_property调色窗口将当前／之前色块与恢复原始颜色移动到palette之前；绘制颜色、预览背景等入口共用。未改变入口原有实时应用／确认行为。
+- cargo check --offline --tests通过（target/color-palette-top-check.log），布局实机待复测。与前述小窗持久化、不透明菜单及即时预览背景一起尚未重建，保持1.4.1，未提交、推送或发布。
+
+## 2026-12-03 Model多材质与换图刷新（待重建）
+
+- Preview导出完整槽位贴图路径，Workspace新建Model时加载已绑定槽并保留各槽Editor与源路径；现有草稿重开不覆盖。Surface新增按槽绑定并清除stamp，无效槽忽略。图像加载结果复用apply_opened_image保留PSD图层元数据，更新revision／缓存并立刻重绑当前模型槽，避免重置Editor后revision撞旧stamp。
+- Model背景改用static_preview::background_shape，灰度190/230、格12，与主模型一致；Image／Tile未改。材质工具栏interact_size高度22，与齿轮／分屏一致。
+- 新增model_slots_inherit_bindings_and_loaded_texture_updates_without_slot_switch，使用UYAV_MODEL_SWITCH_FBX真实双材质FBX，尚未执行。cargo check --offline --tests通过（target/model-slots-refresh-check.log），真实PSD、mat0/mat1、缓存刷新与布局待构建实测；未生成新EXE、提交或发布。
+
+## 2026-12-03 网络音画同步及共享材质（待重建）
+
+- PCM输出源迭代累计实际消费样本，调度与position_now使用相同音频时钟；断流不再墙钟空跑，正常音频结束回退连续计时。网络视频解码供给落后约200ms暂缓sink；8秒无输出或异常视频EOF2秒后整体重开音视频，正常结尾不重连。独立直播源真实PTS校准仍有限，弱网及设备延迟需实测。新增消费时钟／缓冲门限／重启条件测试，尚未执行。
+- Document按源路径归并共享编辑组；同文件切槽保留同一Editor与撤销／图层，不同文件停放独立草稿，换图拆当前槽且保留原共享组草稿。渲染按revision同步全组材质，命中／UV接受同组槽，另存为不自动拆组。扩展真实FBX回归代码，尚未执行。标题纯黑改灰度28半透明。
+- cargo check --offline --tests通过（target/network-shared-material-check.log），未生成EXE、提交或发布。此前用户授权构建因PID32100占用停止，须再次明确授权并检查占用后构建；本轮累计的小窗持久化、不透明菜单、实时背景、调色板布局及材质贴图刷新均仍待重建。
+
+## 2026-12-03 网络同步、共享贴图及累计调整测试构建
+
+- 用户再次授权后进程／固定EXE独占检查通过，主程序构建前重新检查通过。cargo build --release --offline成功（84秒），日志target/network-material-release-build.log；未自动启动程序。
+- 最终target/release/unity_yaml_viewer.exe 文件／产品版本均1.4.1，大小39454720字节，SHA-256 DE56A602F018C8B82E40947FA28D17AEBA10218208ABF68A7C490244D61C03DD；相邻.sha256已更新并回读核验。
+- 9项定向回归通过：消费音频时钟／视频缓冲门限／网络恢复条件（1）；小窗持久化磁盘覆盖恢复、穿透保护、菜单点击拖拽／仅三横线、初始比例、X层级（5）；真实双材质FBX完整贴图传递、同文件切槽保留实际笔迹／图层／版本及换图当帧生效（1）；Model背景保留Alpha、材质透明／剔除与命中（2）。未运行完整778项测试集。
+- 日志target/final-consumed_audio_clock_does_not_advance_during_network_starvation.log、final-media_preview-floating-tests.log和target/verified-*.log及对应.err.log。最初真实材质测试因只新增空图层却断言已有未保存笔迹而失败；补充真实plane_stroke及修改前置断言后通过，原失败日志保留，未掩盖产品失败。
+- 产物含本轮网络时钟／停滞整体重启、同贴图共享编辑与不同图拆分、深灰半透明标题；此前累计的小窗设置自动保存／不透明菜单、背景即时调色、颜色对照上移、多材质绑定和即时刷新、Model棋盘格及工具栏对齐一并包含。
+- 真实网络波动／独立直播PTS与设备延迟、跨启动设置恢复及跨软件穿透、调色窗口布局和多材质绘画完整流程仍待用户实机复测；上述自动测试不代表所有直播源的音画同步已验证。历史待重建／测试未执行状态以本节列明结果为准。版本保持1.4.1，未提交、推送或发布。
+
+## 2026-12-03 绘画镜像绕序（待重建）
+
+- 用户确认页签FBX剔除正确，仅修painting::Surface导入的X镜像：每个三角镜像后交换points1/2与uv1/2，修复手性翻转，保留源正面约定和纹理映射。渲染／hit共用现有面积判定，不改全局剔除符号或页签预览。
+- 新增painting_mirror_preserves_imported_front_winding_and_vertex_uv_pairs代码；cargo check --offline --tests通过（target/painting-front-winding-check.log），测试尚未执行，真实FBX与共享材质单面显示／绘画待验证。未重建、提交或发布，保持1.4.1。
+
+## 2026-12-03 穿透依赖置顶（待重建）
+
+- 通过WindowSettings::passthrough_active统一标题精简／持续入口及原生命中条件：topmost且passthrough才穿透，全屏仍停用。未置顶禁用菜单末尾开关，保留原穿透偏好不清除，重开置顶恢复。更新已有UI测试前置置顶条件，并新增组合／偏好保留测试代码。
+- cargo check --offline --tests通过（target/passthrough-topmost-check.log）；测试尚未执行，与绘画镜像绕序修复一起待重建和实机验证，保持1.4.1，未提交、推送或发布。
+
+## 2026-12-03 绘画绕序与置顶穿透联动测试构建
+
+- 用户明确授权，测试与主程序构建前进程／固定EXE独占检查均通过。cargo build --release --offline成功（77秒），日志target/winding-topmost-release-build.log；未自动启动程序。
+- target/release/unity_yaml_viewer.exe 文件／产品版本均1.4.1，大小39562752字节，SHA-256 6F7890EB2E03758B28565C34B1E5DB8707B65C7619F8AC807F5BEBAA8EBFA5E0；相邻.sha256更新并回读核验。
+- 8项定向测试通过：绘画镜像后绕序及顶点UV配对（1）、材质透明／单面渲染与绘画命中（1）、小窗设置恢复、置顶穿透组合／偏好保留、入口保护、仅三横线及点击拖动区分、原比例尺寸、X层级（6）。日志target/winding-topmost-*.log及.err.log；未运行完整780项测试集。
+- 产物已包含仅绘画导入镜像后交换points及uv1/2的单面方向修复，页签FBX预览未改；穿透仅在置顶开启时实际生效，未置顶开关禁用并恢复普通命中／标题，保存偏好不清除。真实FBX正背面、共享材质绘画、不同DPI及原生穿透联动仍待用户实机复测。
+- 历史待重建／测试尚未执行以本节为准。版本保持1.4.1，未提交、推送或发布。
+
+## 2026-12-03 绘画透明面遮掉身体（待重建）
+
+- 用户确认页签FBX透明正确；仅painting入口启用render_raw_edges的painting_transparency参数。透明材质先分类，不透明遍写深度，透明三角按相机中心深度远到近source-over混合且不写深度，接受已有不透明深度测试；场景排序层、页签CPU回退与GPU不改。复杂相交透明三角仍有排序局限，未实现逐像素无序透明。
+- 新增translucent_front_faces_blend_over_body_without_hiding_its_depth，覆盖身体保留、输入顺序、零Alpha、显式不透明及背后透明遮挡；尚未执行。cargo check --offline --tests通过（target/model-transparency-depth-check.log），真实翅膀／身体与线框待重建复测，未生成EXE、提交或发布，保持1.4.1。
+
+## 2026-12-03 1.4.2构建核验
+
+- 用户确认其他功能通过并授权升级／编译；Cargo.toml与主包Cargo.lock均为1.4.2，PS插件维持0.1.0。测试及主程序构建前进程／固定EXE独占检查通过，未启动程序。
+- cargo build --release --offline成功（80秒），日志target/v1.4.2-release-build.log。target/release/unity_yaml_viewer.exe文件／产品版本1.4.2，大小39655936字节，SHA-256 189E467DEACA648C179EF74FD945752B9715910857DA95132E958198F7AA36FE；相邻.sha256已写入并回读核验。
+- 最后透明混合、镜像绕序及UV配对、单面材质渲染／命中3项定向回归通过。日志target/v1.4.2-translucent_front_faces_blend_over_body_without_hiding_its_depth.log、v1.4.2-painting_mirror_preserves_imported_front_winding_and_vertex_uv_pairs.log、v1.4.2-material_preview_modes_are_per_slot_and_match_paint_hit_culling.log及对应.err.log。未运行完整781项测试集。
+- 关于1.4.2七语言统一为视频／模型／操作三条简短摘要；构建验证七语言完整且条数一致。索引默认两版，顺序1.4.2、1.4.1，其他折叠；源码核对重开调用reset_on_open沿用默认折叠。新产物关于窗口真实展开／收起／重开及最后透明修复的真实蜻蜓画面仍待实机验证。
+- 按用户反馈记录其余测试功能通过，不扩大为全格式／设备／弱网兼容性保证。复杂透明面交叉仍有三角排序限制。未提交、推送或创建Release，构建成功不代表已发布。
+
+## 2026-12-04 恢复即时设置与移动缓存工作（待重建）
+
+- 昨日暂停时layer_move局部坐标Pos2/Vec2类型错误已修复，新增测试导入Vector/Geometry问题也已修复；cargo check --offline --tests通过。共用调色、渐变、播放／编辑预览字幕样式与RTF字号改为即时应用，保留文件／破坏性／尺寸／变换／新建事务确认；AGENTS明确无特殊说明设置默认即时生效。
+- drawing_colors新模块持久化前背景RGBA并跨Editor同步；常规UI测试跳过真实配置读写，独立临时路径回归覆盖磁盘往返。
+- 文字与非复合／非反相填充形状缓存Arc局部栅格，位置独立，跨手势复用；字体Arc／文本／尺寸或归一化形状变化失效，编辑器约32MiB预算。Image按覆盖行拷贝，不重复排版；矩形／菱形Tile按局部覆盖生成预览，释放100ms再最终重算，finish_stroke先结算pending_geometry_move以保护保存／撤销／切层。独立蒙版与复合形状保留旧路径，仍有CPU合成与纹理上传，完整FX缓存及保留式GPU渲染未实现。
+- 新增cached_text_move_matches_fresh_raster_and_restores_off_canvas_content、cached_shape_moves_match_image_rectangular_and_diamond_tile_rendering、drawing_colors_roundtrip_and_replace_keep_both_alpha_channels代码；尚未运行，真实流畅度待验证。当前EXE仍是此前用户通过的1.4.2（SHA256 189E467D...），不含本轮增量；未构建、暂存、提交、推送或发布。
+- 参考PhotoCraft公开move_ui.rs：拖动临时预览、松手一次layer.translate、局部damage；ShapeLayer保留path/fill/stroke/cache。Photoshop官方说明智能对象保留源内容及变换，不据此断言其内部零像素复制。研究地址 https://github.com/storytold/photocraft/blob/main/crates/ui-egui/src/canvas/move_ui.rs 与 https://helpx.adobe.com/photoshop/desktop/create-manage-layers/smart-objects/smart-objects-overview-and-benefits.html 。
+
+## 2026-12-04 移动缓存与即时设置测试构建
+
+- 用户明确授权构建，测试与主程序构建前进程及固定EXE独占检查通过。cargo build --release --offline成功（100秒），日志target/move-cache-release-build.log；未自动启动程序。
+- target/release/unity_yaml_viewer.exe文件／产品版本1.4.2，大小39632896字节，SHA-256 48D3F838823F922D8138B428A3A9D3C30C79D3F9C76257168DA3C37B403D256A；相邻.sha256已更新并回读核验。
+- 27项定向回归通过：图层移动5项（文字跨手势复用／内容变化失效／出画布再回、Image／矩形和菱形Tile形状预览对照、跨格和独立／链接蒙版），绘画颜色磁盘往返1项，编辑器独立字幕样式2项，普通字幕18项，渐变1项。日志target/verified-move-cache-*.log及.err.log。未运行完整784项测试集。
+- 初次文字测试误将硬编码0号素材底层作为文字层却读取实际活动层，断言失败；改为实际active_layer并保留可见像素、缓存Arc身份与失效断言后通过。原失败日志target/move-cache-graphic_editor-layer_move-tests.*保留，最终以verified日志为准。
+- 产物包含跨拖动内容栅格缓存、矩形／菱形Tile释放100ms结算、即时调色／渐变／字幕样式、RichEdit字号直接应用及前背景色保存。真实流畅度、复杂FX、Native RTF字号界面和设置重启恢复仍待实机验证；测试不等于性能基准或完整GUI验证。
+- 此前用户验证通过的是上一EXE；本轮增量需用户复测。保持1.4.2，未暂存、提交、推送或发布，历史待构建状态以本节为准。
+
+## 2026-12-04 用户实测反馈
+
+- 用户确认当前 1.4.2 测试构建验证通过，文字层操作已很流畅；提供菱形 Tile 场景截图。文字层交互流畅度标记为用户实机验证通过，不据此扩大其他设置恢复、RTF 或全部 FX 场景的验证范围。版本保持 1.4.2，未重新构建、提交或发布。
+
+## 2026-12-04 菱形文字投影绕回修正
+
+- 用户实测文字层移动流畅，但原有投影在菱形顶点出现黑色碎片，且未开启子组绕回。定位到文字 repeat 被直接用作 FX 矩形周期采样标志；菱形外接矩形错误绕回会制造额外投影。
+- 编辑器仅对开启绕回的单个矩形单元启用 FX 矩形周期采样；菱形、六边形及多单元不再将各自外接矩形当独立循环纹理。保留投影和文字移动缓存；未实现跨异形／多单元邻格的完整 FX 连续采样，单元边缘效果仍可能截断。
+- 新增定向回归用例覆盖禁止对边虚假投影与保留矩形重复投影。cargo check --offline --tests 通过（target/diamond-shadow-check.log）；未运行测试、未构建新版 EXE，截图场景待实机复测。版本保持 1.4.2。
+
+## 2026-12-04 菱形投影修复测试构建
+
+- 经用户授权且两次固定 EXE 进程／独占检查通过，cargo test --release --offline --no-run 与 cargo build --release --offline 均成功（各 78 秒）。图层 FX 定向回归 8 项全部通过，包含非矩形禁止对边虚假投影且矩形保留周期采样。日志 target/diamond-shadow-test-build.log、diamond-shadow-tests.log 和 diamond-shadow-release-build.log。未运行完整 785 项测试集。
+- 固定产物 target/release/unity_yaml_viewer.exe，文件／产品版本 1.4.2，大小 39663616 字节，SHA-256 D094615677AF25FF646C103ED5CDB41E770619522E64AA537242A8AD48C14CA1；相邻 .sha256 已更新。未启动程序，菱形截图场景待用户实机验证；未提交、推送或发布。
+
+## 2026-12-04 异形文字 FX 斜边缺口修正（待构建）
+
+- 用户反馈菱形斜边上的文字存在像素缺口；上轮禁用矩形周期采样只解决虚假投影，未补齐真实邻格 FX 计算上下文。
+- 对开启绕回的单单元菱形／六边形重复文字，按实际晶格重建描边、投影等 FX 所需邻域及蒙版／背景，先计算 FX 再裁回归属单元。根据实际样式范围扩展，保留原渐变参考范围与文字移动缓存。多单元及抬高模式仍沿用原路径，完整跨格 FX 连续性待后续验证。
+- 新增菱形斜边描边连续性用例，同时检查文字本体保留及外接矩形角无碎片。cargo check --offline --tests 通过，日志 target/diamond-edge-check.log；新用例尚未运行，未生成新 EXE，真实画面及性能待复测。保持 1.4.2，未提交或发布。
+
+## 2026-12-04 菱形斜边 FX 修复测试构建
+
+- 用户授权编译，测试与主程序构建前固定 EXE 进程及独占检查均通过。cargo test --release --offline --no-run 成功（72 秒）；图层 FX 定向回归 9 项全部通过，包含跨斜边描边连续、文字本体保留、无矩形角碎片。未运行完整 786 项测试集。
+- cargo build --release --offline 成功（79 秒）；target/release/unity_yaml_viewer.exe 文件／产品版本 1.4.2，大小 39665152 字节，SHA-256 42BDE7C5B7DD3477FB8D81CCA330A80BEB02FEDF7290A9B7BA77EF99D70BB2B0；相邻 .sha256 已更新并回读核验。日志 target/diamond-edge-test-build.log、diamond-edge-tests.log、diamond-edge-release-build.log。
+- 未启动程序。单单元异形文字斜边真实画面、复杂 FX 及性能待实机复测，多单元与抬高模式限制保持前节所述。未提交、推送或发布。
+
+## 2026-12-04 2×2 菱形无子组绕回的 FX 邻格修正（待构建）
+
+- 用户明确实际场景为 2×2 且关闭子组绕回；上轮邻域修复仅覆盖单单元，未覆盖该场景，用户仍观察到文字描边与投影斜边缺口。
+- 异形文字 FX 邻域扩展到多格布局：按当前 Slot 的布局位置映射真实相邻 Slot，读取对应图层原始内容、活动层像素及蒙版；不依赖子组联动、不修改邻格内容，保留文字移动缓存。多处复用同一 Slot 且各处邻接不同的布局仍按首次布局位置合成，抬高模式保持原路径；复杂混合／渐变跨格一致性仍待验证。
+- 新增 2×2 无子组联动回归用例，分别检查跨格描边和投影、无错误 Slot 自复制、原始像素不被改动。cargo check --offline --tests 通过（target/multicell-diamond-edge-check.log）；新用例尚未运行，未生成新 EXE。保持 1.4.2，真实场景需复测，未提交或发布。
+
+## 2026-12-04 2×2 菱形 FX 修复测试构建
+
+- 用户授权编译，各次生成程序前均完成固定 EXE 进程和独占检查。初次测试底图仅含一个 Slot，2×2 用例访问第二 Slot 越界；补齐底图为四 Slot 后保留全部断言重新运行。最终图层 FX 定向回归 10 项全部通过，包含 2×2 关闭子组绕回时跨格描边和投影、不复制当前 Slot 及不改变邻格内容。未运行完整 787 项测试集。
+- cargo test --release --offline --no-run 最终成功（71 秒），cargo build --release --offline 成功（78 秒）。日志 target/multicell-diamond-test-build-final.log、multicell-diamond-tests-final.log、multicell-diamond-release-build.log；首次失败日志保留供追溯。
+- target/release/unity_yaml_viewer.exe 文件／产品版本 1.4.2，大小 39781888 字节，SHA-256 9C7FBD092FE956DC323166ADE20CE58D7CD3728EF6C6FC0E7059859F0C54BD6D；相邻 .sha256 更新并回读核验。未启动程序，用户截图中的真实 2×2 斜边画面及性能仍待实机复测；未提交、推送或发布。
+
+## 2026-12-04 用户确认 2×2 菱形 FX 修复通过
+
+- 用户反馈测试通过、已经正常：当前 1.4.2 测试构建在 2×2 菱形、关闭子组绕回场景下，斜边文字、描边及投影缺口修复实机验证通过。对应产物 SHA-256 为 9C7FBD092FE956DC323166ADE20CE58D7CD3728EF6C6FC0E7059859F0C54BD6D。
+- 此结论仅覆盖本轮反馈场景，不扩大为全部异形、多处共享 Slot、复杂混合／渐变或抬高模式验证。保持 1.4.2，未重新构建、提交、推送或发布。
+
+## 2026-12-04 1.4.2 发布文档已准备，等待用户提交
+
+- 用户要求先准备文档，提交 Git 后再通知发布。已新增 docs/releases/1.4.2.md，公开正文保持五条简洁功能更新；构建、限制、校验与发布步骤留在本地发布说明中。
+- 当前版本记录增加最终状态入口，保留逐轮历史证据并明确过期的待构建状态；版本索引及 CHANGELOG 补充发布说明链接。README 继续保持能力概览，未加入内部发布状态；本轮未修改嵌入摘要或源码，无需重建。
+- 重新核验当前 EXE：1.4.2，39,781,888 字节，SHA-256 9C7FBD092FE956DC323166ADE20CE58D7CD3728EF6C6FC0E7059859F0C54BD6D，与用户通过产物一致。关于摘要七语言各三条，默认两版 1.4.2／1.4.1，旧版默认收起，静态核对通过。
+- 后续仅在用户提交后通知发布时继续：核对最终提交包含本轮全部源码和文档（特别是新文件 drawing_colors.rs 与发布说明），核对候选哈希，按主程序渠道发布 v1.4.2，附件 UnityYAMLViewer-v1.4.2-windows-x64.exe，上传后核验大小和 GitHub SHA-256。公开正文仅使用发布说明的功能五条，不上传重复校验附件，不修改 PS 插件渠道。
+- 当前未暂存、提交、推送、创建标签或 Release；不将文档准备或用户测试通过视为已经发布。

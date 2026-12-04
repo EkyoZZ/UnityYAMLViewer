@@ -31,15 +31,15 @@ pub(crate) fn edit_rgb_stops(
         }
     });
     let original = ui.ctx().data(|data| data.get_temp::<Vec<GradientStop>>(original_id));
-    let was_open = open;
-    let confirmed = gradient_window(ui, id, title, &mut open, 280., true, false, |ui| {
+
+    gradient_window(ui, id, title, &mut open, 280., true, false, |ui| {
         rgb_stop_controls(ui, stops, &gradient, reverse, sample);
         if let Some(original) = &original {
             let preview = rgb_gradient(original, reverse);
             if restore_gradient_row(ui, &preview, stops != original) { stops.clone_from(original); }
         }
     });
-    if was_open && !open && !confirmed && let Some(original) = original { *stops = original; }
+
     ui.ctx().data_mut(|data| {
         if !open { data.remove::<Vec<GradientStop>>(original_id); }
         data.insert_temp(id, open);
@@ -78,33 +78,15 @@ fn gradient_window(
     if !*open {
         return false;
     }
-    let mut confirmed = false;
-    let mut cancelled = false;
     let window = crate::native_window::Window::new(title).id(id.with("window")).open(open)
         .resizable(false).default_width(width).min_width(width).max_width(width);
     let window = if topmost { window.always_on_top() } else { window };
     window.show(ui.ctx(), |ui| {
         ui.set_width(width);
-        if read_only {
-            ui.small(tr("只读渐变，不修改资源文件。"));
-        }
+        if read_only { ui.small(tr("只读渐变，不修改资源文件。")); }
         contents(ui);
-        if !read_only {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let gap = 8.0;
-                let button_width = ((ui.available_width() - gap) * 0.5).clamp(0.0, 84.0);
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let inset = (ui.available_width() - 2.0 * button_width - gap).max(0.0) * 0.5;
-                ui.add_space(inset);
-                cancelled = ui.add_sized([button_width, 30.0], egui::Button::new(tr("取消"))).clicked();
-                ui.add_space(gap);
-                confirmed = ui.add_sized([button_width, 30.0], egui::Button::new(tr("确定"))).clicked();
-            });
-        }
     });
-    *open &= !confirmed && !cancelled;
-    confirmed
+    !*open
 }
 fn rgb_stop_controls(
     ui: &mut egui::Ui, stops: &mut Vec<GradientStop>, gradient: &Gradient, reverse: bool, sample: impl Fn(f32) -> [u8; 3],
@@ -401,8 +383,8 @@ pub fn show(ui: &mut egui::Ui, name: &str, value: &str) -> bool {
         if crate::editing::dirty_scope(ui) && ui.small_button(crate::localization::tr("还原")).clicked() { crate::editing::restore_scope(ui); }
     });
     let original = ui.ctx().data(|data| data.get_temp::<(String, crate::editing::ScopeSnapshot)>(original_id));
-    let was_open = open;
-    let confirmed = gradient_window(ui, id, name, &mut open, 300., false, read_only, |ui| {
+
+    gradient_window(ui, id, name, &mut open, 300., false, read_only, |ui| {
             if !read_only && let Some((text, snapshot)) = &original && let Some(parsed) = parse(text) {
                 if restore_gradient_row(ui, &parsed, text != value) {
                     crate::editing::restore_scope_snapshot(ui, snapshot);
@@ -500,9 +482,6 @@ pub fn show(ui: &mut egui::Ui, name: &str, value: &str) -> bool {
             }
             });
         });
-    if was_open && !open && !confirmed && !read_only && let Some((_, snapshot)) = &original {
-        crate::editing::restore_scope_snapshot(ui, snapshot);
-    }
     ui.ctx().data_mut(|data| {
         if !open || read_only { data.remove::<(String, crate::editing::ScopeSnapshot)>(original_id); }
         data.insert_temp(id, open);
