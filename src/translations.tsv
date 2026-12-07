@@ -2908,3 +2908,65 @@ Node.js 组件安装锁不可用	Node.js 元件安裝鎖無法使用	Node.js com
 重试加载	重試載入	Retry loading	再読み込み	불러오기 재시도	Erneut laden	Réessayer le chargement
 
 清空历史	清空歷史	Clear history	履歴を消去	기록 지우기	Verlauf löschen	Effacer l’historique
+
+网络播放读取停滞，自动重连已达上限，请重试或切换线路。	網路播放讀取停滯，自動重新連線已達上限，請重試或切換線路。	Network playback stalled and automatic reconnection reached its limit. Retry or switch sources.	ネットワーク再生の読み込みが停止し、自動再接続の上限に達しました。再試行するか配信元を切り替えてください。	네트워크 재생이 멈췄으며 자동 재연결 한도에 도달했습니다. 다시 시도하거나 소스를 변경하세요.	Die Netzwerkwiedergabe stockt und die maximale Anzahl automatischer Neuverbindungen wurde erreicht. Erneut versuchen oder Quelle wechseln.	La lecture réseau est bloquée et la limite de reconnexions automatiques est atteinte. Réessayez ou changez de source.
+
+过刻	過刻	Guoke	過刻	Guoke	Guoke	Guoke
+
+添加订阅	新增訂閱	Add subscription	購読を追加	구독 추가	Abonnement hinzufügen	Ajouter un abonnement
+刷新全部订阅	更新全部訂閱	Refresh all subscriptions	すべての購読を更新	모든 구독 새로고침	Alle Abonnements aktualisieren	Actualiser tous les abonnements
+启用的订阅合并浏览和搜索；修改自动保存。	啟用的訂閱合併瀏覽與搜尋；修改自動儲存。	Enabled subscriptions share browsing and search. Changes save automatically.	有効な購読をまとめて閲覧・検索します。変更は自動保存されます。	활성화된 구독을 함께 탐색하고 검색합니다. 변경 사항은 자동 저장됩니다.	Aktivierte Abonnements gemeinsam durchsuchen. Änderungen werden automatisch gespeichert.	Parcourez et recherchez les abonnements activés ensemble. Les modifications sont enregistrées automatiquement.
+订阅名称	訂閱名稱	Subscription name	購読名	구독 이름	Abonnementname	Nom de l’abonnement
+网址或本地 JS 路径	網址或本機 JS 路徑	URL or local JS path	URL またはローカル JS パス	URL 또는 로컬 JS 경로	URL oder lokaler JS-Pfad	URL ou chemin JS local
+请输入 HTTP/HTTPS 地址或有效的本地 JS 文件	請輸入 HTTP/HTTPS 網址或有效的本機 JS 檔案	Enter an HTTP/HTTPS URL or a valid local JS file.	HTTP/HTTPS URL または有効なローカル JS ファイルを指定してください。	HTTP/HTTPS URL 또는 유효한 로컬 JS 파일을 입력하세요.	HTTP/HTTPS-URL oder gültige lokale JS-Datei eingeben.	Saisissez une URL HTTP/HTTPS ou un fichier JS local valide.
+所有订阅均已禁用	所有訂閱均已停用	All subscriptions are disabled.	すべての購読が無効です。	모든 구독이 비활성화되었습니다.	Alle Abonnements sind deaktiviert.	Tous les abonnements sont désactivés.
+暂不支持 TvBox / JSON 配置，后续扩展。	暫不支援 TvBox / JSON 設定，後續擴充。	TvBox / JSON configurations are not supported yet.	TvBox / JSON 設定はまだサポートしていません。	TvBox / JSON 설정은 아직 지원되지 않습니다.	TvBox-/JSON-Konfigurationen werden noch nicht unterstützt.	Les configurations TvBox / JSON ne sont pas encore prises en charge.
+站点管理	站點管理	Manage sites	サイト管理	사이트 관리	Websites verwalten	Gérer les sites
+订阅来源	訂閱來源	Subscription	購読元	구독 소스	Abonnement	Abonnement
+最多同时启用 16 条订阅	最多同時啟用 16 條訂閱	Enable up to 16 subscriptions at a time.	同時に有効にできる購読は16件までです。	한 번에 최대 16개의 구독을 활성화할 수 있습니다.	Bis zu 16 Abonnements gleichzeitig aktivieren.	Vous pouvez activer jusqu’à 16 abonnements à la fois.
+已加载	已載入	Loaded	読み込み済み	로드됨	Geladen	Chargé
+
+CMS 接口或多站点 JSON 地址	CMS 介面或多站點 JSON 網址	CMS API or multi-site JSON URL	CMS API または複数サイトの JSON URL	CMS API 또는 여러 사이트 JSON URL	CMS-API oder JSON-URL mit mehreren Websites	API CMS ou URL JSON multisite
+添加站点或 JSON	新增站點或 JSON	Add site or JSON	サイトまたは JSON を追加	사이트 또는 JSON 추가	Website oder JSON hinzufügen	Ajouter un site ou un JSON
+支持单个 JSON CMS 采集接口或包含 sites 的多站点 JSON；不执行 JAR/DEX 或网页解析。	支援單一 JSON CMS 採集介面或含 sites 的多站點 JSON；不執行 JAR/DEX 或網頁解析。	Supports a JSON CMS API or multi-site JSON with sites; no JAR/DEX execution or webpage parsing.	JSON CMS API と sites を含む複数サイト JSON に対応。JAR/DEX 実行とウェブページ解析には非対応です。	JSON CMS API 또는 sites가 포함된 다중 사이트 JSON을 지원합니다. JAR/DEX 실행 및 웹페이지 파싱은 지원하지 않습니다.	JSON-CMS-API oder JSON mit sites unterstützt; keine JAR-/DEX-Ausführung oder Webseitenanalyse.	API CMS JSON ou JSON multisite avec sites ; sans exécution JAR/DEX ni analyse de pages web.
+请输入 HTTP/HTTPS CMS 地址或本地 JSON 文件	請輸入 HTTP/HTTPS CMS 網址或本機 JSON 檔案	Enter an HTTP/HTTPS CMS URL or a local JSON file.	HTTP/HTTPS CMS URL またはローカル JSON ファイルを指定してください。	HTTP/HTTPS CMS URL 또는 로컬 JSON 파일을 입력하세요.	HTTP/HTTPS-CMS-URL oder lokale JSON-Datei eingeben.	Saisissez une URL CMS HTTP/HTTPS ou un fichier JSON local.
+仅支持 HTTP/HTTPS CMS 接口	僅支援 HTTP/HTTPS CMS 介面	Only HTTP/HTTPS CMS APIs are supported.	HTTP/HTTPS CMS API のみに対応しています。	HTTP/HTTPS CMS API만 지원합니다.	Nur HTTP/HTTPS-CMS-APIs werden unterstützt.	Seules les API CMS HTTP/HTTPS sont prises en charge.
+CMS 接口必须返回 JSON	CMS 介面必須傳回 JSON	The CMS API must return JSON.	CMS API は JSON を返す必要があります。	CMS API는 JSON을 반환해야 합니다.	Die CMS-API muss JSON zurückgeben.	L’API CMS doit renvoyer du JSON.
+CMS 接口未返回影片或分类列表	CMS 介面未傳回影片或分類清單	The CMS API returned no video or category list.	CMS API が動画またはカテゴリ一覧を返しませんでした。	CMS API에서 영상 또는 카테고리 목록을 반환하지 않았습니다.	Die CMS-API lieferte keine Video- oder Kategorieliste.	L’API CMS n’a renvoyé aucune liste de vidéos ou de catégories.
+JSON 中没有兼容的 CMS 站点	JSON 中沒有相容的 CMS 站點	The JSON contains no compatible CMS sites.	JSON に対応する CMS サイトがありません。	JSON에 호환되는 CMS 사이트가 없습니다.	Die JSON-Datei enthält keine kompatiblen CMS-Websites.	Le JSON ne contient aucun site CMS compatible.
+已略过 {0} 个非 CMS 站点	已略過 {0} 個非 CMS 站點	Skipped {0} non-CMS sites.	CMS 非対応のサイト {0} 件をスキップしました。	CMS가 아닌 사이트 {0}개를 건너뛰었습니다.	{0} Nicht-CMS-Websites übersprungen.	{0} sites non CMS ignorés.
+清除当前搜索	清除目前搜尋	Clear current search	現在の検索をクリア	현재 검색 지우기	Aktuelle Suche löschen	Effacer la recherche actuelle
+删除这条搜索历史	刪除此筆搜尋歷史	Delete this search history entry	この検索履歴を削除	이 검색 기록 삭제	Diesen Suchverlaufeintrag löschen	Supprimer cette entrée de recherche
+播放地址	播放位址	Playback URL	再生アドレス	재생 주소	Wiedergabeadresse	Adresse de lecture
+播放速率	播放速率	Playback speed	再生速度	재생 속도	Wiedergabegeschwindigkeit	Vitesse de lecture
+解析服务初始化失败	解析服務初始化失敗	Resolver initialization failed	解析サービスの初期化に失敗しました	해석 서비스 초기화 실패	Initialisierung des Auflösers fehlgeschlagen	Échec de l’initialisation du résolveur
+JSON 解析请求失败或超时	JSON 解析請求失敗或逾時	JSON resolver request failed or timed out	JSON 解析要求に失敗またはタイムアウト	JSON 해석 요청 실패 또는 시간 초과	JSON-Auflösung fehlgeschlagen oder Zeitlimit erreicht	Échec ou expiration de la requête JSON
+JSON 解析响应无效	JSON 解析回應無效	Invalid JSON resolver response	JSON 解析応答が無効です	잘못된 JSON 해석 응답	Ungültige JSON-Antwort	Réponse JSON invalide
+JSON 解析响应过大	JSON 解析回應過大	JSON resolver response too large	JSON 解析応答が大きすぎます	JSON 해석 응답이 너무 큼	JSON-Antwort zu groß	Réponse JSON trop volumineuse
+解析未返回有效视频地址	解析未傳回有效影片位址	Resolver returned no valid media URL	有効な動画 URL が返されませんでした	유효한 미디어 주소가 반환되지 않음	Kein gültiger Medienlink zurückgegeben	Aucune URL multimédia valide renvoyée
+解析仍返回网页地址	解析仍傳回網頁位址	Resolver still requires webpage resolution	追加の Web 解析が必要です	추가 웹페이지 해석이 필요함	Weitere Webseitenauflösung erforderlich	Une résolution de page reste nécessaire
+网页嗅探仅支持 Windows WebView2	網頁嗅探僅支援 Windows WebView2	Web sniffing requires Windows WebView2	Web 検出には Windows WebView2 が必要です	웹 감지는 Windows WebView2 필요	Web-Erkennung erfordert Windows WebView2	Détection web : Windows WebView2 requis
+获取播放地址失败	取得播放位址失敗	Could not obtain playback URL	再生 URL を取得できませんでした	재생 주소를 가져올 수 없음	Wiedergabeadresse konnte nicht abgerufen werden	Impossible d’obtenir l’URL de lecture
+没有可用解析器	沒有可用解析器	No available resolver	利用可能な解析器がありません	사용 가능한 해석기 없음	Kein Auflöser verfügbar	Aucun résolveur disponible
+解析地址无效	解析位址無效	Invalid resolver URL	解析 URL が無効です	잘못된 해석 주소	Ungültige Auflöseradresse	URL de résolution invalide
+网页嗅探超时，未找到视频地址	網頁嗅探逾時，未找到影片位址	Web sniffing timed out without a media URL	Web 検出がタイムアウトし、動画が見つかりませんでした	웹 감지 시간 초과: 미디어 주소 없음	Web-Erkennung abgelaufen, kein Medienlink gefunden	Délai de détection expiré, aucune URL multimédia
+网页嗅探任务意外结束	網頁嗅探工作意外結束	Web sniffing ended unexpectedly	Web 検出が予期せず終了しました	웹 감지가 예기치 않게 종료됨	Web-Erkennung unerwartet beendet	Détection web interrompue inopinément
+无法初始化 WebView2	無法初始化 WebView2	Could not initialize WebView2	WebView2 を初期化できません	WebView2 초기화 실패	WebView2 konnte nicht initialisiert werden	Impossible d’initialiser WebView2
+无法创建网页嗅探窗口	無法建立網頁嗅探視窗	Could not create web sniffing window	Web 検出ウィンドウを作成できません	웹 감지 창 생성 실패	Web-Erkennungsfenster konnte nicht erstellt werden	Impossible de créer la fenêtre de détection
+WebView2 不可用，请安装 Microsoft Edge WebView2 Runtime	WebView2 無法使用，請安裝 Microsoft Edge WebView2 Runtime	WebView2 unavailable; install Microsoft Edge WebView2 Runtime	WebView2 を利用できません。Microsoft Edge WebView2 Runtime をインストールしてください	WebView2를 사용할 수 없습니다. Microsoft Edge WebView2 Runtime을 설치하세요	WebView2 nicht verfügbar; Microsoft Edge WebView2 Runtime installieren	WebView2 indisponible ; installez Microsoft Edge WebView2 Runtime
+网页嗅探初始化失败	網頁嗅探初始化失敗	Web sniffing initialization failed	Web 検出の初期化に失敗しました	웹 감지 초기화 실패	Initialisierung der Web-Erkennung fehlgeschlagen	Échec de l’initialisation de la détection web
+支持 JSON CMS 和多站点 JSON；播放支持 JSON 解析与 WebView2 网页嗅探，不执行 JAR/DEX。	支援 JSON CMS 與多站點 JSON；播放支援 JSON 解析及 WebView2 網頁嗅探，不執行 JAR/DEX。	Supports JSON CMS and multi-site JSON, with JSON resolvers and WebView2 sniffing; no JAR/DEX execution.	JSON CMS と複数サイト JSON、JSON 解析と WebView2 検出に対応。JAR/DEX は実行しません。	JSON CMS와 다중 사이트 JSON, JSON 해석 및 WebView2 감지를 지원합니다. JAR/DEX는 실행하지 않습니다.	JSON-CMS und Mehrseiten-JSON mit JSON-Auflösung und WebView2-Erkennung; keine JAR-/DEX-Ausführung.	CMS JSON et JSON multisite avec résolution JSON et détection WebView2 ; sans exécution JAR/DEX.
+支持 CatPaw JS 订阅及播放地址解析；安卓 JAR 和普通 JS Spider 暂不支持。	支援 CatPaw JS 訂閱及播放位址解析；暫不支援 Android JAR 與一般 JS Spider。	Supports CatPaw JS subscriptions and playback URL resolution; Android JAR and ordinary JS spiders remain unsupported.	CatPaw JS 購読と再生 URL 解析に対応。Android JAR と通常の JS Spider は未対応です。	CatPaw JS 구독과 재생 주소 해석을 지원합니다. Android JAR와 일반 JS Spider는 지원하지 않습니다.	CatPaw-JS-Abonnements und Wiedergabeauflösung unterstützt; Android-JAR und gewöhnliche JS-Spider nicht unterstützt.	Abonnements CatPaw JS et résolution d’URL pris en charge ; JAR Android et spiders JS ordinaires non pris en charge.
+发生错误	發生錯誤	Playback error	再生エラー	재생 오류	Wiedergabefehler	Erreur de lecture
+字幕绘制失败	字幕繪製失敗	Subtitle rendering failed	字幕の描画に失敗しました	자막 렌더링 실패	Untertitel konnten nicht gezeichnet werden	Échec du rendu des sous-titres
+推荐搜索	推薦搜尋	Recommended searches	おすすめ検索	추천 검색	Empfohlene Suche	Recherches recommandées
+暂无推荐搜索	暫無推薦搜尋	No recommendations available	おすすめ検索はありません	추천 검색 없음	Keine Empfehlungen verfügbar	Aucune recommandation disponible
+当前站点未提供热门搜索	目前站點未提供熱門搜尋	This source has no trending searches	このサイトに人気検索はありません	이 소스는 인기 검색을 제공하지 않습니다	Diese Quelle bietet keine Trendsuche	Cette source ne fournit pas de recherches populaires
+首页／推荐页数据来源	首頁／推薦頁資料來源	Home/recommendation source	ホーム／おすすめのソース	홈／추천 데이터 소스	Startseiten-/Empfehlungsquelle	Source accueil/recommandations
+自动（优先豆瓣）	自動（優先豆瓣）	Automatic (prefer Douban)	自動（豆瓣優先）	자동(더우반 우선)	Automatisch (Douban bevorzugen)	Automatique (Douban en priorité)
+跟随当前站点	跟隨目前站點	Follow current site	現在のサイトに従う	현재 사이트 사용	Aktuelle Website verwenden	Suivre le site actuel
+来源不可用，回退当前站点	來源不可用，退回目前站點	Source unavailable; using current site	ソースが利用不可：現在のサイトを使用	소스 사용 불가: 현재 사이트 사용	Quelle nicht verfügbar; aktuelle Website verwenden	Source indisponible ; site actuel utilisé
+首页推荐与搜索热门共用来源，播放站点和分类独立。	首頁推薦與搜尋熱門共用來源，播放站點和分類獨立。	Home recommendations and search trends share a source; playback sites and categories remain independent.	ホームのおすすめと検索トレンドは同じソースを使い、再生サイトとカテゴリは独立します。	홈 추천과 인기 검색은 소스를 공유하며 재생 사이트와 분류는 독립적입니다.	Startseitenempfehlungen und Suchtrends nutzen dieselbe Quelle; Wiedergabe-Websites und Kategorien bleiben unabhängig.	Accueil et tendances de recherche partagent une source ; sites de lecture et catégories restent indépendants.
+推荐来源加载失败	推薦來源載入失敗	Recommendation source failed to load	おすすめソースを読み込めません	추천 소스 로드 실패	Empfehlungsquelle konnte nicht geladen werden	Échec du chargement de la source de recommandations
+展开	展開	Expand	展開	펼치기	Aufklappen	Développer
+收起	收起	Collapse	折りたたむ	접기	Einklappen	Réduire

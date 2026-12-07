@@ -258,22 +258,43 @@ impl Render{
         let asset=Arc::new(Asset(path));file.write_all(text.as_bytes()).map_err(|e|e.to_string())?;
         Ok(Self{asset,style:Style{native_ass:true,..Default::default()}})
     }
+    pub(crate) fn overlay_filter(&self,position:f64)->String{
+        // Keep exact millisecond cue boundaries from truncating one tick early in libass.
+        let ticks=((position.max(0.0)*1_000_000.0).round() as u64).saturating_add(1);
+        self.filter(position,"format=rgba")
+            .replacen(&format!("setpts=PTS+{position}/TB"),&format!("settb=1/1000000,setpts=PTS+{ticks}"),1)
+            .replacen(&format!("setpts=PTS-{position}/TB"),&format!("setpts=PTS-{ticks}"),1)
+            .replacen("subtitles=filename=","subtitles=alpha=1:filename=",1)
+    }
     pub fn filter(&self,position:f64,base:&str)->String{
         // Escape the filename for both the filter-option and filtergraph parsers.
         let path=self.asset.0.to_string_lossy().replace('\\',"/").replace(':',"\\:").replace('\'',"'\\''");
-        if self.style.native_ass {return format!("setpts=PTS+{position}/TB,subtitles=filename='{path}',setpts=PTS-STARTPTS,{base}");}
+        // Subtitle rendering needs media-absolute time temporarily. Undo only
+        // that shift afterwards; STARTPTS would erase the video track offset
+        // and the fractional frame remainder after a seek.
+        if self.style.native_ass {return format!("setpts=PTS+{position}/TB,subtitles=filename='{path}',setpts=PTS-{position}/TB,{base}");}
         let color=|c:egui::Color32|format!("&H{:02X}{:02X}{:02X}{:02X}",255-c.a(),c.b(),c.g(),c.r());
         let s=&self.style;
         let font=if s.font.trim().is_empty(){"Segoe UI"}else{s.font.trim()};
         let font:String=font.chars().filter(|c|!matches!(c,','|'\''|':'|'['|']'|'\\'|'\n'|'\r')).collect();
         let style=format!("FontName={font},FontSize={},PrimaryColour={},OutlineColour={},BackColour={},BorderStyle=1,Outline={},Shadow={},MarginL={},MarginR={},MarginV={},Alignment={},WrapStyle=2",s.size,color(s.color),color(s.outline_color),color(s.shadow_color),if s.outline{s.outline_size}else{0.0},0.0,s.margin_x,s.margin_x,s.margin_y,if s.top{8}else{2});
-        format!("setpts=PTS+{position}/TB,subtitles=filename='{path}':force_style='{style}',setpts=PTS-STARTPTS,{base}")
+        format!("setpts=PTS+{position}/TB,subtitles=filename='{path}':force_style='{style}',setpts=PTS-{position}/TB,{base}")
     }
 }
 
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn subtitle_styles_restore_input_pts_instead_of_zeroing_the_first_frame(){
+        for native_ass in [false,true] {
+            let render=Render{asset:Arc::new(Asset(PathBuf::new())),style:Style{native_ass,..Default::default()}};
+            let filter=render.filter(1.25,"scale=64:48");
+            assert!(filter.starts_with("setpts=PTS+1.25/TB,"));
+            assert!(filter.ends_with(",setpts=PTS-1.25/TB,scale=64:48"));
+            assert!(!filter.contains("STARTPTS"));
+        }
+    }
     #[test]
     fn original_extraction_requires_a_supported_standalone_codec(){
         assert_eq!(original_track_format("ass"),Some(("ass","ass")));
@@ -495,6 +516,7 @@ impl Subtitles {
         if self.video_size!=size {self.video_size=size;if let Some(source)=self.selected.clone(){self.load(source,ctx);}}
     }
     fn render_style(&self)->&Style{self.preview_style.as_ref().unwrap_or(&self.style)}
+    pub(crate) fn report_render_error(&mut self,error:String){self.error=Some(error);}
     pub fn render(&self)->Option<Render>{Some(Render{asset:self.asset.clone()?,style:self.asset_style.as_ref().unwrap_or_else(||self.render_style()).clone()})}
     pub(crate) fn translation_source(&self)->Option<Source>{
         self.selected.as_ref().filter(|source|source.text&&!crate::subtitle_translation::is_translation(&source.path)).cloned()

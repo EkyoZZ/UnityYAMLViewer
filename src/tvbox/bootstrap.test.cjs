@@ -71,3 +71,37 @@ test('UA discovery, verified cache, failed update, offline restore and corruptio
   const record=JSON.parse(initial);fs.appendFileSync(path.join(root,record.generation,'index.cjs'),'tampered');
   run=await launch(source,root,'--cached');assert.ok(run.status.error);await stop(run.child);
 });
+
+
+test('local JS and companion config start offline without mandatory MD5 sidecars', async t => {
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'utv-local-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const local=path.join(root,'local.js');
+  fs.writeFileSync(local,script);fs.writeFileSync(path.join(root,'local.config.js'),config);
+  const run=await launch(local,path.join(root,'cache'));
+  try {
+    assert.equal(run.status.ready,true);assert.equal(run.status.offline,false);
+    const response=await fetch(`http://127.0.0.1:${run.port}/config`);
+    assert.equal((await response.json()).video.sites[0].key,'demo');
+  } finally {await stop(run.child);}
+  fs.writeFileSync(local+'.md5','0'.repeat(32));
+  const rejected=await launch(local,path.join(root,'invalid-cache'));
+  try {assert.ok(rejected.status.error);} finally {await stop(rejected.child);}
+});
+
+
+test('two local subscriptions keep independent configs and loopback services', async t => {
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'utv-merged-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const runs=[];
+  try {
+    for(const name of ['A','B']) {
+      const local=path.join(root,name+'.js');fs.writeFileSync(local,script);
+      fs.writeFileSync(path.join(root,name+'.config.js'),`module.exports={video:{sites:[{key:'same',name:'${name}',api:'/spider/same/3'}]}};`);
+      runs.push(await launch(local,path.join(root,'cache-'+name)));
+    }
+    assert.notEqual(runs[0].port,runs[1].port);
+    const configs=await Promise.all(runs.map(async run=>(await fetch(`http://127.0.0.1:${run.port}/config`)).json()));
+    assert.deepEqual(configs.map(value=>value.video.sites[0].name),['A','B']);
+  } finally {await Promise.all(runs.map(run=>stop(run.child)));}
+});

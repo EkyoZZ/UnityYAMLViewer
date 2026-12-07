@@ -93,11 +93,11 @@ impl Input {
 // Keep the caller's network-only protocol whitelist unchanged.
 pub(crate) fn remote_hls_options(command: &mut Command) {
     use std::sync::{Mutex, OnceLock};
-    static SUPPORT: OnceLock<Mutex<std::collections::HashMap<std::ffi::OsString, bool>>> = OnceLock::new();
+    static SUPPORT: OnceLock<Mutex<std::collections::HashMap<std::ffi::OsString, (bool,bool)>>> = OnceLock::new();
     let program = command.get_program().to_os_string();
     let support = SUPPORT.get_or_init(Default::default);
     let mut cached = support.lock().unwrap_or_else(|e| e.into_inner());
-    let picky = *cached.entry(program.clone()).or_insert_with(|| {
+    let (picky,retry) = *cached.entry(program.clone()).or_insert_with(|| {
         let mut probe = Command::new(program);
         probe.args(["-hide_banner", "-h", "demuxer=hls"]);
         #[cfg(windows)]
@@ -105,12 +105,15 @@ pub(crate) fn remote_hls_options(command: &mut Command) {
             use std::os::windows::process::CommandExt;
             probe.creation_flags(0x08000000);
         }
-        probe.output().is_ok_and(|output| {
-            String::from_utf8_lossy(&output.stdout).contains("extension_picky")
-                || String::from_utf8_lossy(&output.stderr).contains("extension_picky")
-        })
+        probe.output().map(|output| {
+            let help=format!("{}{}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr));
+            (help.contains("extension_picky"),help.contains("seg_max_retry"))
+        }).unwrap_or((false,false))
     });
     drop(cached);
+    // Retry a failed segment a bounded number of times. Do not reconnect at
+    // normal EOF: that would turn finite segment endings into endless reads.
+    if retry {command.args(["-seg_max_retry","2"]);}
     command.args(["-allowed_extensions", "ALL"]);
     if picky {
         command.args(["-extension_picky", "0"]);

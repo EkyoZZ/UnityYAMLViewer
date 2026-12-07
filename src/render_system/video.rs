@@ -135,6 +135,37 @@ vec4 rgba_sample(vec2 coordinate){
     ivec2 base=ivec2(floor(p));vec2 f=fract(p);
     return mix(mix(rgba_pixel(base),rgba_pixel(base+ivec2(1,0)),f.x),mix(rgba_pixel(base+ivec2(0,1)),rgba_pixel(base+ivec2(1,1)),f.x),f.y);
 }
+// Below 50% in physical pixels, integrate the destination pixel footprint.
+// Native size, enlargement and reductions down to 50% retain the old sampler.
+// No mip chain or extra frame copies; work is bounded for very small windows.
+vec2 sample_footprint(vec2 coordinate,ivec2 size){
+    return max(abs(dFdx(coordinate))*vec2(size)+abs(dFdy(coordinate))*vec2(size),vec2(1.0));
+}
+bool antialias_reduction(){
+    vec2 footprint=sample_footprint(uv,textureSize(plane_y,0));
+    return max(footprint.x,footprint.y)>2.0001;
+}
+vec4 rgba_reduced(vec2 coordinate){
+    vec2 footprint=sample_footprint(coordinate,textureSize(plane_y,0));
+    ivec2 taps=ivec2(clamp(ceil(footprint),vec2(1.0),vec2(16.0)));
+    vec2 span=footprint/vec2(textureSize(plane_y,0));vec4 sum=vec4(0.0);
+    for(int y=0;y<taps.y;y++)for(int x=0;x<taps.x;x++){
+        vec2 offset=(vec2(float(x)+0.5,float(y)+0.5)/vec2(taps)-0.5)*span;
+        // rgba_sample premultiplies each straight-alpha texel before filtering.
+        sum+=rgba_sample(coordinate+offset);
+    }
+    return sum/float(taps.x*taps.y);
+}
+float plane_reduced(sampler2D plane,vec2 coordinate){
+    vec2 footprint=sample_footprint(coordinate,textureSize(plane,0));
+    ivec2 taps=ivec2(clamp(ceil(footprint),vec2(1.0),vec2(16.0)));
+    vec2 span=footprint/vec2(textureSize(plane,0));float sum=0.0;
+    for(int y=0;y<taps.y;y++)for(int x=0;x<taps.x;x++){
+        vec2 offset=(vec2(float(x)+0.5,float(y)+0.5)/vec2(taps)-0.5)*span;
+        sum+=texture(plane,coordinate+offset).r;
+    }
+    return sum/float(taps.x*taps.y);
+}
 // Match the regular egui_glow path's sub-LSB output dithering. Stable spatial
 // noise breaks RGB quantization bands without blurring or temporal flicker.
 float output_noise(vec2 position){return (fract(52.9829189*fract(dot(position,vec2(0.06711056,0.00583715))))-0.5)*0.95/255.0;}
@@ -160,11 +191,12 @@ void main(){
         float outer=1.0-smoothstep(-aa*0.5,aa*0.5,distance);
         color=vec4(1.0-outer);return;
     }
-    if(rgba_mode!=0){color=rgba_sample(uv);color.rgb=clamp(color.rgb+vec3(output_noise(gl_FragCoord.xy))*color.a,vec3(0.0),vec3(color.a));return;}
+    bool reduce=antialias_reduction();
+    if(rgba_mode!=0){color=reduce?rgba_reduced(uv):rgba_sample(uv);color.rgb=clamp(color.rgb+vec3(output_noise(gl_FragCoord.xy))*color.a,vec3(0.0),vec3(color.a));return;}
     vec2 chroma_uv=uv*vec2(textureSize(plane_y,0))/(2.0*vec2(textureSize(plane_u,0)));
-    float y=(texture(plane_y,uv).r-16.0/255.0)*(255.0/219.0);
-    float u=(texture(plane_u,chroma_uv).r-128.0/255.0)*(255.0/224.0);
-    float v=(texture(plane_v,chroma_uv).r-128.0/255.0)*(255.0/224.0);
+    float y=((reduce?plane_reduced(plane_y,uv):texture(plane_y,uv).r)-16.0/255.0)*(255.0/219.0);
+    float u=((reduce?plane_reduced(plane_u,chroma_uv):texture(plane_u,chroma_uv).r)-128.0/255.0)*(255.0/224.0);
+    float v=((reduce?plane_reduced(plane_v,chroma_uv):texture(plane_v,chroma_uv).r)-128.0/255.0)*(255.0/224.0);
     vec3 rgb=vec3(y+1.5748*v,y-0.187324*u-0.468124*v,y+1.8556*u);
     color=vec4(clamp(rgb+vec3(output_noise(gl_FragCoord.xy)),0.0,1.0),1.0);
 }

@@ -822,7 +822,7 @@ impl ViewerApp {
         .add_filter(crate::localization::tr("模型"), &["fbx", "obj"])
         .add_filter(crate::localization::tr("音频"), &["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "wma", "opus", "aiff", "aif"])
         .add_filter(crate::localization::tr("播放列表"), &["m3u8", "m3u"])
-        .add_filter(crate::localization::tr("编辑工程"), &["uyap", "uyvp", "uytile", "uyatlas", "utvbox"])
+        .add_filter(crate::localization::tr("编辑工程"), &["uyap", "uyvp", "uytile", "uyatlas", "utv", "utvbox"])
         .add_filter(crate::localization::tr("视频"), &["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "mpeg", "mpg", "ts", "mts", "m2ts", "3gp", "bytes"]);
         let dialog = if let Some(directory) = &self.last_open_dir {
             dialog.set_directory(directory)
@@ -992,8 +992,9 @@ impl ViewerApp {
         }
     }
 
-    fn activate_tab(&mut self, index: usize) {
-        self.assets.pause_media();
+    fn activate_tab(&mut self,index:usize){self.activate_tab_preserving_playback(index,false);}
+    fn activate_tab_preserving_playback(&mut self,index:usize,preserve:bool) {
+        if preserve {self.assets.pause_media_except(Some(&self.tabs[index].path));}else{self.assets.pause_media();}
         self.locate_target = None;
         let tab = self.tabs[index].clone();
         if !asset_viewer::is_browsable_image(&tab.path) {
@@ -1652,6 +1653,8 @@ impl eframe::App for ViewerApp {
         render_system::shutdown();
     }
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let playback_tabs=self.tabs.iter().filter(|tab|self.assets.has_network_source(&tab.path)).map(|tab|tab.path.clone()).collect::<Vec<_>>();
+        ctx.data_mut(|data|data.insert_temp(egui::Id::new("tvbox_open_playback_tabs"),playback_tabs));
         self.assets.poll_network_downloads(ctx);
         if let Some(url) = ctx.data_mut(|data| data.remove_temp::<String>(egui::Id::new("background_task_open_url"))) {
             self.open_url_input(url, ctx);
@@ -1772,6 +1775,9 @@ impl eframe::App for ViewerApp {
             }
         }
 
+        if let Some(path)=ctx.data_mut(|data|data.remove_temp::<PathBuf>(egui::Id::new("tvbox_activate_playback_tab"))){
+            if let Some(index)=self.tabs.iter().position(|tab|tab.path==path){self.save_active_tab();self.activate_tab_preserving_playback(index,true);}
+        }
         if let Some(play)=ctx.data_mut(|d|d.remove_temp::<tvbox::Playback>(egui::Id::new("tvbox_play"))) {
             let mut source=network_video::Source::direct(play.url.clone(),PathBuf::from(&play.url),play.title);
             if let Some(input)=source.video.first_mut().and_then(|v|v.input.as_mut()){input.headers=play.headers;}
@@ -1974,7 +1980,8 @@ impl eframe::App for ViewerApp {
                         search_inline = true;
                         self.search_field(ui);
                     }
-                    if !self.show_search {
+                    let show_toolbar_help=!self.show_search&&ui.available_width()>=240.0;
+                    if show_toolbar_help {
                         let text = localization::tr("可以将任何本软件支持的格式文件拖入窗口打开");
                         let font = egui::FontId::proportional(13.0);
                         let text_width = ui.painter().layout_no_wrap(text.into(),font.clone(),ui.visuals().weak_text_color()).size().x;
@@ -1997,7 +2004,7 @@ impl eframe::App for ViewerApp {
                             }
                         });
                     }
-                    if !self.show_search && ui.button(localization::tr("指令查看")).clicked() {self.show_command_help=true;native_window::wake(ui.ctx(),egui::Id::new("command_help"));}
+                    if show_toolbar_help && ui.button(localization::tr("指令查看")).clicked() {self.show_command_help=true;native_window::wake(ui.ctx(),egui::Id::new("command_help"));}
                     ui.spacing_mut().item_spacing.x = previous_spacing;
                 });
                 });
@@ -4837,7 +4844,7 @@ fn main() -> eframe::Result {
         eframe::NativeOptions {
             renderer: eframe::Renderer::Glow,
             depth_buffer: 24,
-            viewport: egui::ViewportBuilder::default().with_icon(application_icon()),
+            viewport: egui::ViewportBuilder::default().with_icon(application_icon()).with_min_inner_size(egui::vec2(280.0,280.0)),
             ..Default::default()
         },
         Box::new(move |creation_context| {

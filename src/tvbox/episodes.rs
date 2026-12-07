@@ -15,6 +15,7 @@ pub(super) struct Preferences {
     pub watched_line: usize,
     pub watched_episode: usize,
     pub watched_name: String,
+    pub watched_position: f64,
     #[serde(skip)]
     pub save_error: String,
     #[serde(skip)]
@@ -34,6 +35,7 @@ impl Default for Preferences {
             watched_line: 0,
             watched_episode: 0,
             watched_name: String::new(),
+            watched_position: 0.0,
             save_error: String::new(),
             favorite: false,
         }
@@ -47,6 +49,10 @@ pub(super) struct Change {
     pub preferences: SharedPreferences,
     pub played: Option<SavedMovie>,
     pub favorite: Option<(SavedMovie, bool)>,
+}
+pub(super) fn tab_key(project:&Path,key:&str)->PathBuf {
+    use sha2::{Digest,Sha256};
+    project.with_extension(format!("utvbox-{:x}.player",Sha256::digest(key.as_bytes())))
 }
 pub(super) fn key(site: &str, movie: &str) -> String {
     serde_json::to_string(&[site, movie]).unwrap()
@@ -117,6 +123,14 @@ pub(super) fn lines(movie: &Movie) -> Vec<(String, Vec<(String, String)>)> {
         })
         .collect()
 }
+pub(super) fn resume_selection(movie: &Movie, preferences: &SharedPreferences) -> Option<(usize,usize)> {
+    let prefs=read_preferences(preferences);let lines=lines(movie);
+    let line=if prefs.watched {prefs.watched_line} else {prefs.line};
+    let episode=if prefs.watched {prefs.watched_episode} else {prefs.episode};
+    let line=if lines.get(line).is_some_and(|(_,entries)| !entries.is_empty()){line}else{lines.iter().position(|(_,entries)|!entries.is_empty())?};
+    Some((line,episode.min(lines[line].1.len()-1)))
+}
+
 pub(super) fn episode_number(name: &str, index: usize) -> usize {
     static PATTERNS: std::sync::OnceLock<Vec<regex::Regex>> = std::sync::OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
@@ -147,6 +161,16 @@ pub(super) fn episode_number(name: &str, index: usize) -> usize {
 pub(super) fn history_label(name: &str, index: usize) -> String {
     tr("第{0}集").replace("{0}", &episode_number(name, index).to_string())
 }
+fn matching_episode(entries:&[(String,String)],previous:&[(String,String)],episode:usize)->Option<usize>{
+    let (name,_)=previous.get(episode)?;
+    let number=episode_number(name,episode);
+    entries.iter().enumerate().position(|(index,(name,_))|episode_number(name,index)==number)
+}
+fn wrapped_route_rows(width:f32,items:&[f32],gap:f32)->usize{
+    let mut rows=usize::from(!items.is_empty());let mut used=0.0;
+    for &item in items{if used>0.0&&used+gap+item>width{rows+=1;used=0.0;}used=if used==0.0{item}else{used+gap+item};}
+    rows
+}
 pub(super) fn picker(
     ui: &mut egui::Ui,
     movie: &Movie,
@@ -165,8 +189,9 @@ pub(super) fn picker(
     *line = (*line).min(lines.len() - 1);
     let settings = read_preferences(preferences);
     let old_line = *line;
-    if !compact {
-        ui.horizontal_wrapped(|ui| {
+    let route_has_pages=lines[*line].1.len()>40;
+    let mut route_buttons=|ui:&mut egui::Ui|{
+ui.horizontal_wrapped(|ui| {
             for (index, (name, _)) in lines.iter().enumerate() {
                 if ui
                     .selectable_label(
@@ -183,14 +208,20 @@ pub(super) fn picker(
                 }
             }
         });
-    }
-    if *line != old_line {
-        *range = 0;
-    }
-    let entries = &lines[*line].1;
+    };
+    if compact {
+        let route_height=(ui.available_height()-96.0-if route_has_pages{28.0}else{4.0}).max(20.0);
+        egui::ScrollArea::vertical().id_salt("compact_playback_lines").max_height(route_height).auto_shrink([false,true]).show(ui,|ui|route_buttons(ui));
+    }else{route_buttons(ui);}
+    let entries=&lines[*line].1;
+    let selected_episode=if settings.selected {
+        if settings.line==*line{Some(settings.episode).filter(|index|*index<entries.len())}
+        else{lines.get(settings.line).and_then(|(_,previous)|matching_episode(entries,previous,settings.episode))}
+    }else{None};
+    if *line!=old_line{*range=selected_episode.map_or(0,|index|index/40);}
     *range = (*range).min(entries.len().saturating_sub(1) / 40);
     if entries.len() > 40 && !inline {
-        ui.horizontal_wrapped(|ui| {
+        let mut groups=|ui:&mut egui::Ui|{
             for part in 0..entries.len().div_ceil(40) {
                 let start = part * 40;
                 let end = (start + 40).min(entries.len()) - 1;
@@ -201,7 +232,10 @@ pub(super) fn picker(
                 );
                 ui.selectable_value(range, part, label);
             }
-        });
+        };
+        if compact{
+            egui::ScrollArea::horizontal().id_salt("compact_episode_ranges").auto_shrink([false,true]).show(ui,|ui|{ui.horizontal(|ui|groups(ui));});
+        }else{ui.horizontal_wrapped(|ui|groups(ui));}
     }
     let start = if entries.len() > 40 && !inline {
         *range * 40
@@ -214,7 +248,7 @@ pub(super) fn picker(
         (start + 40).min(entries.len())
     };
     let mut chosen = None;
-    let columns = (ui.available_width() / 54.0).floor().max(1.0) as usize;
+    let columns = ((ui.available_width()+4.0) / 54.0).floor().max(1.0) as usize;
     let mut render = |ui: &mut egui::Ui| {
         if compact || (entries.len() > 1 && settings.numbers) {
             egui::Grid::new(ui.id().with("episode_grid"))
@@ -227,9 +261,7 @@ pub(super) fn picker(
                                 !busy,
                                 egui::Button::new(episode_number(name, index).to_string())
                                     .selected(
-                                        settings.selected
-                                            && settings.line == *line
-                                            && settings.episode == index,
+                                        selected_episode==Some(index),
                                     )
                                     .min_size(egui::vec2(50.0, 44.0)),
                             )
@@ -244,24 +276,27 @@ pub(super) fn picker(
                     }
                 });
         } else {
-            for (index, (name, _)) in entries.iter().enumerate() {
-                if ui
-                    .add_enabled(
-                        !busy,
-                        egui::Button::new(name)
-                            .min_size(egui::vec2(ui.available_width(), 30.0))
-                            .truncate()
-                            .selected(
-                                settings.selected
-                                    && settings.line == *line
-                                    && settings.episode == index,
-                            ),
-                    )
-                    .clicked()
-                {
-                    chosen = Some((*line, index));
-                }
-            }
+            let available = ui.available_width().max(1.0);
+            let columns = ((available + 4.0) / 404.0).ceil().max(1.0) as usize;
+            let width = ((available - 4.0 * (columns - 1) as f32) / columns as f32).max(1.0);
+            egui::Grid::new(ui.id().with("episode_names_grid"))
+                .spacing([4.0, 4.0])
+                .min_col_width(width)
+                .max_col_width(width)
+                .show(ui, |ui| {
+                    for (offset, (name, _)) in entries[start..end].iter().enumerate() {
+                        let index = start + offset;
+                        let response = ui.add_enabled_ui(!busy, |ui| {
+                            ui.add_sized([width, 30.0], egui::Button::new(name).truncate().selected(
+                                selected_episode==Some(index),
+                            ))
+                        }).inner;
+                        if response.on_hover_text(name).clicked() {
+                            chosen = Some((*line, index));
+                        }
+                        if (offset + 1) % columns == 0 { ui.end_row(); }
+                    }
+                });
         }
     };
     if inline {
@@ -269,7 +304,7 @@ pub(super) fn picker(
     } else {
         egui::ScrollArea::vertical()
             .id_salt(ui.id().with("episode_grid_scroll"))
-            .max_height(ui.available_height().max(40.0))
+            .max_height(ui.available_height().max(if compact{1.0}else{40.0}))
             .auto_shrink([false, false])
             .show(ui, render);
     }
@@ -459,6 +494,16 @@ fn advance(
     Advance::Wait
 }
 
+#[derive(Default)]
+struct RefreshBudget {anchor:Option<f64>,attempts:u8,next:Option<std::time::Instant>}
+impl RefreshBudget {
+    fn allow_at(&mut self,position:f64,now:std::time::Instant)->bool {
+        if self.anchor.is_none_or(|anchor|(position-anchor).abs()>5.0){*self=Self{anchor:Some(position),..Default::default()};}
+        if self.attempts>=3 || self.next.is_some_and(|next|now<next){return false;}
+        self.attempts+=1;self.next=Some(now+std::time::Duration::from_millis(500*self.attempts as u64));true
+    }
+}
+
 pub(crate) struct Player {
     project: PathBuf,
     key: String,
@@ -482,6 +527,13 @@ pub(crate) struct Player {
     )>,
     error: String,
     history_recorded: bool,
+    resume_after_reload: Option<(f64, bool)>,
+    initial_resume: Option<f64>,
+    automatic_refresh: RefreshBudget,
+    last_playing: bool,
+    paused_since: Option<std::time::Instant>,
+    refreshed_position: Option<f64>,
+    resolve_cancel: Arc<AtomicBool>,
 }
 impl Player {
     pub(super) fn new(
@@ -513,22 +565,31 @@ impl Player {
             panel_range: episode / 40,
             panel_open: true,
             compact_open: false,
-            panel_width: 260.0,
+            panel_width: 212.0,
             panel_height_ratio: 0.5,
             arrow_last_motion: None,
             finished: false,
             pending: None,
             error: String::new(),
             history_recorded: false,
+            resume_after_reload: None,
+            initial_resume: None,
+            automatic_refresh: Default::default(),
+            last_playing: true,
+            paused_since: None,
+            refreshed_position: None,
+            resolve_cancel: Arc::new(AtomicBool::new(false)),
         }
     }
-    pub(crate) fn tab_key(&self) -> PathBuf {
-        use sha2::{Digest, Sha256};
-        self.project.with_extension(format!(
-            "utvbox-{:x}.player",
-            Sha256::digest(self.key.as_bytes())
-        ))
+    pub(super) fn restore_saved_position(&mut self) {
+        let prefs=read_preferences(&self.preferences);
+        if prefs.watched && prefs.watched_line==self.line && prefs.watched_episode==self.episode {
+            self.initial_resume=Some(finite_seconds(prefs.watched_position));
+        }
     }
+    pub(crate) fn take_initial_resume(&mut self)->Option<f64>{self.initial_resume.take()}
+    pub(super) fn lease(&self)->Option<ServiceLease>{self.site.lease.clone()}
+    pub(crate) fn tab_key(&self) -> PathBuf {tab_key(&self.project,&self.key)}
     pub(super) fn ready(&mut self, ctx: &egui::Context) {
         {
             let mut prefs = self.preferences.lock().unwrap_or_else(|e| e.into_inner());
@@ -537,6 +598,21 @@ impl Player {
             prefs.selected = true;
         }
         queue(ctx, &self.project, &self.key, &self.preferences, None);
+    }
+    pub(super) fn start_resolution(&mut self,ctx:&egui::Context){self.request(ctx,self.line,self.episode);}
+    fn cancel_pending_selection(&mut self){
+        self.resolve_cancel.store(true,Ordering::Relaxed);self.pending=None;
+    }
+    fn request_selected(&mut self, ctx: &egui::Context, line: usize, episode: usize, preview: &crate::media_preview::Preview) {
+        if !lines(&self.movie).get(line).is_some_and(|(_,entries)|episode<entries.len()){return;}
+        self.cancel_pending_selection();
+        self.automatic_refresh=Default::default();
+        let sources=lines(&self.movie);
+        let current=sources.get(self.line).and_then(|(_,entries)|entries.get(self.episode)).map(|(name,_)|episode_number(name,self.episode));
+        let target=sources.get(line).and_then(|(_,entries)|entries.get(episode)).map(|(name,_)|episode_number(name,episode));
+        self.resume_after_reload = (current.is_some()&&current==target)
+            .then(|| (self.initial_resume.unwrap_or_else(||preview.playlist_position()), true));
+        self.request(ctx, line, episode);
     }
     fn request(&mut self, ctx: &egui::Context, line: usize, episode: usize) {
         if self.pending.is_some() {
@@ -551,20 +627,23 @@ impl Player {
             return;
         };
         let body = json!({"flag":flag,"id":id,"vipFlags":[]});
-        let api = self.site.api.clone();
+        let site = self.site.clone();
         let title = format!("{} · {}", self.movie.vod_name, name);
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         self.error.clear();
         self.pending = Some((rx, line, episode));
+        self.resolve_cancel.store(true,Ordering::Relaxed);
+        self.resolve_cancel=Arc::new(AtomicBool::new(false));let cancel=self.resolve_cancel.clone();
         std::thread::spawn(move || {
-            let result = runtime::request(&api, "play", &body)
+            let result = site.request("play", &body,25)
+                .and_then(|value| super::parser::resolve(&site,&body,value,&cancel))
                 .and_then(|value| super::playback_source(&value, title));
             let _ = tx.send(result);
             ctx.request_repaint();
         });
     }
-    pub(crate) fn poll(&mut self, ctx: &egui::Context) -> Option<crate::network_video::Source> {
+    pub(crate) fn poll(&mut self, ctx: &egui::Context) -> Option<(crate::network_video::Source, Option<(f64, bool)>)> {
         let Some((rx, line, episode)) = &self.pending else {
             return None;
         };
@@ -577,36 +656,30 @@ impl Player {
         self.pending = None;
         match result {
             Ok(source) => {
+                let changed_line=self.line!=line;
                 self.line = line;
                 self.episode = episode;
                 self.panel_line = line;
                 self.panel_range = episode / 40;
                 self.finished = false;
-                self.history_recorded = false;
+                let resume = self.resume_after_reload.take();
+                self.refreshed_position=resume.map(|(position,_)|position);
+                if changed_line{self.history_recorded=false;}
+                if resume.is_none() { self.history_recorded = false;  self.automatic_refresh=Default::default(); }
                 self.ready(ctx);
-                Some(source)
+                Some((source, resume))
             }
             Err(error) => {
+                self.resume_after_reload = None;
                 self.error = error;
                 None
             }
         }
     }
     fn panel(&mut self, ui: &mut egui::Ui, preview: &crate::media_preview::Preview) {
-        if crate::media_preview::floating::is_window(ui.ctx())
-            && !crate::media_preview::is_fullscreen(ui.ctx())
-        {
-            if let Some((line, episode)) = picker(
-                ui,
-                &self.movie,
-                &self.preferences,
-                &mut self.panel_line,
-                &mut self.panel_range,
-                self.pending.is_some(),
-                false,
-                true,
-            ) {
-                self.request(ui.ctx(), line, episode);
+        if crate::media_preview::floating::is_window(ui.ctx()) && !crate::media_preview::is_fullscreen(ui.ctx()) {
+            if let Some((line,episode))=picker(ui,&self.movie,&self.preferences,&mut self.panel_line,&mut self.panel_range,false,false,true) {
+                self.request_selected(ui.ctx(),line,episode,preview);
             }
             return;
         }
@@ -725,14 +798,14 @@ impl Player {
                     &self.preferences,
                     &mut self.panel_line,
                     &mut self.panel_range,
-                    self.pending.is_some(),
+                    false,
                     false,
                     false,
                 )
             })
             .inner;
         if let Some((line, episode)) = chosen {
-            self.request(ui.ctx(), line, episode);
+            self.request_selected(ui.ctx(), line, episode, preview);
         }
         ui.allocate_rect(bounds, egui::Sense::hover());
     }
@@ -743,6 +816,29 @@ impl Player {
         path: &Path,
         fullscreen: bool,
     ) {
+        if self.pending.is_none() && preview.has_media_info() && !preview.playlist_failed() && !preview.playback_starting() {
+            if preview.playlist_playing() && self.refreshed_position.is_some_and(|position|preview.playlist_position()>position+5.0) {
+                self.refreshed_position=None;self.automatic_refresh=Default::default();
+            }
+            if !preview.playlist_playing() {self.paused_since.get_or_insert_with(std::time::Instant::now);}
+            else if self.paused_since.take().is_some_and(|at|at.elapsed()>=std::time::Duration::from_secs(60)) {
+
+                self.resume_after_reload=Some((preview.playlist_position(),true));
+                self.request(ui.ctx(),self.line,self.episode);
+            }
+        }
+        if preview.playlist_failed() && self.pending.is_none() {
+            let now=std::time::Instant::now();
+            if self.automatic_refresh.allow_at(preview.playlist_position(),now) {
+
+                self.resume_after_reload = Some((preview.playlist_position(), self.last_playing));
+                self.request(ui.ctx(), self.line, self.episode);
+            } else if self.automatic_refresh.attempts<3 {
+                if let Some(next)=self.automatic_refresh.next {ui.ctx().request_repaint_after(next.saturating_duration_since(now));}
+            }
+        } else if !preview.playlist_failed() && self.pending.is_none() && preview.has_media_info() && !preview.playback_starting() {
+            self.last_playing = preview.playlist_playing();
+        }
         preview.enable_episode_controls(self.episode > 0);
         let compact = crate::media_preview::floating::is_window(ui.ctx())
             && !crate::media_preview::is_fullscreen(ui.ctx());
@@ -754,16 +850,19 @@ impl Player {
         if compact && open {
             crate::media_preview::keep_controls_visible(ui.ctx());
         }
+        preview.set_unresolved_error((!self.error.is_empty()).then(||self.error.clone()));
         let bounds = ui.available_rect_before_wrap();
         let controls_visible =
             !fullscreen || crate::media_preview::fullscreen_controls_visible(ui.ctx());
-        let max_width =
-            if crate::media_preview::floating::is_window(ui.ctx()) || bounds.width() < 640.0 {
-                (bounds.width() - 40.0).max(1.0)
-            } else {
-                (bounds.width() / 3.0 - 6.0).max(1.0)
-            };
-        let min_width = 214.0_f32.min(max_width);
+        let minimum=212.0+if fullscreen{16.0}else{0.0};
+        let max_width = if compact {
+            (bounds.width()*0.65).max(minimum).min(480.0).min((bounds.width()-40.0).max(1.0))
+        } else if bounds.width()<640.0 {
+            (bounds.width()-40.0).max(1.0)
+        } else {
+            (bounds.width()/3.0-6.0).max(minimum).min((bounds.width()-40.0).max(1.0))
+        };
+        let min_width = minimum.min(max_width);
         self.panel_width = self.panel_width.clamp(min_width, max_width);
         let animated = ui
             .ctx()
@@ -773,23 +872,27 @@ impl Player {
         } else {
             (self.panel_width + 6.0) * animated
         };
-        let max_height = (bounds.height() - 136.0).max(1.0);
-        let min_height = (settings_height(self.panel_width) + 200.0).min(max_height);
+        let max_height = (bounds.height() - if compact{96.0}else{136.0}).max(1.0);
+        if compact {
+            let routes=lines(&self.movie);
+            let widths:Vec<_>=routes.iter().map(|(name,_)|ui.painter().layout_no_wrap(name.clone(),egui::TextStyle::Button.resolve(ui.style()),ui.visuals().text_color()).size().x+ui.spacing().button_padding.x*2.0).collect();
+            let height=(bounds.height()*self.panel_height_ratio).clamp(200.0_f32.min(max_height),max_height);
+            let reserve=96.0+28.0+if routes.get(self.panel_line).is_some_and(|(_,entries)|entries.len()>40){28.0}else{4.0};
+            let id=egui::Id::new(("tvbox_compact_auto_width",path));
+            let signature=(bounds.width().to_bits(),bounds.height().to_bits(),routes.len(),open);
+            let adjust=ui.ctx().data(|data|data.get_temp::<(u32,u32,usize,bool)>(id))!=Some(signature);
+            ui.ctx().data_mut(|data|data.insert_temp(id,signature));
+            while adjust&&self.panel_width<max_width&&wrapped_route_rows((self.panel_width-16.0).max(1.0),&widths,ui.spacing().item_spacing.x) as f32*ui.spacing().interact_size.y+reserve>height {
+                self.panel_width=(self.panel_width+54.0).min(max_width);
+            }
+        }
+        let min_height = (if compact{200.0}else{settings_height(self.panel_width) + 200.0}).min(max_height);
         let floating_height =
             (bounds.height() * self.panel_height_ratio).clamp(min_height, max_height);
 
         let floating = (fullscreen && panel_width > 6.0).then(|| {
-            if compact {
-                return egui::Rect::from_min_max(
-                    bounds.min + egui::vec2(30.0, 48.0),
-                    egui::pos2(
-                        bounds.right() - 12.0,
-                        (bounds.bottom() - 46.0).max(bounds.top() + 80.0),
-                    ),
-                );
-            }
             egui::Rect::from_center_size(
-                egui::pos2(bounds.right() - panel_width / 2.0, bounds.center().y),
+                egui::pos2(bounds.right() - 1.0/ui.ctx().pixels_per_point() - panel_width / 2.0, bounds.center().y),
                 egui::vec2(panel_width, floating_height),
             )
         });
@@ -816,6 +919,7 @@ impl Player {
                 )
             });
         }
+        preview.set_network_refresh_pending(self.pending.is_some());
         preview.set_overlay_interactive(interactive);
         preview.set_sidebar_width(if fullscreen { 0.0 } else { panel_width });
         preview.show(ui, path);
@@ -836,11 +940,12 @@ impl Player {
         };
         if controls_visible && animated > 0.01 {
             if let Some(rect) = panel {
+                let full_width=self.panel_width+6.0;
                 let mut render = |ui: &mut egui::Ui| {
                     ui.set_clip_rect(rect.intersect(ui.ctx().screen_rect()));
                     let divider = egui::Rect::from_min_max(
-                        rect.left_top() - egui::vec2(6.0, 0.0),
-                        rect.left_bottom(),
+                        rect.left_top(),
+                        rect.left_bottom()+egui::vec2(6.0,0.0),
                     );
                     let response = ui.interact(
                         divider,
@@ -855,7 +960,7 @@ impl Player {
                             - ui.input(|input| input.pointer.delta().x))
                         .clamp(min_width, max_width);
                     }
-                    if fullscreen && !compact {
+                    if fullscreen {
                         for (edge, sign) in [(0, -1.0), (1, 1.0)] {
                             let y = if edge == 0 {
                                 rect.top()
@@ -891,7 +996,10 @@ impl Player {
                         .movable(false)
                         .fixed_pos(rect.min)
                         .show(ui.ctx(), |ui| {
-                            ui.set_width(rect.width());
+                            // Slide a fixed-size layout under a shrinking clip, never reflow on animation.
+                            ui.set_width(full_width);
+                            ui.set_height(floating_height);
+                            ui.set_clip_rect(rect.intersect(ui.ctx().screen_rect()));
                             egui::Frame::NONE
                                 .fill(ui.visuals().window_fill().gamma_multiply(0.45_f32))
                                 .stroke(egui::Stroke::new(
@@ -916,7 +1024,7 @@ impl Player {
                                     se: 0,
                                 })
                                 .show(ui, |ui| {
-                                    let size = (rect.size() - egui::vec2(20.0, 28.0))
+                                    let size = (egui::vec2(full_width, floating_height) - egui::vec2(22.0, 30.0))
                                         .max(egui::vec2(1.0, 1.0));
                                     ui.set_min_size(size);
                                     ui.set_max_size(size);
@@ -987,6 +1095,9 @@ impl Player {
             self.history_recorded = true;
             {
                 let mut preferences = self.preferences.lock().unwrap_or_else(|e| e.into_inner());
+                if !preferences.watched || preferences.watched_line != self.line || preferences.watched_episode != self.episode {
+                    preferences.watched_position=0.0;
+                }
                 preferences.watched = true;
                 preferences.watched_line = self.line;
                 preferences.watched_episode = self.episode;
@@ -1007,6 +1118,20 @@ impl Player {
                     movie: self.movie.clone(),
                 }),
             );
+        }
+        if self.history_recorded && self.pending.is_none() && preview.has_media_info() && !preview.playlist_failed() {
+            let position=finite_seconds(preview.playlist_position());
+            let changed={let mut prefs=self.preferences.lock().unwrap_or_else(|e|e.into_inner());
+                let threshold=if preview.playlist_playing(){5.0}else{0.1};
+                if prefs.watched_line==self.line && prefs.watched_episode==self.episode && (prefs.watched_position-position).abs()>=threshold {prefs.watched_position=position;true}else{false}};
+            if changed {queue(ui.ctx(),&self.project,&self.key,&self.preferences,None);}
+        }
+        if self.pending.is_none() && preview.take_episode_retry() {
+            self.automatic_refresh=Default::default();
+            self.last_playing=true;
+
+            self.resume_after_reload = Some((preview.playlist_position(), true));
+            self.request(ui.ctx(), self.line, self.episode);
         }
         let next = preview.take_playlist_next();
         let previous = preview.take_playlist_previous();
@@ -1057,9 +1182,81 @@ impl Player {
     }
 }
 
+impl Drop for Player {fn drop(&mut self){self.resolve_cancel.store(true,Ordering::Relaxed);}}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn line_browsing_matches_episode_numbers_and_does_not_force_a_missing_episode(){
+        let entries=|numbers:&[usize]|numbers.iter().map(|number|(format!("第{number}集"),number.to_string())).collect::<Vec<_>>();
+        let old=entries(&[1,2,3]);assert_eq!(matching_episode(&entries(&[3,2,1]),&old,1),Some(1));
+        assert_eq!(matching_episode(&entries(&[2,3]),&old,2),Some(1));
+        assert_eq!(matching_episode(&entries(&[1,2]),&old,2),None);
+        assert_eq!(matching_episode(&entries(&[4,5,6]),&old,2),None);
+    }
+    #[test]
+    fn episode_pagination_stays_intrinsic_height_in_normal_and_compact_panels(){
+        let ctx=egui::Context::default();
+        let movie=Movie{vod_play_from:"Line".into(),vod_play_url:(1..=51).map(|i|format!("Episode {i}${i}")).collect::<Vec<_>>().join("#"),..Default::default()};
+        let preferences=Arc::new(Mutex::new(Preferences{numbers:true,..Default::default()}));
+        for compact in [false,true]{
+            let mut line=0;let mut range=1;
+            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(260.0,320.0))),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|{picker(ui,&movie,&preferences,&mut line,&mut range,false,false,compact);});});
+            let find=|word:&str|output.shapes.iter().find_map(|shape|if let egui::epaint::Shape::Text(text)=&shape.shape{(text.galley.text()==word).then_some(text.pos.y)}else{None}).unwrap();
+            let route=find("Line");let page=find("41–51");let episode=find("41");
+            assert!(page-route<50.0,"pagination consumed remaining height: compact={compact} {route} {page}");
+            assert!(episode-page<65.0,"episode grid displaced below pager: compact={compact} {page} {episode}");
+        }
+    }
+    #[test]
+    fn manual_selection_cancels_pending_recovery_and_drops_stale_result_receiver(){
+        let mut player=Player::new(Path::new("cancel-selection.utv"),Site::default(),Movie::default(),Arc::new(Mutex::new(Preferences::default())),0,0);
+        let (tx,rx)=mpsc::channel();player.pending=Some((rx,0,0));let old_cancel=player.resolve_cancel.clone();
+        player.cancel_pending_selection();assert!(old_cancel.load(Ordering::Relaxed));assert!(player.pending.is_none());
+        assert!(tx.send(Err("obsolete response".into())).is_err());
+    }
+    #[test]
+    fn automatic_refresh_is_bounded_and_backed_off_but_new_seek_gets_a_fresh_budget(){
+        let mut budget=RefreshBudget::default();let now=std::time::Instant::now();
+        assert!(budget.allow_at(608.441,now));assert!(!budget.allow_at(608.441,now));
+        assert!(budget.allow_at(608.441,now+std::time::Duration::from_secs(2)));
+        assert!(budget.allow_at(608.441,now+std::time::Duration::from_secs(4)));
+        assert!(!budget.allow_at(608.441,now+std::time::Duration::from_secs(20)));
+        assert!(budget.allow_at(800.0,now+std::time::Duration::from_secs(20)));
+    }
+    #[test]
+    fn library_resume_prefers_watched_episode_and_preserves_only_matching_progress(){
+        let movie=Movie{vod_play_from:"A$$$B".into(),vod_play_url:"one$a#two$b$$$three$c".into(),..Default::default()};
+        let prefs=Arc::new(Mutex::new(Preferences{watched:true,watched_line:0,watched_episode:1,watched_position:128.5,line:1,episode:0,..Default::default()}));
+        assert_eq!(resume_selection(&movie,&prefs),Some((0,1)));
+        let mut player=Player::new(Path::new("missing-resume-test.utv"),Site::default(),movie.clone(),prefs.clone(),0,1);
+        player.restore_saved_position();assert_eq!(player.take_initial_resume(),Some(128.5));assert_eq!(player.take_initial_resume(),None);
+        player.episode=0;player.restore_saved_position();assert_eq!(player.take_initial_resume(),None);
+        prefs.lock().unwrap().watched_episode=999;assert_eq!(resume_selection(&movie,&prefs),Some((0,1)));
+        assert_eq!(resume_selection(&Movie::default(),&prefs),None);
+        let legacy:Preferences=serde_json::from_value(json!({"watched":true})).unwrap();assert_eq!(legacy.watched_position,0.0);
+    }
     use super::*;
+    #[test]
+    fn refreshed_episode_source_returns_resume_state_without_marking_new_episode() {
+        let ctx=egui::Context::default();
+        let prefs=Arc::new(Mutex::new(Preferences::default()));
+        let mut player=Player::new(Path::new("missing-recovery-test.utv"),Site::default(),Movie::default(),prefs,0,0);
+        player.history_recorded=true;
+        player.automatic_refresh.attempts=1;
+        player.resume_after_reload=Some((728.704,false));
+        let (tx,rx)=mpsc::channel();
+        player.pending=Some((rx,0,0));
+        tx.send(Ok(crate::network_video::Source{url:"https://example.org/fresh.m3u8".into(),title:"Episode".into(),video:Vec::new(),audio:Vec::new(),selected_video:0,selected_audio:0})).unwrap();
+        let (source,resume)=player.poll(&ctx).unwrap();
+        assert!(source.url.contains("fresh"));
+        assert_eq!(resume,Some((728.704,false)));
+        assert!(player.history_recorded);
+        assert_eq!(player.automatic_refresh.attempts,1);
+        assert!(player.pending.is_none());
+        assert_eq!(player.episode,0);
+    }
+
     #[test]
     fn numeric_labels_use_episode_numbers_inside_source_filenames() {
         assert_eq!(episode_number("[1010.0MB]200x.mp4【T /200-237】", 0), 200);

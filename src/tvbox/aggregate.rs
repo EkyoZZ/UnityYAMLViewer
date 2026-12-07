@@ -75,10 +75,9 @@ fn prioritized(sites: &[Site], current: &str) -> Vec<Site> {
 }
 fn fetch(site: &Site, query: &str, page: u32, initialize: bool) -> Result<Page, String> {
     if initialize {
-        runtime::initialize_timeout(&site.api, &site.ext, 5)?;
+        site.initialize(5)?;
     }
-    let value = runtime::request_timeout(
-        &site.api,
+    let value = site.request(
         "search",
         &json!({"wd":query,"key":query,"page":page.to_string(),"pg":page.to_string(),"quick":false}),
         12,
@@ -267,15 +266,13 @@ impl Aggregate {
             })
             .collect()
     }
-    pub fn sidebar(&mut self, ui: &mut egui::Ui) -> (bool, bool) {
+    pub fn sidebar(&mut self, ui: &mut egui::Ui) -> bool {
         let mut changed = false;
-        let mut back = false;
-        ui.strong(format!("{} ({}/{})", tr("搜索"), self.done, self.total));
         ui.horizontal(|ui| {
+            ui.strong(format!("{} ({}/{})", tr("搜索"), self.done, self.total));
             changed |= ui
                 .selectable_value(&mut self.filter, None, tr("全部显示"))
                 .changed();
-            back = ui.button(tr("返回影视")).clicked();
         });
         egui::ScrollArea::vertical()
             .id_salt("tvbox_search_sites")
@@ -303,7 +300,7 @@ impl Aggregate {
                     }
                 }
             });
-        (changed, back)
+        changed
     }
     pub fn item_count(&self) -> usize {
         self.groups

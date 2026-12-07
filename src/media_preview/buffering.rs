@@ -3,14 +3,19 @@ use super::*;
 use std::sync::atomic::AtomicUsize;
 
 #[derive(Default)]
-pub(super) struct Recovery { until:Option<Instant>, last:Option<Instant>, level:u8 }
+pub(super) struct Recovery { last:Option<Instant>, level:usize, startup:bool }
 impl Recovery {
     pub fn start(&mut self,now:Instant,startup:bool){
-        self.level=if startup||self.last.is_none_or(|last|now.saturating_duration_since(last)>Duration::from_secs(30)){0}else{(self.level+1).min(2)};
+        self.startup=startup;
+        if startup {self.last=None;self.level=0;return;}
+        self.level=if self.last.is_none_or(|last|now.saturating_duration_since(last)>Duration::from_secs(30)){0}else{(self.level+1).min(2)};
         self.last=Some(now);
-        self.until=Some(now+Duration::from_millis(if startup{1500}else{[3000,5000,8000][self.level as usize]}));
     }
-    pub fn ready(&self,now:Instant)->bool{self.until.is_none_or(|until|now>=until)}
+    pub fn reserve_seconds(&self)->f64 {if self.startup{0.25}else{[0.5,1.0,2.0][self.level]}}
+}
+
+pub(super) fn reserve_frames(fps:f64,seconds:f64,capacity:usize)->usize {
+    ((fps*seconds).ceil().max(1.0) as usize).min(capacity)
 }
 
 // Probe the actual installed binary: newer FFmpeg versions may remove this
@@ -23,12 +28,28 @@ pub(super) fn packet_prefetch_supported(ffmpeg:&Path)->bool {
     cache.lock().unwrap().insert(ffmpeg.to_owned(),supported);supported
 }
 
-#[derive(Default)]
 pub(super) struct QueueState {
+    pub last_data: Mutex<Instant>,
     pub queued: AtomicUsize,
     pub ended: AtomicBool,
     pub target: AtomicUsize,
 }
+impl Default for QueueState {
+    fn default()->Self {Self{last_data:Mutex::new(Instant::now()),queued:Default::default(),ended:Default::default(),target:Default::default()}}
+}
+
+#[derive(Default)]
+pub(super) struct RetryBudget { anchor:Option<f64>, attempts:usize }
+impl RetryBudget {
+    pub fn allow(&mut self,position:f64)->bool {
+        // Real playback progress (or a deliberate distant seek) starts a fresh
+        // budget. Reopening the same broken segment cannot loop forever.
+        if self.anchor.is_none_or(|anchor|(position-anchor).abs()>2.0){self.anchor=Some(position);self.attempts=0;}
+        if self.attempts>=3{return false;}
+        self.attempts+=1;true
+    }
+}
+
 pub(super) struct ReadAhead {
     receiver: mpsc::Receiver<Result<Vec<u8>, String>>,
     pub state: Arc<QueueState>,
@@ -57,7 +78,7 @@ impl ReadAhead {
                 while count < block && !control.stop.load(Ordering::Relaxed) {
                     match reader.read(&mut bytes[count..]) {
                         Ok(0) => break,
-                        Ok(n) => count += n,
+                        Ok(n) => {count += n;*progress.last_data.lock().unwrap()=Instant::now();},
                         Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                         Err(error) => {
                             failure = Some(error.to_string());
@@ -172,13 +193,16 @@ impl Notice {
 mod tests {
     use super::*;
     #[test]
-    fn repeated_underruns_wait_longer_and_stable_playback_resets_them(){
+    fn repeated_underruns_increase_reserve_instead_of_forcing_a_wall_clock_delay(){
         let now=Instant::now();let mut recovery=Recovery::default();
-        for (offset,seconds) in [(0,3),(10,5),(20,8),(30,8),(70,3)] {
-            let start=now+Duration::from_secs(offset);recovery.start(start,false);
-            assert!(!recovery.ready(start+Duration::from_secs(seconds)-Duration::from_millis(1)));
-            assert!(recovery.ready(start+Duration::from_secs(seconds)));
+        recovery.start(now,true);assert_eq!(recovery.reserve_seconds(),0.25);
+        for (offset,seconds) in [(0,0.5),(10,1.0),(20,2.0),(30,2.0),(70,0.5)] {
+            recovery.start(now+Duration::from_secs(offset),false);
+            assert_eq!(recovery.reserve_seconds(),seconds);
         }
+        assert_eq!(reserve_frames(25.0,0.25,50),7);
+        assert_eq!(reserve_frames(60.0,2.0,5),5);
+        assert_eq!(reserve_frames(25.0,0.25,0),0);
     }
     #[test]
     fn recovery_requires_a_reserve_but_short_final_tails_can_drain() {
@@ -223,7 +247,6 @@ mod tests {
         control.suspend(Some(true), None);
         let frozen = control.elapsed();
         assert!((frozen - 7.0).abs() < 0.01);
-        control.recovery.lock().unwrap().until=Some(Instant::now());
         control.refill();
         assert!(!control.buffering.load(Ordering::Relaxed));
         assert!(control.paused.load(Ordering::Relaxed));
@@ -249,9 +272,47 @@ mod tests {
         control
             .audio_written
             .store(96000 + 288000, Ordering::Relaxed);
-        control.recovery.lock().unwrap().until=Some(Instant::now());
         control.refill();
         assert!(!control.buffering.load(Ordering::Relaxed));
+    }
+    #[test]
+    fn seek_start_resumes_with_a_small_joint_reserve_without_waiting_seconds(){
+        let mut control=frame_control();let setup=Arc::get_mut(&mut control).unwrap();
+        setup.network_buffer=true;setup.network_video=true;
+        setup.audio_samples=Some(Arc::new(std::sync::atomic::AtomicU64::new(0)));
+        setup.video_queue.target.store(50,Ordering::Relaxed);
+        setup.buffering.store(true,Ordering::Relaxed);
+        setup.recovery.lock().unwrap().start(Instant::now(),true);
+        control.video_queue.queued.store(7,Ordering::Relaxed);
+        control.audio_written.store(19200,Ordering::Relaxed); // only 200 ms
+        control.refill();assert!(control.buffering.load(Ordering::Relaxed));
+        control.audio_written.store(28800,Ordering::Relaxed); // 300 ms
+        control.refill();assert!(!control.buffering.load(Ordering::Relaxed));
+    }
+    #[test]
+    fn repeated_reopen_at_the_same_segment_is_bounded_until_playback_advances(){
+        let mut budget=RetryBudget::default();
+        for position in [12.0,12.1,12.1]{assert!(budget.allow(position));}
+        assert!(!budget.allow(12.1));assert!(!budget.allow(12.2));
+        assert!(budget.allow(15.0));assert!(budget.allow(3.0));
+    }
+    #[test]
+    fn buffering_watchdog_ignores_pause_and_tracks_missing_stream_progress(){
+        let mut control=frame_control();let state=Arc::get_mut(&mut control).unwrap();
+        state.network_buffer=true;state.network_video=true;
+        state.video_queue.target.store(50,Ordering::Relaxed);
+        state.buffering.store(true,Ordering::Relaxed);
+        state.recovery.lock().unwrap().start(Instant::now(),true);
+        *state.video_queue.last_data.lock().unwrap()=Instant::now()-Duration::from_secs(21);
+        assert!(control.network_stalled(120.0,10.0));
+        control.paused.store(true,Ordering::Relaxed);
+        assert!(!control.network_stalled(120.0,10.0));
+        control.paused.store(false,Ordering::Relaxed);
+        *control.video_queue.last_data.lock().unwrap()=Instant::now();
+        assert!(!control.network_stalled(120.0,10.0));
+        control.video_queue.queued.store(7,Ordering::Relaxed);
+        *control.video_queue.last_data.lock().unwrap()=Instant::now()-Duration::from_secs(21);
+        assert!(!control.network_stalled(120.0,10.0));
     }
     #[test]
     fn bounded_reader_keeps_tail_data_and_finishes_without_a_full_reserve() {

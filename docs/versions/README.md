@@ -4,7 +4,8 @@
 
 | 版本 | 记录 |
 | --- | --- |
-| 1.4.3 | [TvBox、网络播放与 Clip 批量优化（最终包已构建，未发布）](1.4.3.md) |
+| 1.4.4 | [视频播放与影视体验完善（验证完成，待发布）](1.4.4.md) · [发布说明](../releases/1.4.4.md) |
+| 1.4.3 | [TvBox、网络播放与 Clip 批量优化（已正式发布）](1.4.3.md) · [发布说明](../releases/1.4.3.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.3) |
 | 1.4.2 | [视频悬浮播放、模型绘画与文字移动优化（已正式发布）](1.4.2.md) · [发布说明](../releases/1.4.2.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.2) |
 | 1.4.1 | [模型绘画、UV 预览与边界、凹多边形图集及 FBX 动作改进（已正式发布）](1.4.1.md) · [发布说明](../releases/1.4.1.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.1) |
 | 1.4.0 | [精灵图集工程、PSD 智能对象与预览缩放（已正式发布）](1.4.0.md) · [发布说明](../releases/1.4.0.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.0) |

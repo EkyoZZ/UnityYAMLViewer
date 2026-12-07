@@ -10,7 +10,7 @@ impl Default for Meter {
     fn default()->Self {Self(Mutex::new(Samples{started:Instant::now(),seen:false,buckets:VecDeque::new()}))}
 }
 impl Meter {
-    fn record(&self,bytes:u64,now:Instant){
+    pub(super) fn record(&self,bytes:u64,now:Instant){
         let mut samples=self.0.lock().unwrap();samples.seen=true;
         while samples.buckets.front().is_some_and(|(time,_)|now.saturating_duration_since(*time)>=WINDOW){samples.buckets.pop_front();}
         if let Some((_,total))=samples.buckets.back_mut().filter(|(time,_)|now.saturating_duration_since(*time)<BUCKET){
@@ -26,7 +26,8 @@ impl Meter {
         Some(bytes as f64/seconds)
     }
     pub(super) fn label(&self)->String {format_rate(self.rate_at(Instant::now()))}
-    pub(super) fn read_packets(&self,reader:impl Read){
+    pub(super) fn read_packets(&self,reader:impl Read){self.read_packets_with(reader, |_| {});}
+    pub(super) fn read_packets_with(&self,reader:impl Read,mut diagnostic:impl FnMut(&str)){
         let mut reader=BufReader::new(reader);let mut line=Vec::with_capacity(256);let mut oversized=false;let mut parser=PacketSize::default();
         // Never keep a full diagnostic log or let a malformed line grow without bound.
         loop {
@@ -42,7 +43,11 @@ impl Meter {
             reader.consume(count);
             if end.is_some(){
                 if oversized{parser=PacketSize::default();}
-                else if let Some(bytes)=parser.line(&String::from_utf8_lossy(&line)){self.record(bytes,Instant::now());}
+                else {
+                    let text=String::from_utf8_lossy(&line);
+                    if let Some(bytes)=parser.line(&text){self.record(bytes,Instant::now());}
+                    diagnostic(&text);
+                }
                 line.clear();oversized=false;
             }
         }
@@ -85,6 +90,16 @@ mod tests {
         let oversized=format!("stream #0:\n{}\nsize=50000\nstream #0:\n  size=100\n","x".repeat(10000));
         meter.read_packets(oversized.as_bytes());
         assert_eq!(meter.0.lock().unwrap().buckets.iter().map(|(_,bytes)|bytes).sum::<u64>(),1600);
+    }
+    #[test]
+    fn timestamp_diagnostics_share_the_bounded_reader_without_counting_as_packets(){
+        let meter=Meter::default();let mut stamps=Vec::new();
+        let log="stream #0:\n  size=1200\n[showinfo@playback @ 0123] n: 0 pts: 1376 pts_time:0.086 fmt:yuv420p\nstream #1:\n  size=300\n";
+        meter.read_packets_with(log.as_bytes(),|line|{
+            if let Some(stamp)=super::super::timing::parse(line){stamps.push(stamp.unwrap().seconds);}
+        });
+        assert_eq!(stamps,[0.086]);
+        assert_eq!(meter.0.lock().unwrap().buckets.iter().map(|(_,bytes)|bytes).sum::<u64>(),1500);
     }
     #[test]
     fn rolling_rate_expires_and_formats_without_using_media_bitrate(){

@@ -23,9 +23,9 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 - **文档阅读与编辑**：文本和代码高亮；Markdown／RTF 原生直读，支持常用 HTML 与富文本。Windows RTF 支持独立编辑、图片和表格。
 - **文件与表格预览**：预览 PDF、办公文档及常见图片，图片预览共用缩放模式和通道选择。可编辑 CSV／TSV／PSV，或只读查看 XLS／XLSX／ODS，支持查找复制与固定行列编号。
-- **音视频工具**：多文件编辑、转码与队列／合并导出，支持可恢复进度的页签／可选置顶的画中画／全屏播放、播放列表、多音轨与字幕、内嵌／外部音轨波形与试听、独立字幕预览、透明视频 GPU 播放及编辑预览、序列输出、画面比例和可续编／打包的工程。字幕支持生成与语言匹配、中英日韩离线／实时翻译及缓存回放、统一或原生 ASS 显示、ASS／SSA／SRT／WebVTT 编辑与字幕转换，以及内嵌字幕原格式提取、MKV 样式保留和画面烧录。
+- **音视频工具**：多文件编辑、转码与队列／合并导出，支持可恢复进度的页签／可选置顶的多个独立画中画窗口／全屏播放、视频倍速、播放列表、多音轨与字幕、内嵌／外部音轨波形与试听、独立字幕预览、透明视频 GPU 播放及编辑预览、序列输出、画面比例和可续编／打包的工程。字幕支持生成与语言匹配、中英日韩离线／实时翻译及缓存回放、独立播放叠加及统一或原生 ASS 显示、ASS／SSA／SRT／WebVTT 编辑与字幕转换，以及内嵌字幕原格式提取、MKV 样式保留和画面烧录。
 - **录屏**：Windows 支持屏幕、区域和摄像头录制，以及带实时预览的摄像头画中画。可录制系统声音、麦克风或两者混音，成品自动保存为 MKV／MP4。
-- **网络视频**：频道列表支持分组、台标和多源切换，网络播放支持缓冲等待与自动续播；网页 HLS 或视频提取支持格式选择、下载与缓存，Windows 提供浏览器助手。`.utvbox` 影视工程支持 CatPaw JS 订阅的缓存浏览、跨站搜索、数字选集与按剧保存片头片尾跳过设置。
+- **网络视频**：频道列表支持分组、台标和多源切换，网络播放支持缓冲等待与自动续播，普通点播 HLS 支持磁盘后台预取；网页 HLS 或视频提取支持格式选择、下载与缓存，Windows 提供浏览器助手。`.utv` 影视工程（兼容旧 `.utvbox`）支持 CatPaw JS 与 JSON CMS 多来源合并、站点与推荐来源管理、跨站搜索、JSON 解析与 WebView2 网页嗅探，以及按剧跳过片头片尾。
 - **四方连续图**：提取最小循环、错位排列图案，在矩形、菱形或六边形 Tile 上分层绘制并回绕边缘。可将单张矩形或菱形图拆成独立格子、逐格或合并导出 PNG，也可保存含图层和素材库的工程，另提供独立 PS 插件。
 - **错误诊断**：共用日志记录录屏、后台任务失败和运行时错误，便于排查问题。
 - **日常与组件管理**：多页签、最近记录、文件定位与关联、深浅主题、七语言和在线更新；按需安装组件，识别运行库可选 CPU／GPU 或同时保留，支持检测与手动路径。
@@ -42,7 +42,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 - Unity 二进制序列化、未知属性编辑、节点连线编辑和 Shader 生成尚不支持；场景等预览不能完整替代 Unity 渲染。
 - PDF／Office 内置编辑、自由多轨剪辑、加密文档、宏格式和苹果办公格式尚不支持。办公文档可在 LibreOffice 中编辑，表格预览不重算公式或还原完整样式。
-- Word／演示文档预览需要 LibreOffice 和 PDFium；媒体处理、网页提取分别需要 FFmpeg、yt-dlp。组播频道需要线路提供对应信号；浏览器助手不传 Cookie，部分站点或受保护视频无法播放。影视工程需要 Node.js，暂不支持安卓 JAR、普通 JS Spider 和网页解析。
+- Word／演示文档预览需要 LibreOffice 和 PDFium；媒体处理、网页提取分别需要 FFmpeg、yt-dlp。组播频道需要线路提供对应信号；浏览器助手不传 Cookie，部分站点或受保护视频无法播放。CatPaw 影视订阅需要 Node.js，网页嗅探需要 Microsoft Edge WebView2 Runtime；暂不支持安卓 JAR 和普通 JS Spider，解析不保证所有线路可用。
 - 分层 PSD 编辑限于 8 位 RGB 像素层、组、基本蒙版与受支持的横排文字，智能对象支持移动、图层属性和栅格化，内部内容只读。只能读取合成图的智能对象文档可导出为普通图片。目录和图片浏览、ICO 兼容范围有限；图片去水印未开放，连续图不自动修补接缝；高度 Tile 暂仅支持旧工程只读预览。
 - 原位覆盖会修改源文件，撤销不是永久备份；九宫格替换前请预览或使用 `--dry-run`。
 
@@ -64,9 +64,9 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 - **Documents**: Highlight text and code; read Markdown/RTF directly with common HTML and rich-text support. Edit RTF with images and tables on Windows.
 - **Files and tables**: Preview PDFs, Office documents and common images with shared image scale modes and channel selections. Edit CSV/TSV/PSV or read XLS/XLSX/ODS, with search, copy and fixed row/column coordinates.
-- **Audio and video**: Edit and transcode multiple files, export queues or merged media, and use resumable tabbed, optionally always-on-top picture-in-picture or fullscreen playback, playlists, multiple tracks, subtitles, embedded/external audio waveforms with track switching and independent subtitle previews, GPU playback/editor previews including transparency, image sequences, display ratios and resumable or shareable projects. Subtitles support generation and language matching, offline/live translation among Chinese, English, Japanese and Korean, cached replay, unified or native ASS display, ASS/SSA/SRT/WebVTT editing, subtitle conversion, extraction in the embedded track's original format, style retention in MKV and burn-in.
+- **Audio and video**: Edit and transcode multiple files, export queues or merged media, and use resumable tabbed, multiple independent, optionally always-on-top picture-in-picture windows or fullscreen playback, video speed control, playlists, multiple tracks, subtitles, embedded/external audio waveforms with track switching and independent subtitle previews, GPU playback/editor previews including transparency, image sequences, display ratios and resumable or shareable projects. Subtitles support generation and language matching, offline/live translation among Chinese, English, Japanese and Korean, cached replay, independent playback overlays and unified or native ASS display, ASS/SSA/SRT/WebVTT editing, subtitle conversion, extraction in the embedded track's original format, style retention in MKV and burn-in.
 - **Screen recording**: On Windows, record screens, regions or a webcam, with live picture-in-picture preview. Recordings save automatically as MKV/MP4 with optional system audio, microphone audio or a mix of both.
-- **Online video**: Channel lists support groups, logos and multiple sources, with buffering and automatic resumption for network playback; webpage HLS and video extraction support format selection, downloads and caching, with a browser assistant on Windows. `.utvbox` film projects support cached CatPaw JS browsing, cross-site searching, numbered episodes and per-series intro/outro skip settings.
+- **Online video**: Channel lists support groups, logos and multiple sources, with buffering and automatic resumption for network playback and disk read-ahead for regular VOD HLS; webpage HLS and video extraction support format selection, downloads and caching, with a browser assistant on Windows. `.utv` film projects (with legacy `.utvbox` compatibility) combine CatPaw JS and JSON CMS sources, with site and recommendation-source management, cross-site search, JSON resolvers, WebView2 webpage sniffing and per-series intro/outro skipping.
 - **Seamless repeats**: Extract repeat units, offset motifs, and paint layered rectangular, diamond or hexagonal tiles with edge wrapping. Split a rectangular or diamond image into editable cells, export individual cells or the assembled PNG, or save layers and materials together in a project. A standalone Photoshop plugin is also available.
 - **Diagnostics**: Shared logs record screen recording, failed background tasks and runtime errors to help troubleshoot problems.
 - **Everyday tools and components**: Tabs, recent files, file locations and associations, light/dark themes, seven languages and updates; install components on demand, keep CPU/GPU recognition runtimes separately or together, and use detection or manual paths.
@@ -83,7 +83,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 - Unity binary serialization, editing unknown properties, node connections and Shader generation are unsupported. Previews do not fully reproduce Unity rendering.
 - Built-in PDF/Office editing, free multitrack editing, encrypted documents, macro formats and Apple office formats are unsupported. Office files can open in LibreOffice; spreadsheet previews do not recalculate formulas or reproduce full formatting.
-- Word/presentation previews require LibreOffice and PDFium; media processing and webpage extraction require FFmpeg and yt-dlp respectively. Multicast channels require a network carrying those streams. The browser assistant does not transfer cookies; some sites or protected videos may not play. Film projects require Node.js; Android JAR, ordinary JS spiders and webpage resolvers are unsupported.
+- Word/presentation previews require LibreOffice and PDFium; media processing and webpage extraction require FFmpeg and yt-dlp respectively. Multicast channels require a network carrying those streams. The browser assistant does not transfer cookies; some sites or protected videos may not play. CatPaw subscriptions require Node.js and webpage sniffing requires Microsoft Edge WebView2 Runtime. Android JAR and ordinary JS spiders are unsupported; resolving cannot guarantee every source works.
 - Layered PSD editing covers 8-bit RGB pixel layers, groups, basic masks and supported horizontal type. Smart objects support movement, layer properties and rasterization. Their contents are read-only. Smart-object documents opened as a composite can be exported as flat images. Folder/image browsing and ICO compatibility have limits. Image watermark removal is unavailable; repeat tools do not repair seams automatically. Existing raised Tile projects are read-only.
 - In-place replacement changes source files; undo is not a permanent backup. Preview nine-slice replacements first or use `--dry-run`.
 

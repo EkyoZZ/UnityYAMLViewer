@@ -128,6 +128,15 @@ fn load_preview_pixels(path: &Path) -> Result<image::RgbaImage, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tab_switch_keeps_every_detached_player_running(){
+        let mut assets=super::Assets::default();
+        let a=std::path::PathBuf::from("a.mp4");let b=std::path::PathBuf::from("b.mp4");let c=std::path::PathBuf::from("c.mp4");
+        for path in [&a,&b,&c]{assets.media.insert(path.clone(),crate::media_preview::Preview::for_network(None,false,None));}
+        assets.floating_media=vec![a.clone(),b.clone()];assets.pause_media();
+        assert!(assets.media[&a].playback_starting());assert!(assets.media[&b].playback_starting());assert!(!assets.media[&c].playback_starting());
+    }
+
     use super::*;
     #[test]
     fn channel_views_keep_color_under_zero_alpha() {
@@ -411,7 +420,7 @@ pub struct Assets {
     tvbox: crate::tvbox::Projects,
     material_graphs: HashMap<PathBuf, crate::material_graph::Preview>,
     media: HashMap<PathBuf, crate::media_preview::Preview>,
-    floating_media: Option<PathBuf>,
+    floating_media: Vec<PathBuf>,
     network_sources: HashMap<PathBuf, NetworkTab>,
     network_downloads: HashMap<(PathBuf, String), crate::remote_file::Download>,
     network_errors: HashMap<(PathBuf, String), String>,
@@ -559,9 +568,9 @@ impl Assets {
         if let Some(preview)=self.media.get_mut(path){preview.retry_missing_decoder();}
     }
     pub fn media_fullscreen(&mut self,ctx:&egui::Context,path:Option<&Path>)->bool {
-        if path.is_some() && crate::media_preview::floating::owner(ctx).as_deref()==path {
+        if path.is_some_and(|path|crate::media_preview::floating::contains(ctx,path)) {
             if ctx.input_mut(|input|input.consume_key(egui::Modifiers::NONE,egui::Key::F11)) {
-                crate::media_preview::floating::fullscreen_window(ctx);
+                crate::media_preview::floating::fullscreen_window(ctx,path.unwrap());
             }
             return false;
         }
@@ -591,27 +600,21 @@ impl Assets {
     pub fn update_rtf_editor_theme(&self, ctx: &egui::Context) { self.rtf.update_editor_theme(ctx); }
     pub fn resolve_playlist_dirty(&mut self,path:&Path,save:bool)->bool{self.playlists.resolve_dirty(path,save)}
     pub fn playlist_in_use(&self)->Vec<PathBuf>{self.playlists.in_use()}
-    pub fn pause_media(&mut self) {
-        self.playlists.pause_except(self.floating_media.as_deref());
-        for (path,tab) in &mut self.media {if Some(path.as_path())!=self.floating_media.as_deref(){tab.suspend_tab();}}
+    pub fn pause_media(&mut self) {self.pause_media_except(None);}
+    pub fn pause_media_except(&mut self,preserve:Option<&Path>) {
+        self.playlists.pause_except(&self.floating_media);
+        for (path,tab) in &mut self.media {if preserve!=Some(path.as_path())&&!self.floating_media.contains(path){tab.suspend_tab();}}
     }
-    pub fn stop_all_media(&mut self) {self.floating_media=None;for player in self.media.values_mut(){player.deactivate();}self.playlists.stop_all();}
+    pub fn stop_all_media(&mut self) {self.floating_media.clear();for player in self.media.values_mut(){player.deactivate();}self.playlists.stop_all();}
     pub fn show_floating_media(&mut self,ctx:&egui::Context) {
         for player in self.media.values_mut(){player.expire_inactive(ctx);}
         self.playlists.expire_inactive(ctx);
-        let next=crate::media_preview::floating::owner(ctx);
-        if next.is_some() && self.floating_media!=next {
-            if let Some(previous)=&self.floating_media {
-                if let Some(player)=self.media.get_mut(previous){player.deactivate();}
-                self.playlists.pause_path(previous);
-            }
-        }
-        self.floating_media=next;
-        if let Some(path)=self.floating_media.clone() {
+        self.floating_media=crate::media_preview::floating::owners(ctx);
+        for path in self.floating_media.clone() {
             if !self.media.contains_key(&path) && !self.playlists.contains(&path) {
-                crate::media_preview::floating::dismiss(ctx);
-                self.floating_media=None;
-                return;
+                crate::media_preview::floating::dismiss_path(ctx,&path);
+                self.floating_media.retain(|value|value!=&path);
+                continue;
             }
             let title=self.playlists.playback_title(&path)
                 .or_else(||self.network_sources.get(&path).map(|tab|tab.source.title.clone()))
@@ -620,17 +623,17 @@ impl Assets {
             let video_size=self.playlists.native_video_size(&path).or_else(||self.media.get(&path).and_then(crate::media_preview::Preview::native_video_size));
             crate::media_preview::floating::show(ctx,&path,&title,video_size,|ui|self.show_media_fullscreen(ui,&path));
         }
-        if let Some(path)=crate::media_preview::floating::take_pause(ctx) {
+        while let Some(path)=crate::media_preview::floating::take_pause(ctx) {
             if let Some(player)=self.media.get_mut(&path){player.pause_floating();}
             self.playlists.pause_floating(&path);
         }
-        if let Some((path,hidden,resume))=crate::media_preview::floating::take_boss_action(ctx){
+        while let Some((path,hidden,resume))=crate::media_preview::floating::take_boss_action(ctx){
             if hidden{
                 let media=self.media.get_mut(&path).is_some_and(crate::media_preview::Preview::pause_for_boss);
-                let playlist=self.playlists.pause_for_boss(&path);crate::media_preview::floating::boss_resume_state(ctx,media||playlist);
+                let playlist=self.playlists.pause_for_boss(&path);crate::media_preview::floating::boss_resume_state(ctx,&path,media||playlist);
             }else if resume{
                 if let Some(player)=self.media.get_mut(&path){player.request_playback();}
-                self.playlists.request(&path);ctx.request_repaint_of(crate::media_preview::floating::viewport());
+                self.playlists.request(&path);ctx.request_repaint_of(crate::media_preview::floating::viewport_for(&path));
             }
         }
     }
@@ -731,13 +734,27 @@ impl Assets {
         use crate::localization::tr;
         let Some(tab) = self.network_sources.get_mut(key) else { return; };
         if let Some(player)=&tab.tvbox_player{
-            if let Some(source)=player.lock().unwrap_or_else(|e|e.into_inner()).poll(ui.ctx()){
+            if let Some((source,resume))=player.lock().unwrap_or_else(|e|e.into_inner()).poll(ui.ctx()){
                 ui.ctx().data_mut(|d|{let id=egui::Id::new("tvbox_episode_titles");let mut titles=d.remove_temp::<Vec<(PathBuf,String)>>(id).unwrap_or_default();titles.push((key.to_owned(),source.title.clone()));d.insert_temp(id,titles);});
-                tab.source=source;tab.active=None;tab.tvbox_reset=true;
+                if let Some((position,playing))=resume {
+                    if let Some(preview)=self.media.get_mut(key){preview.prepare_network_resume(position,playing);}
+                }
+                tab.source=source;tab.active=None;tab.tvbox_reset=resume.is_none();
             }
         }
+        if tab.source.url.is_empty(){
+            if let Some(player)=&tab.tvbox_player{
+                if self.media.get(key).is_none_or(|preview|!preview.is_unresolved_episode()){
+                    let preview=crate::media_preview::Preview::for_unresolved_episode(self.media.get(key));self.media.insert(key.to_owned(),preview);
+                }
+                let preview=self.media.get_mut(key).unwrap();
+                player.lock().unwrap_or_else(|e|e.into_inner()).render(ui,preview,key,fullscreen);
+            }
+            return;
+        }
         let source = &mut tab.source;
-        if source.is_direct_default() {
+        // A refreshed episode has active=None: never replace its new URL with old probe variants.
+        if tab.active.is_some() && source.is_direct_default() {
             if let Some((video, audio)) = self.media.get(key).and_then(|preview| preview.network_variants()) {
                 if !video.is_empty() {
                     let first = source.selected_video;
@@ -796,6 +813,10 @@ impl Assets {
             });
             let previous = self.media.get(key);
             let preview = if tab.tvbox_reset {crate::media_preview::Preview::for_network_episode(inputs.clone(),discover,previous)}else{crate::media_preview::Preview::for_network(inputs.clone(), discover, previous)};
+            let mut preview=preview;
+            if let Some(player)=&tab.tvbox_player {
+                if let Some(position)=player.lock().unwrap_or_else(|e|e.into_inner()).take_initial_resume(){preview.prepare_network_resume(position,true);}
+            }
             tab.tvbox_reset=false;
             self.media.insert(key.to_owned(), preview);
             tab.active = Some(identity);
@@ -815,13 +836,18 @@ impl Assets {
                         .on_hover_text(tr("打开文件所在目录")).clicked() {
                         if let Err(error) = reveal_file(&path) { self.network_errors.insert(job_key.clone(), error.to_string()); }
                     }
-                } else if ui.add_enabled(!discover && preview.playlist_duration().is_some(), egui::Button::new(tr("缓存到本地"))).clicked() {
+                } else if preview.playlist_duration().is_some_and(|duration|duration.is_finite()&&duration>0.0) && ui.add_enabled(!discover, egui::Button::new(tr("缓存到本地"))).clicked() {
                     self.network_errors.remove(&job_key);
                     self.network_downloads.insert(job_key.clone(), crate::remote_file::Download::start(
                         ui.ctx(), format!("{} · {}", source.title, source.video[source.selected_video].label),
                         source.url.clone(), selection.clone(), inputs.unwrap(), preview.playlist_duration().unwrap_or_default()));
                     ui.ctx().request_repaint();
                 }
+                let address = preview.playback_address(&path);
+                if ui.link(tr("播放地址")).on_hover_text(&address).clicked() {
+                    ui.ctx().copy_text(address);
+                }
+                preview.error_controls(ui,&path);
                 for (track, label) in [
                     (crate::network_video::Track::Video, "视频已缓存"),
                     (crate::network_video::Track::Audio, "音频已缓存"),

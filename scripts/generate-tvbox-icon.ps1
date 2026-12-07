@@ -86,7 +86,7 @@ $image.Dispose()
 $font = [Drawing.Font]::new('Segoe UI',13)
 foreach ($offset in @(0,320)) {
     $brush = [Drawing.SolidBrush]::new($(if($offset -eq 0){Color '#26324a'}else{Color '#eaf4ff'}))
-    $canvas.DrawString('.utvbox',$font,$brush,$offset+118,232)
+    $canvas.DrawString('.utv',$font,$brush,$offset+118,232)
     $brush.Dispose()
     $x = $offset+70
     foreach ($size in @(16,24,32,48)) {

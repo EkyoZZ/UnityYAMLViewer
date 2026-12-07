@@ -1,4 +1,4 @@
-//! Tab-owned .utvbox projects. Only CatPaw Node subscriptions are executed.
+//! Tab-owned .utv projects with legacy .utvbox compatibility. Only CatPaw Node subscriptions are executed.
 use crate::localization::tr;
 use eframe::egui;
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,12 @@ mod aggregate;
 mod catalog_cache;
 mod episodes;
 mod runtime;
+mod posters;
+mod subscriptions;
+mod cms;
+mod parser;
+mod settings;
+use posters::Posters;
 mod search;
 mod stations;
 pub(crate) use episodes::Player as EpisodePlayer;
@@ -36,9 +42,15 @@ pub(crate) struct ServiceLease {
     _inner: Arc<runtime::Service>,
 }
 
+fn activate_library_tab(ctx:&egui::Context,path:&Path,site:&str,movie:&str)->bool{
+    let key=episodes::tab_key(path,&episodes::key(site,movie));
+    let open=ctx.data(|data|data.get_temp::<Vec<PathBuf>>(egui::Id::new("tvbox_open_playback_tabs"))).unwrap_or_default();
+    if !open.contains(&key){return false;}
+    ctx.data_mut(|data|data.insert_temp(egui::Id::new("tvbox_activate_playback_tab"),key));true
+}
 pub fn is_project(path: &Path) -> bool {
     path.extension()
-        .is_some_and(|v| v.eq_ignore_ascii_case("utvbox"))
+        .is_some_and(|v| v.eq_ignore_ascii_case("utv") || v.eq_ignore_ascii_case("utvbox"))
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -48,6 +60,9 @@ struct Document {
     schema_version: u32,
     title: String,
     source: String,
+    #[serde(default)] subscriptions:Vec<subscriptions::Subscription>,
+    #[serde(default)] subscriptions_initialized:bool,
+    #[serde(default)] site_enabled:HashMap<String,bool>,
     #[serde(default)]
     resolved: String,
     #[serde(default)]
@@ -62,10 +77,13 @@ struct Document {
     search: bool,
     #[serde(default)]
     search_history: Vec<String>,
+    #[serde(default)] recommendation_source:String,
     #[serde(default)]
     last_browse: Option<BrowseState>,
     #[serde(default)]
     favorites: Vec<SavedMovie>,
+    #[serde(default="history_section")]
+    library_section:u8,
     #[serde(default)]
     history: Vec<SavedMovie>,
     #[serde(default)]
@@ -80,6 +98,7 @@ impl Default for Document {
             schema_version: 1,
             title: "TvBox".into(),
             source: String::new(),
+            subscriptions:Vec::new(),subscriptions_initialized:true,site_enabled:HashMap::new(),
             resolved: String::new(),
             site: String::new(),
             category: String::new(),
@@ -87,14 +106,17 @@ impl Default for Document {
             query: String::new(),
             search: false,
             search_history: Vec::new(),
+            recommendation_source:String::new(),
             last_browse: None,
             favorites: Vec::new(),
+            library_section:2,
             history: Vec::new(),
             episodes: HashMap::new(),
             site_cache: HashMap::new(),
         }
     }
 }
+fn history_section()->u8{2}
 fn first_page() -> u32 {
     1
 }
@@ -109,6 +131,7 @@ struct SavedMovie {
 struct Movie {
     #[serde(default, rename = "_utvbox_recommendation")]
     recommendation: bool,
+    #[serde(default,rename="_utvbox_feed_site")] feed_site:String,
     #[serde(default, deserialize_with = "string_value")]
     vod_id: String,
     #[serde(default, deserialize_with = "string_value")]
@@ -145,6 +168,9 @@ fn string_value<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Err
             .unwrap_or_else(|| value.to_string())
     })
 }
+#[derive(Clone,Copy,Default,Serialize,Deserialize,PartialEq,Eq)]
+#[serde(rename_all="snake_case")]
+enum SiteKind {#[default] CatPaw,Cms}
 #[derive(Clone, Default)]
 struct Site {
     key: String,
@@ -153,8 +179,20 @@ struct Site {
     ext: Value,
     searchable: bool,
     retained: bool,
+    enabled:bool,
+    subscription:String,
+    source_url:String,
+    lease:Option<ServiceLease>,
+    kind:SiteKind,
+    parsing: Value,
 }
-fn sites(config: &Value, base: &str) -> Result<Vec<Site>, String> {
+impl Site {
+    fn initialize(&self,seconds:u64)->Result<(),String>{if self.kind==SiteKind::Cms{Ok(())}else{runtime::initialize_timeout(&self.api,&self.ext,seconds)}}
+    fn request(&self,route:&str,body:&Value,seconds:u64)->Result<Value,String>{if self.kind==SiteKind::Cms{cms::request(self,route,body,seconds)}else{runtime::request_timeout(&self.api,route,body,seconds)}}
+}
+#[cfg(test)]
+fn sites(config:&Value,base:&str)->Result<Vec<Site>,String>{parse_sites(config,base,false)}
+fn parse_sites(config: &Value, base: &str,include_disabled:bool) -> Result<Vec<Site>, String> {
     let items = config
         .pointer("/video/sites")
         .and_then(Value::as_array)
@@ -162,7 +200,7 @@ fn sites(config: &Value, base: &str) -> Result<Vec<Site>, String> {
     let base = reqwest::Url::parse(base).map_err(|e| e.to_string())?;
     let mut output = Vec::new();
     for item in items.iter().take(2000) {
-        if item["enable"] == false || item["enable"] == 0 {
+        if !include_disabled&&(item["enable"] == false || item["enable"] == 0) {
             continue;
         }
         let Some(api) = item["api"].as_str() else {
@@ -187,9 +225,12 @@ fn sites(config: &Value, base: &str) -> Result<Vec<Site>, String> {
                     value != false && value != 0 && value != "0" && value != "false"
                 }),
             retained: false,
+            parsing: parser::configuration(config,item),
+            enabled:item["enable"]!=false&&item["enable"]!=0,
+            ..Default::default()
         });
     }
-    if output.is_empty() {
+    if output.is_empty()&&!include_disabled {
         return Err("没有可用的 CatPaw 站点".into());
     }
     Ok(output)
@@ -271,10 +312,10 @@ fn save(path: &Path, doc: &Document, expected: Option<&[u8]>) -> Result<Vec<u8>,
 }
 pub fn create() -> Option<PathBuf> {
     let mut path = rfd::FileDialog::new()
-        .set_file_name("TvBox.utvbox")
-        .add_filter("UTVBox", &["utvbox"])
+        .set_file_name("TvBox.utv")
+        .add_filter("UTV", &["utv"])
         .save_file()?;
-    path.set_extension("utvbox");
+    path.set_extension("utv");
     let doc = Document::default();
     match save(&path, &doc, None) {
         Ok(_) => Some(path),
@@ -290,11 +331,10 @@ pub fn create() -> Option<PathBuf> {
 }
 
 enum Event {
-    Started(runtime::Service, Vec<Site>, Value, BrowseState, String),
+    Started(subscriptions::Loaded, Result<Value,String>, BrowseState),
     Content(Value, BrowseState),
     More(Value, BrowseState),
-    Detail(Value),
-    Play(Value, String, EpisodePlayer),
+    Detail(String,Value),
     Installed,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -321,32 +361,51 @@ fn movie_key(movie: &Movie) -> String {
 fn recommendation_site(site: &Site) -> bool {
     reqwest::Url::parse(&site.api).is_ok_and(|url| url.path().starts_with("/spider/douban/"))
 }
+fn recommendation_source(sites:&[Site],current:&str,preference:&str)->Option<Site>{
+    let current_site=||sites.iter().find(|site|site.key==current).cloned();
+    if preference=="@current"{return current_site();}
+    if !preference.is_empty(){return sites.iter().find(|site|site.key==preference).cloned().or_else(current_site);}
+    sites.iter().find(|site|!site.retained&&recommendation_site(site)).cloned().or_else(current_site)
+}
 fn homepage(
     site: &Site,
     sites: &[Site],
     state: &BrowseState,
     initialize: bool,
+    preference:&str,
 ) -> Result<Value, String> {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let mut value = fetch_content_until(site, state, true, initialize, deadline)?;
-    if let Some(recommendations) = sites
-        .iter()
-        .find(|entry| !entry.retained && recommendation_site(entry))
-    {
-        if recommendations.key != site.key {
-            if let Ok(feed) = fetch_content_until(recommendations, state, true, true, deadline) {
-                if feed["list"].as_array().is_some_and(|list| !list.is_empty()) {
-                    value["list"] = feed["list"].clone();
-                }
-            }
+    let deadline=std::time::Instant::now()+std::time::Duration::from_secs(60);
+    homepage_with(site,sites,preference,|source,first|fetch_content_until(source,state,true,first,deadline),initialize)
+}
+fn clean_home_list(value:&mut Value){
+    if let Some(list)=value["list"].as_array_mut(){list.retain(|movie|movie["vod_id"]!="config-center"&&movie["vod_name"]!="扫码配置");}
+}
+fn home_has_movies(value:&Value)->bool{value["list"].as_array().is_some_and(|list|!list.is_empty())}
+fn homepage_with(site:&Site,sites:&[Site],preference:&str,mut fetch:impl FnMut(&Site,bool)->Result<Value,String>,initialize:bool)->Result<Value,String>{
+    let original=fetch(site,initialize);let original_error=original.as_ref().err().cloned();
+    let mut value=original.unwrap_or_else(|_|json!({"class":[],"list":[]}));clean_home_list(&mut value);
+    let mut tried=HashSet::from([site.key.clone()]);
+    if let Some(source)=recommendation_source(sites,&site.key,preference){
+        if tried.insert(source.key.clone()) {if let Ok(mut feed)=fetch(&source,true){
+            clean_home_list(&mut feed);if home_has_movies(&feed){merge_home_feed(&mut value,feed,&source.key);}
+        }}
+    }
+    // Follow-site is a preference, not a request to leave an empty home blank.
+    if preference=="@current"&&!home_has_movies(&value){
+        if let Some(source)=recommendation_source(sites,&site.key,""){
+            if tried.insert(source.key.clone()){if let Ok(mut feed)=fetch(&source,true){
+                clean_home_list(&mut feed);if home_has_movies(&feed){merge_home_feed(&mut value,feed,&source.key);}
+            }}
         }
     }
-    if let Some(list) = value["list"].as_array_mut() {
-        list.retain(|movie| movie["vod_id"] != "config-center" && movie["vod_name"] != "扫码配置");
-    }
-    value["pagecount"] = json!(1);
-    Ok(value)
+    if !home_has_movies(&value){if let Some(error)=original_error{return Err(error);}}
+    value["pagecount"]=json!(1);Ok(value)
 }
+fn merge_home_feed(value:&mut Value,feed:Value,site:&str){
+    value["list"]=feed["list"].clone();
+    if let Some(list)=value["list"].as_array_mut(){for movie in list{movie["_utvbox_feed_site"]=json!(site);}}
+}
+
 fn fetch_content(
     site: &Site,
     state: &BrowseState,
@@ -376,7 +435,7 @@ fn fetch_content_until(
         Ok((left.as_secs_f64().ceil() as u64).min(25))
     };
     if initialize {
-        runtime::initialize_timeout(&site.api, &site.ext, remaining()?)?;
+        site.initialize(remaining()?)?;
     }
     let (route, body) = if home {
         ("home", json!({"filter":true}))
@@ -391,14 +450,14 @@ fn fetch_content_until(
             json!({"id":state.category,"tid":state.category,"page":state.page.to_string(),"pg":state.page.to_string(),"filter":false,"filters":{},"extend":{}}),
         )
     };
-    let mut value = runtime::request_timeout(&site.api, route, &body, remaining()?)?;
+    let mut value = site.request(route, &body, remaining()?)?;
     if home {
         if value["class"].as_array().is_none() {
             value["class"] = json!([]);
         }
         if value["list"].as_array().is_none_or(|v| v.is_empty()) {
             if let Ok(videos) = remaining().and_then(|seconds| {
-                runtime::request_timeout(&site.api, "homeVideo", &json!({}), seconds)
+                site.request("homeVideo", &json!({}), seconds)
             }) {
                 value["list"] = videos["list"].clone();
             }
@@ -459,6 +518,25 @@ fn apply_favorite(doc: &mut Document, change: Option<&(SavedMovie, bool)>) {
         doc.favorites.truncate(1000);
     }
 }
+fn description_ui(ui:&mut egui::Ui,text:&str,expanded:&mut bool){
+    if text.trim().is_empty(){return;}
+    let font=egui::TextStyle::Body.resolve(ui.style());let color=ui.visuals().text_color();
+    let label=tr(if *expanded{"收起"}else{"展开"});
+    let button_width=ui.painter().layout_no_wrap(label.to_owned(),egui::TextStyle::Button.resolve(ui.style()),color).size().x+ui.spacing().button_padding.x*2.0;
+    let gap=ui.spacing().item_spacing.x;let width=(ui.available_width()-button_width-gap).max(1.0);
+    let mut job=egui::text::LayoutJob::simple(text.to_owned(),font,color,width);job.wrap.max_rows=3;
+    let collapsed=ui.painter().layout_job(job.clone());
+    if !collapsed.elided{ui.label(text);return;}
+    let galley=if *expanded{job.wrap.max_rows=usize::MAX;ui.painter().layout_job(job)}else{collapsed};
+    let height=(galley.size().y+4.0).max(ui.spacing().interact_size.y);
+    let (rect,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),height),egui::Sense::hover());
+    if let Some(row)=galley.rows.last(){
+        let center=rect.min+egui::vec2(row.rect.right()+gap+button_width/2.0,row.rect.center().y+2.0);
+        let button=egui::Rect::from_center_size(center,egui::vec2(button_width,ui.spacing().interact_size.y));
+        if ui.put(button,egui::Button::new(label).frame(false)).clicked(){*expanded=!*expanded;}
+    }
+    ui.painter().galley(rect.min+egui::vec2(0.0,2.0),galley,color);
+}
 fn poster_uv(image: egui::Vec2, bounds: egui::Vec2) -> egui::Rect {
     let scale = (bounds.x / image.x.max(1.0)).max(bounds.y / image.y.max(1.0));
     let fraction = bounds / (image * scale);
@@ -512,79 +590,6 @@ struct Pending {
 impl Drop for Pending {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
-    }
-}
-struct Posters {
-    images: HashMap<String, Option<egui::TextureHandle>>,
-    usage: HashMap<String, u64>,
-    sequence: u64,
-    tx: mpsc::Sender<(String, Option<egui::ColorImage>)>,
-    rx: mpsc::Receiver<(String, Option<egui::ColorImage>)>,
-    active: usize,
-}
-impl Default for Posters {
-    fn default() -> Self {
-        let (tx, rx) = mpsc::channel();
-        Self {
-            images: HashMap::new(),
-            usage: HashMap::new(),
-            sequence: 0,
-            tx,
-            rx,
-            active: 0,
-        }
-    }
-}
-impl Posters {
-    fn poll(&mut self, ctx: &egui::Context) {
-        while let Ok((url, image)) = self.rx.try_recv() {
-            self.active = self.active.saturating_sub(1);
-            if self.images.contains_key(&url) {
-                self.images.insert(
-                    url,
-                    image.map(|image| {
-                        ctx.load_texture("utvbox_poster", image, egui::TextureOptions::LINEAR)
-                    }),
-                );
-            }
-        }
-    }
-    fn prune(&mut self) {
-        if self.images.len() > 200 {
-            self.images.clear();
-            self.usage.clear();
-        }
-    }
-    fn get(&mut self, ctx: &egui::Context, url: &str) -> Option<&egui::TextureHandle> {
-        self.sequence = self.sequence.wrapping_add(1);
-        if self.images.contains_key(url) {
-            self.usage.insert(url.into(), self.sequence);
-        }
-        if !url.is_empty() && !self.images.contains_key(url) && self.active < 4 {
-            if self.images.len() >= 200 {
-                if let Some(oldest) = self
-                    .usage
-                    .iter()
-                    .min_by_key(|(_, age)| *age)
-                    .map(|(key, _)| key.clone())
-                {
-                    self.images.remove(&oldest);
-                    self.usage.remove(&oldest);
-                }
-            }
-            self.images.insert(url.into(), None);
-            self.usage.insert(url.into(), self.sequence);
-            self.active += 1;
-            let url = url.to_owned();
-            let tx = self.tx.clone();
-            let ctx = ctx.clone();
-            std::thread::spawn(move || {
-                let image = runtime::poster(&url).ok();
-                let _ = tx.send((url, image));
-                ctx.request_repaint();
-            });
-        }
-        self.images.get(url).and_then(Option::as_ref)
     }
 }
 #[derive(Default)]
@@ -678,17 +683,26 @@ struct Project {
     title_editing: bool,
     title_focus: bool,
     title_input: String,
-    source_input: String,
+    services:HashMap<String,ServiceLease>,
+    all_sites:Vec<Site>,
+    subscription_status:HashMap<String,String>,
+    settings_reload:Option<std::time::Instant>,
+    settings_filter:String,
+    recommendation_reload:bool,
     node: Option<PathBuf>,
     page: u32,
     pages: u32,
     category: String,
     classes: Vec<(String, String)>,
     list: Vec<Movie>,
-    detail: Option<Movie>,
+    detail_tab:Option<(String,Movie)>,
+    description_expanded:bool,
+    library_resume: Option<(String,String)>,
     query: String,
+    search_input:String,
     search: bool,
     section: u8,
+    library_section:u8,
     browse_return: Option<BrowseState>,
     search_return: Option<BrowseState>,
     error: String,
@@ -715,12 +729,20 @@ struct Project {
 }
 impl Project {
     fn load(path: &Path) -> Result<Self, String> {
-        let (doc, disk) = read(path)?;
-        let source_input = doc.source.clone();
-        let category = doc.category.clone();
-        let page = doc.page.clamp(1, 100000);
-        let query = doc.query.clone();
-        let search = doc.search;
+        let (mut doc, disk) = read(path)?;
+        subscriptions::migrate(&mut doc);
+        // Browsing is transient; reopening a project always starts at home.
+        doc.category.clear();
+        doc.page = 1;
+        doc.query.clear();
+        doc.search = false;
+        doc.last_browse = None;
+        let library_section=if doc.library_section==1{1}else{2};
+        doc.library_section=library_section;
+        let category = String::new();
+        let page = 1;
+        let query = String::new();
+        let search = false;
         let shown = BrowseState {
             site: doc.site.clone(),
             category: category.clone(),
@@ -741,17 +763,20 @@ impl Project {
             title_editing: false,
             title_focus: false,
             title_input: String::new(),
-            source_input,
+            services:HashMap::new(),all_sites:Vec::new(),subscription_status:HashMap::new(),settings_reload:None,settings_filter:String::new(),recommendation_reload:false,
             node: runtime::node_path(),
             page,
             pages: 1,
             category,
             classes: Vec::new(),
             list: Vec::new(),
-            detail: None,
+            detail_tab:None,description_expanded:false,
+            library_resume: None,
+            search_input:String::new(),
             query,
             search,
             section: 0,
+            library_section,
             browse_return: None,
             search_return: None,
             error: String::new(),
@@ -788,13 +813,10 @@ impl Project {
             }
             chunks.insert(self.shown.page, self.list.clone());
         }
+        let source_site=self.sites.iter().find(|site|site.key==self.shown.site);
         Some(catalog_cache::Snapshot {
-            source: self.doc.source.clone(),
-            base: self
-                .service
-                .as_ref()
-                .map(|service| service._inner.base.clone())
-                .unwrap_or_default(),
+            source:source_site.map(|site|site.source_url.clone()).filter(|source|!source.is_empty()).unwrap_or_else(||self.doc.source.clone()),
+            base:source_site.and_then(|site|site.lease.clone()).or_else(||self.service.clone()).map(|service|service._inner.base.clone()).unwrap_or_default(),
             state: self.shown.clone(),
             classes: self.classes.clone(),
             total_pages: self.pages,
@@ -808,7 +830,7 @@ impl Project {
         }
     }
     fn restore_catalog(&mut self, mut snapshot: catalog_cache::Snapshot) {
-        if let Some(service) = &self.service {
+        if let Some(service)=self.sites.iter().find(|site|site.key==snapshot.state.site).and_then(|site|site.lease.as_ref()).or(self.service.as_ref()){
             snapshot.rebase(&service._inner.base);
         }
         self.apply_state(&snapshot.state);
@@ -819,7 +841,7 @@ impl Project {
         self.catalog_pages = snapshot.chunks;
         self.catalog_scroll = snapshot.scroll;
         self.restore_scroll = Some(snapshot.scroll);
-        self.detail = None;
+
         self.more = None;
         self.more_blocked = false;
         self.doc.category = self.category.clone();
@@ -842,6 +864,19 @@ impl Project {
         self.status_error.clear();
         let path = self.project_path.clone();
         self.persist(&path);
+    }
+    fn remove_library_entry(&mut self,path:&Path,site:&str,id:&str,favorite:bool)->bool {
+        let mut updated=self.doc.clone();
+        let entries=if favorite{&mut updated.favorites}else{&mut updated.history};
+        entries.retain(|entry|!(entry.site==site && entry.movie.vod_id==id));
+        match save(path,&updated,Some(&self.disk)) {
+            Ok(bytes)=>{
+                self.doc=updated;self.disk=bytes;
+                if favorite {if let Some(preferences)=self.doc.episodes.get(&episodes::key(site,id)){preferences.lock().unwrap_or_else(|e|e.into_inner()).favorite=false;}}
+                true
+            }
+            Err(error)=>{crate::error_log::error("tvbox/library/delete",&error);self.error=error;false}
+        }
     }
     fn persist(&mut self, path: &Path) {
         match save(path, &self.doc, Some(&self.disk)) {
@@ -882,7 +917,7 @@ impl Project {
         });
     }
     fn start(&mut self, ctx: &egui::Context, path: &Path) {
-        self.start_source(ctx, path, self.doc.source.clone());
+        self.start_subscriptions(ctx,path,None);
     }
     fn state(&self) -> BrowseState {
         BrowseState {
@@ -900,114 +935,48 @@ impl Project {
         self.query = state.query.clone();
         self.search = state.search;
     }
-    fn start_source(&mut self, ctx: &egui::Context, path: &Path, source: String) {
-        if source.is_empty() {
-            self.editing = true;
-            self.section = 3;
-            return;
+    fn start_subscriptions(&mut self,ctx:&egui::Context,path:&Path,refresh:Option<String>){
+        self.settings_reload=None;
+        if !self.doc.subscriptions.iter().any(|source|source.enabled&&!source.source.is_empty()){
+            self.pending=None;self.more=None;self.aggregate.close();self.sites.clear();self.all_sites.clear();self.services.clear();self.service=None;self.list.clear();self.status_error.clear();self.error.clear();
+            if self.doc.subscriptions.is_empty(){self.editing=true;self.section=3;}return;
         }
-        let Some(node) = self.node.clone() else {
-            self.editing = true;
-            self.error = tr("请先下载或选择 Node.js 组件").into();
-            return;
-        };
-        let mut state = self.state();
-        if source != self.doc.source {
-            state.site.clear();
-            state.category.clear();
-            state.page = 1;
-            state.search = false;
-            state.query.clear();
-        }
-        let previous = self
-            .doc
-            .site_cache
-            .get(&source)
-            .cloned()
-            .unwrap_or_else(|| {
-                if source == self.doc.source {
-                    self.service
-                        .as_ref()
-                        .map(|service| stations::snapshot(&self.sites, &service._inner.base))
-                        .unwrap_or_default()
-                } else {
-                    Vec::new()
-                }
-            });
-        let path = path.to_owned();
-        let (progress, phases) = mpsc::channel();
-        self.job(ctx, "正在检查订阅更新…", move |cancel| {
-            let report = |stage: &str| {
-                let _ = progress.send(stage.to_owned());
-            };
-            let service = runtime::Service::start(&source, &path, &node, &cancel, &report)?;
-            report("正在读取站点列表…");
-            let config = runtime::config(&service)?;
-            let fresh = match sites(&config, &service.base) {
-                Ok(sites) => sites,
-                Err(error) => {
-                    if !previous.is_empty()
-                        && config.pointer("/video/sites").is_some_and(Value::is_array)
-                    {
-                        Vec::new()
-                    } else {
-                        return Err(error);
+        let needs_node=self.doc.subscriptions.iter().any(|source|source.enabled&&source.kind!="cms"&&!source.source.is_empty());
+        if needs_node&&self.node.is_none(){self.editing=true;self.section=3;self.error=tr("请先下载或选择 Node.js 组件").into();return;}
+        let node=self.node.clone().unwrap_or_default();
+        self.remember_catalog();
+        let doc=self.doc.clone();let existing=self.services.clone();let path=path.to_owned();let mut state=self.state();
+        let (progress,phases)=mpsc::channel();
+        let count=doc.subscriptions.iter().filter(|source|source.enabled).count();
+        self.job(ctx,"正在检查订阅更新…",move|cancel|{
+            let report=|stage:&str|{let _=progress.send(stage.to_owned());};
+            let loaded=subscriptions::load(&doc,&existing,refresh.as_deref(),&path,&node,&cancel,&report)?;
+            let mut value=Ok(json!({"list":[]}));
+            if !loaded.sites.is_empty(){
+                let selected=loaded.sites.iter().position(|site|site.key==state.site).unwrap_or(0);
+                let site=&loaded.sites[selected];
+                if state.site!=site.key{state.site=site.key.clone();state.category.clear();state.page=1;state.search=false;}
+                report("正在加载站点内容…");
+                let home=homepage(site,&loaded.sites,&state,true,&doc.recommendation_source);
+                match home {
+                    Ok(home)=>{
+                        value=if !state.category.is_empty()&&!state.search{
+                            fetch_content(site,&state,false,false).map(|mut page|{page["class"]=home["class"].clone();page})
+                        }else{Ok(home)};
                     }
+                    Err(error)=>{value=Err(error);}
                 }
-            };
-            let sites = stations::merge(&previous, fresh, &service.base);
-            if sites.is_empty() {
-                return Err(tr("没有可用的 CatPaw 站点").into());
-            }
-            let mut index = sites
-                .iter()
-                .position(|site| site.key == state.site)
-                .unwrap_or_else(|| sites.iter().position(|site| !site.retained).unwrap_or(0));
-            if sites[index].key != state.site {
-                state.site = sites[index].key.clone();
-                state.category.clear();
-                state.page = 1;
-                state.search = false;
-            }
-            report("正在加载站点内容…");
-            let home = match homepage(&sites[index], &sites, &state, true) {
-                Ok(value) => value,
-                Err(error) => {
-                    if !sites[index].retained {
-                        return Err(error);
-                    }
-                    let Some(fallback) = sites.iter().position(|site| !site.retained) else {
-                        return Err(error);
-                    };
-                    index = fallback;
-                    state.site = sites[index].key.clone();
-                    state.category.clear();
-                    state.page = 1;
-                    state.search = false;
-                    homepage(&sites[index], &sites, &state, true)?
-                }
-            };
-            let selected = &sites[index];
-            let value = if !state.category.is_empty() && !state.search {
-                let mut value = fetch_content(selected, &state, false, false)?;
-                value["class"] = home["class"].clone();
-                for field in ["hot_search", "hotSearch", "search_hot", "hot"] {
-                    if let Some(hot) = home.get(field) {
-                        value[field] = hot.clone();
-                    }
-                }
-                value
-            } else {
-                home
-            };
-            Ok(Event::Started(service, sites, value, state, source))
+            }else{state.site.clear();state.category.clear();state.page=1;state.search=false;}
+            Ok(Event::Started(loaded,value,state))
         });
-        self.progress = Some(phases);
+        if let Some(pending)=&mut self.pending{pending.deadline=Some(std::time::Instant::now()+std::time::Duration::from_secs((count.div_ceil(3).max(1)*60) as u64));}
+        self.progress=Some(phases);
     }
     fn selected(&self) -> Option<Site> {
         self.sites.iter().find(|s| s.key == self.doc.site).cloned()
     }
     fn content(&mut self, ctx: &egui::Context, home: bool) {
+        if home{self.recommendation_reload=false;}
         self.more = None;
         let Some(site) = self.selected() else {
             return;
@@ -1015,7 +984,7 @@ impl Project {
         let mut state = self.state();
         let previous = self.catalog_snapshot();
         self.remember_catalog();
-        let cached = self.catalog_cache.get(&self.doc.source, &state);
+        let cached = self.catalog_cache.get(if site.source_url.is_empty(){&self.doc.source}else{&site.source_url}, &state);
         let hit = cached.is_some();
         if let Some(snapshot) = cached {
             state.page = snapshot.chunks.keys().next().copied().unwrap_or(1);
@@ -1025,11 +994,11 @@ impl Project {
             self.query = state.query.clone();
         }
         let initialize = !self.initialized.contains(&site.key);
-        let sites = self.sites.clone();
+        let sites = self.sites.clone();let preference=self.doc.recommendation_source.clone();
         self.job(ctx, "正在加载站点内容…", move |_cancel| {
             Ok(Event::Content(
                 if home {
-                    homepage(&site, &sites, &state, initialize)?
+                    homepage(&site, &sites, &state, initialize,&preference)?
                 } else {
                     fetch_content(&site, &state, false, initialize)?
                 },
@@ -1064,7 +1033,8 @@ impl Project {
         self.doc.search_history.insert(0, query.clone());
         self.doc.search_history.truncate(20);
         self.persist(path);
-        self.query = query.clone();
+        if self.section==0 {self.browse_return=Some(self.state());}
+        self.query = query.clone();self.search_input=query.clone();self.search=true;self.section=5;
         self.error.clear();
         self.status_error.clear();
         self.aggregate.start(
@@ -1075,34 +1045,11 @@ impl Project {
             self.service.clone(),
         );
     }
-    fn exit_search(&mut self, ctx: &egui::Context, path: &Path) {
-        self.aggregate.close();
-        self.pending = None;
-        self.more = None;
-        self.detail = None;
-        self.section = 0;
-        let cached = self.search_return.take();
-        let restore = cached
-            .clone()
-            .or_else(|| self.doc.last_browse.clone())
-            .unwrap_or_else(|| BrowseState {
-                site: self.doc.site.clone(),
-                category: String::new(),
-                page: 1,
-                query: String::new(),
-                search: false,
-            });
-        self.apply_state(&restore);
-        self.search = false;
-        self.shown = self.state();
-        self.doc.category = self.category.clone();
-        self.doc.page = self.page;
-        self.doc.search = false;
-        self.doc.query = self.query.clone();
-        self.persist(path);
-        if cached.is_none() {
-            self.content(ctx, self.category.is_empty());
-        }
+    fn clear_current_search(&mut self,ctx:&egui::Context,path:&Path) {
+        self.aggregate.close();self.pending=None;self.more=None;
+        if let Some(state)=self.search_return.take().or_else(||self.doc.last_browse.clone()){self.apply_state(&state);self.shown=self.state();}
+        self.search=false;self.query.clear();self.search_input.clear();self.doc.query.clear();self.doc.search=false;
+        self.persist(path);ctx.request_repaint();
     }
     fn load_more(&mut self, ctx: &egui::Context) {
         if self.pending.is_some()
@@ -1139,6 +1086,15 @@ impl Project {
             ctx.request_repaint();
         });
     }
+    fn select_section(&mut self,section:u8){
+        if self.library_resume.take().is_some(){self.pending=None;}
+        if self.section==0&&section!=0{self.browse_return=Some(self.state());}
+        let returning=self.section!=0&&section==0;
+        self.section=if section==1{self.library_section}else{section};
+        self.editing=section==3;
+        if section==5 {self.pending=None;self.more=None;self.query=self.search_input.clone();self.search=self.aggregate.active;}
+        if returning {self.pending=None;if let Some(state)=self.browse_return.take(){self.apply_state(&state);}}
+    }
     fn item_count(&self, aggregate: bool) -> usize {
         match self.section {
             1 => self.doc.favorites.len(),
@@ -1163,27 +1119,23 @@ impl Project {
             _ => self
                 .list
                 .get(index)
-                .map(|movie| (self.doc.site.clone(), movie.clone())),
+                .map(|movie| (if movie.feed_site.is_empty(){self.doc.site.clone()}else{movie.feed_site.clone()}, movie.clone())),
         }
     }
-    fn open_movie(&mut self, ctx: &egui::Context, path: &Path, movie: Movie) {
+    fn open_movie(&mut self, ctx: &egui::Context, path: &Path, site_key:&str,movie: Movie) {
         if movie.recommendation || movie.vod_id.starts_with("msearch:") {
             self.search_query(ctx, path, movie.vod_name.clone());
             return;
         }
-        let Some(site) = self.selected() else {
+        let Some(site) = self.sites.iter().find(|site|site.key==site_key).cloned() else {
             return;
         };
         let initialize = !self.initialized.contains(&site.key);
         self.job(ctx, "正在加载影片详情…", move |_cancel| {
             if initialize {
-                runtime::initialize(&site.api, &site.ext)?;
+                site.initialize(25)?;
             }
-            Ok(Event::Detail(runtime::request(
-                &site.api,
-                "detail",
-                &json!({"id":movie.vod_id,"ids":[movie.vod_id]}),
-            )?))
+            Ok(Event::Detail(site.key.clone(),site.request("detail",&json!({"id":movie.vod_id,"ids":[movie.vod_id]}),25)?))
         });
     }
     fn update_failed(&mut self, error: String) {
@@ -1197,9 +1149,8 @@ impl Project {
     }
     fn commit_content(&mut self, value: &Value, path: &Path) -> Result<(), String> {
         let list = movies(value)?;
-        self.aggregate.close();
-        self.suggestions.update(&self.doc.site, value);
-        self.detail = None;
+        if recommendation_source(&self.sites,&self.doc.site,&self.doc.recommendation_source).is_some_and(|site|site.key==self.doc.site){self.suggestions.update(&self.doc.site,value);}
+
         self.initialized.insert(self.doc.site.clone());
         self.posters.prune();
         if self.refreshing_cache && list.is_empty() && !self.list.is_empty() {
@@ -1380,6 +1331,7 @@ impl Project {
         self.phase_started = None;
         match event {
             Err(e) => {
+                self.library_resume=None;
                 self.request_failed(e);
                 if !updating {
                     self.notice = if self.refreshing_cache {
@@ -1396,46 +1348,30 @@ impl Project {
                 self.node = runtime::node_path();
                 self.start(ui.ctx(), path);
             }
-            Ok(Event::Started(service, sites, value, state, source)) => {
-                if service.offline && self.service.is_some() {
-                    self.notice = "更新失败".into();
-                    self.status_error = tr("订阅更新失败，正在使用上次可用缓存").into();
-                    return;
-                }
-                self.apply_state(&state);
+            Ok(Event::Started(loaded,value,state))=>{
+                self.aggregate.close();
                 self.suggestions.reset();
-                self.doc.source = source;
-                self.doc.resolved = service.resolved.clone();
-                self.doc.site_cache.insert(
-                    self.doc.source.clone(),
-                    stations::snapshot(&sites, &service.base),
-                );
-                self.notice = if service.offline {
-                    "更新失败"
-                } else {
-                    "订阅已更新"
-                }
-                .into();
-                self.status_error = if service.offline {
-                    tr("订阅更新失败，正在使用上次可用缓存").into()
-                } else {
-                    String::new()
-                };
-                self.service = Some(ServiceLease {
-                    _inner: Arc::new(service),
-                });
-                self.sites = sites;
+                self.doc.site_cache.extend(loaded.snapshots);
+                self.status_error=loaded.warnings.join("\n");self.notice=if self.status_error.is_empty(){"订阅已更新"}else{"更新失败"}.into();
+                self.services=loaded.services;self.all_sites=loaded.all;self.sites=loaded.sites;self.subscription_status=loaded.status;
+                self.service=self.selected().and_then(|site|site.lease).or_else(||self.services.values().next().cloned());
+                if let Some(service)=&self.service{self.doc.resolved=service._inner.resolved.clone();}
                 self.initialized.clear();
-                if let Err(error) = self.commit_content(&value, path) {
-                    self.error = error;
-                } else if self.search && !self.query.is_empty() {
-                    self.aggregate.start(
-                        ui.ctx(),
-                        self.query.clone(),
-                        &self.sites,
-                        &self.doc.site,
-                        self.service.clone(),
-                    );
+                if self.browse_return.as_ref().is_some_and(|previous|!self.sites.iter().any(|site|site.key==previous.site)){self.browse_return=Some(state.clone());}
+                match value {
+                    Ok(value)=>{
+                        self.apply_state(&state);
+                        if let Err(error)=self.commit_content(&value,path){self.error=error;}
+                        else if self.search&&!self.query.is_empty(){self.aggregate.start(ui.ctx(),self.query.clone(),&self.sites,&self.doc.site,self.service.clone());}
+                    }
+                    Err(error)=>{
+                        self.notice="更新失败".into();self.status_error=error;
+                        let previous=self.catalog_cache.get(&self.doc.source,&self.shown).or_else(||{
+                            self.sites.iter().find(|site|site.key==self.shown.site).and_then(|site|self.catalog_cache.get(&site.source_url,&self.shown))
+                        });
+                        if let Some(previous)=previous{self.restore_catalog(previous);}else{self.apply_state(&state);self.list.clear();}
+                        self.persist(path);
+                    }
                 }
             }
             Ok(Event::Content(value, state)) => {
@@ -1454,91 +1390,25 @@ impl Project {
                     self.status_error.clear();
                 }
             }
-            Ok(Event::Detail(value)) => match movies(&value) {
-                Ok(items) => {
-                    self.initialized.insert(self.doc.site.clone());
-                    self.detail = items.into_iter().next();
-                    self.detail_line = self
-                        .detail
-                        .as_ref()
-                        .and_then(|movie| {
-                            self.doc
-                                .episodes
-                                .get(&episodes::key(&self.doc.site, &movie.vod_id))
-                        })
-                        .map(|p| p.lock().unwrap_or_else(|e| e.into_inner()).line)
-                        .unwrap_or(0);
-                    self.detail_range = self
-                        .detail
-                        .as_ref()
-                        .and_then(|movie| {
-                            self.doc
-                                .episodes
-                                .get(&episodes::key(&self.doc.site, &movie.vod_id))
-                        })
-                        .map(|preferences| {
-                            preferences
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .episode
-                                / 40
-                        })
-                        .unwrap_or(0);
-                    if self.detail.is_none() {
-                        self.error = tr("未找到影片详情").into();
-                    }
+            Ok(Event::Detail(site,value)) => match movies(&value) {
+                Ok(items)=>{
+                    self.initialized.insert(site.clone());
+                    if let Some(movie)=items.into_iter().next(){
+                        if self.library_resume.take().is_some(){self.resume_library_movie(ui.ctx(),path,&site,movie);}
+                        else{self.set_detail_tab(site,movie);self.notice.clear();self.status_error.clear();}
+                    }else{self.library_resume=None;self.error=tr("未找到影片详情").into();self.notice.clear();}
                 }
-                Err(e) => self.error = e,
+                Err(e)=>{self.library_resume=None;self.error=e;}
             },
             Ok(Event::More(_, _)) => {}
-            Ok(Event::Play(value, title, mut player)) => {
-                let source = match playback_source(&value, title) {
-                    Ok(source) => source,
-                    Err(error) => {
-                        self.error = error;
-                        return;
-                    }
-                };
-                player.ready(ui.ctx());
-                let key = player.tab_key();
-                let headers = source.video[0]
-                    .input
-                    .as_ref()
-                    .map(|v| v.headers.clone())
-                    .unwrap_or_default();
-                ui.ctx().data_mut(|d| {
-                    d.insert_temp(
-                        egui::Id::new("tvbox_play"),
-                        Playback {
-                            url: source.url,
-                            title: source.title,
-                            headers,
-                            lease: self.service.clone(),
-                            key: Some(key),
-                            player: Some(Arc::new(std::sync::Mutex::new(player))),
-                        },
-                    )
-                });
-            }
+
         }
     }
     fn show(&mut self, ui: &mut egui::Ui, path: &Path) {
         self.poll(ui, path);
         if self.aggregate.poll() {
-            self.query = self.aggregate.query.clone();
-            self.search = true;
-            self.section = 0;
-            self.page = 1;
-            self.category.clear();
-            self.detail = None;
-            self.doc.query = self.query.clone();
-            self.doc.search = true;
-            self.doc.category.clear();
-            self.doc.page = 1;
-            self.shown = self.state();
-            self.persist(path);
-            self.notice = "更新成功".into();
-            self.status_error.clear();
+            if self.section==5 {self.query=self.aggregate.query.clone();self.search=self.aggregate.active;}
+            self.notice="更新成功".into();self.status_error.clear();
         }
         if !self.aggregate.error.is_empty() {
             let error = std::mem::take(&mut self.aggregate.error);
@@ -1550,10 +1420,15 @@ impl Project {
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.posters.poll(ui.ctx());
+        if let Some(deadline)=self.settings_reload{
+            if std::time::Instant::now()>=deadline&&self.pending.is_none(){self.start_subscriptions(ui.ctx(),path,None);}
+            else{ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));}
+        }
         if !self.started {
             self.started = true;
             self.start(ui.ctx(), path);
         }
+        if self.recommendation_reload&&self.section==0&&self.category.is_empty()&&self.pending.is_none(){self.content(ui.ctx(),true);}
         let busy = self.pending.is_some() && !self.refreshing_cache;
         ui.horizontal_wrapped(|ui| {
             if self.title_editing {
@@ -1612,32 +1487,15 @@ impl Project {
                 ui.ctx().request_repaint();
             }
             ui.add_enabled_ui(!busy, |ui| {
-                for (index, label) in ["影视", "收藏", "观看历史", "订阅设置"].iter().enumerate()
-                {
-                    if ui
-                        .selectable_label(self.section == index as u8, tr(label))
-                        .clicked()
-                    {
-                        if self.section == 0 && index != 0 {
-                            self.browse_return = Some(self.state());
-                        }
-                        let returning = self.section != 0 && index == 0;
-                        self.section = index as u8;
-                        self.editing = index == 3;
-                        self.detail = None;
-                        if returning {
-                            self.pending = None;
-                            if let Some(state) = self.browse_return.take() {
-                                self.apply_state(&state);
-                            }
-                        }
-                    }
-                }
-                if ui.button(tr("刷新订阅")).clicked() {
-                    self.start(ui.ctx(), path);
-                }
-                if let Some(service) = &self.service {
-                    ui.hyperlink_to(tr("源配置中心"), format!("{}/website", service._inner.base));
+                for (index,label) in [(0,"影视"),(5,"搜索"),(1,"过刻"),(3,"设置"),(4,"站点管理")] {
+                    let selected=if index==1{matches!(self.section,1|2)}else{self.section==index};
+                    if ui.selectable_label(selected,tr(label)).clicked(){self.select_section(index);}
+                    if index==0 {if let Some((_,movie))=&self.detail_tab {
+                        let title=movie.vod_name.clone();
+                        let text=egui::RichText::new(&title);
+                        let title_width=(ui.painter().layout_no_wrap(title.clone(),egui::TextStyle::Button.resolve(ui.style()),ui.visuals().text_color()).size().x+ui.spacing().button_padding.x*2.0).min(150.0);
+                        if ui.add_sized([title_width,ui.spacing().interact_size.y],egui::Button::new(text).selected(self.section==6).frame(self.section!=6).stroke(if self.section!=6{egui::Stroke::new(1.0_f32,egui::Color32::WHITE)}else{egui::Stroke::NONE}).truncate()).on_hover_text(&title).clicked(){self.select_section(6);}
+                    }}
                 }
             });
             let status = if self.pending.is_some() {
@@ -1680,66 +1538,8 @@ impl Project {
                 }
             }
             if !self.sites.is_empty() {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.add_enabled_ui(!busy, |ui| {
-                        let search_button = ui.button(tr("搜索"));
-                        let clicked = search_button.clicked();
-                        let width = (ui.available_width() - 4.0).clamp(70.0, 180.0);
-                        let input = ui.add(
-                            egui::TextEdit::singleline(&mut self.query)
-                                .hint_text(tr("搜索影片"))
-                                .desired_width(width),
-                        );
-                        let popup = ui.id().with("tvbox_search_history");
-                        if input.clicked() || input.gained_focus() || input.changed() {
-                            ui.memory_mut(|memory| memory.open_popup(popup));
-                            if let Some(site) = self.selected() {
-                                self.suggestions.ensure(
-                                    ui.ctx(),
-                                    site,
-                                    &self.classes,
-                                    self.service.clone(),
-                                );
-                            }
-                        }
-                        let mut chosen = None;
-                        let mut clear_history = false;
-                        let screen = ui.ctx().screen_rect();
-                        let suggestion_width = (screen.width() - 24.0).clamp(120.0, 340.0);
-                        let mut anchor = input.clone();
-                        let left = (search_button.rect.right() - suggestion_width).max(screen.left() + 8.0);
-                        anchor.rect = egui::Rect::from_min_size(
-                            egui::pos2(left, input.rect.top() + 3.0),
-                            egui::vec2(suggestion_width, input.rect.height()),
-                        );
-                        egui::popup::popup_below_widget(
-                            ui,
-                            popup,
-                            &anchor,
-                            egui::popup::PopupCloseBehavior::CloseOnClickOutside,
-                            |ui| {
-                                let margin = egui::Frame::popup(ui.style()).total_margin().sum().x;
-                                ui.set_width((suggestion_width - margin).max(100.0));
-                                (chosen, clear_history) = self.suggestions.show(ui, &self.doc.search_history);
-                                if chosen.is_some() {
-                                    ui.close_menu();
-                                }
-                            },
-                        );
-                        if clear_history {
-                            self.doc.search_history.clear();
-                            self.persist(path);
-                            ui.ctx().request_repaint();
-                        }
-                        if let Some(query) = chosen {
-                            self.search_query(ui.ctx(), path, query);
-                        } else if clicked
-                            || (input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
-                        {
-                            ui.memory_mut(|memory| memory.close_popup());
-                            self.search_query(ui.ctx(), path, self.query.clone());
-                        }
-                    });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                    self.search_controls(ui,path,busy,200.0);
                 });
             }
         });
@@ -1751,95 +1551,33 @@ impl Project {
                 .request_repaint_after(std::time::Duration::from_millis(200));
         }
         ui.separator();
-        if self.editing || self.doc.source.is_empty() {
-            egui::Frame::group(ui.style())
-                .inner_margin(16)
-                .show(ui, |ui| {
-                    ui.heading(tr("导入影视订阅"));
-                    ui.label(tr(
-                        "粘贴 JS 订阅或接口导航地址；每次打开工程自动更新，失败使用缓存。",
-                    ));
-                    ui.add_enabled(
-                        !busy,
-                        egui::TextEdit::singleline(&mut self.source_input)
-                            .hint_text("https://…/index.js.md5")
-                            .desired_width(ui.available_width()),
-                    );
-                    ui.add_enabled_ui(!busy, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            if ui.button(tr("导入订阅")).clicked() {
-                                match reqwest::Url::parse(self.source_input.trim()) {
-                                    Ok(url)
-                                        if matches!(url.scheme(), "http" | "https")
-                                            && url.host_str().is_some() =>
-                                    {
-                                        self.error.clear();
-                                        self.editing = false;
-                                        self.section = 0;
-                                        self.start_source(ui.ctx(), path, url.to_string());
-                                    }
-                                    _ => self.error = tr("请输入有效的 HTTP 或 HTTPS 地址").into(),
-                                }
-                            }
-                            if self.node.is_none() && ui.button(tr("下载 Node.js 组件")).clicked()
-                            {
-                                self.job(ui.ctx(), "正在下载 Node.js…", |_cancel| {
-                                    runtime::install_node()?;
-                                    Ok(Event::Installed)
-                                });
-                            }
-                            if ui.button(tr("选择 Node.js…")).clicked() {
-                                if let Some(node) = rfd::FileDialog::new()
-                                    .add_filter("Node.js", &["exe"])
-                                    .pick_file()
-                                {
-                                    match runtime::select_node(&node) {
-                                        Ok(()) => {
-                                            self.node = Some(node);
-                                            self.error.clear();
-                                        }
-                                        Err(e) => self.error = e,
-                                    }
-                                }
-                            }
-                        });
-                    });
-                    if let Some(node) = &self.node {
-                        ui.weak(node.display().to_string());
-                    }
-                    ui.hyperlink_to(
-                        tr("组件来源与许可"),
-                        "https://github.com/nodejs/node/blob/main/LICENSE",
-                    );
-                    if !self.doc.resolved.is_empty() {
-                        ui.label(tr("实际订阅"));
-                        ui.label(&self.doc.resolved);
-                    }
-                    ui.weak(tr(
-                        "当前支持 CatPaw JS 订阅；安卓 JAR、普通 JS Spider 和网页解析暂不支持。",
-                    ));
-                });
-        }
-        if self.section == 3 || self.editing || self.doc.source.is_empty() {
-            return;
-        }
+        if self.section==3||self.editing{self.settings(ui,path,busy);return;}
+        if self.section==4{self.station_settings(ui,path,busy);return;}
         if self.sites.is_empty() && self.section == 0 {
             return;
         }
-        let aggregate = self.section == 0 && self.aggregate.active;
+        if self.section==6 {
+            if let Some((site,movie))=self.detail_tab.clone(){self.details(ui,path,&site,&movie,busy);}
+            return;
+        }
+        if self.section==5 && !self.aggregate.active {
+            ui.horizontal(|ui|{
+                let available=ui.available_width();
+                let button_width=ui.painter().layout_no_wrap(tr("搜索").to_owned(),egui::TextStyle::Button.resolve(ui.style()),ui.visuals().text_color()).size().x+ui.spacing().button_padding.x*2.0;
+                let field_width=(available-button_width-ui.spacing().item_spacing.x).max(60.0);
+                self.search_controls(ui,path,busy,if available<=400.0{field_width}else{field_width.min(320.0)});
+            });
+            ui.add_space(8.0);self.search_home(ui,path);return;
+        }
+        let aggregate = self.section == 5 && self.aggregate.active;
         if aggregate {
             let height = ui.available_height().max(120.0);
-            let mut back = false;
             ui.horizontal_top(|ui| {
                 ui.allocate_ui_with_layout(
                     egui::vec2(165.0, height),
                     egui::Layout::top_down(egui::Align::Min),
                     |ui| {
-                        let (changed, exit) = self.aggregate.sidebar(ui);
-                        back |= exit;
-                        if changed {
-                            self.detail = None;
-                        }
+                        self.aggregate.sidebar(ui);
                     },
                 );
                 ui.separator();
@@ -1849,17 +1587,61 @@ impl Project {
                     |ui| self.catalog(ui, path, busy, true),
                 );
             });
-            if back {
-                self.exit_search(ui.ctx(), path);
-            }
         } else {
             self.catalog(ui, path, busy, false);
         }
     }
+    fn search_controls(&mut self,ui:&mut egui::Ui,path:&Path,busy:bool,width:f32) {
+        ui.add_enabled_ui(!busy,|ui| {
+            let right_to_left=ui.layout().main_dir()==egui::Direction::RightToLeft;
+            let clicked=right_to_left && ui.button(tr("搜索")).clicked();
+            let input_id=ui.id().with("film_search_text");
+            let mut frame=egui::Frame::NONE.fill(ui.visuals().extreme_bg_color).stroke(ui.visuals().widgets.inactive.bg_stroke).corner_radius(ui.visuals().widgets.inactive.corner_radius).inner_margin(egui::Margin::symmetric(4,2));
+            if ui.memory(|memory|memory.has_focus(input_id)){frame.stroke=ui.visuals().selection.stroke;}
+            let (input,clear)=frame.show(ui,|ui|{
+                ui.set_width((width-8.0).max(50.0));ui.spacing_mut().item_spacing.x=1.0;
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center),|ui|{
+                    let input=ui.add(egui::TextEdit::singleline(&mut self.search_input).id(input_id).frame(false).margin(egui::Margin::ZERO).hint_text(tr("搜索影片")).desired_width((width-28.0).max(40.0)));
+                    let clear=ui.add_enabled_ui(!self.search_input.is_empty()||self.aggregate.active,|ui|{
+                        let response=ui.add_sized([18.0,18.0],egui::Button::new("").frame(false));
+                        crate::icons::paint(ui,crate::icons::Icon::Close,response.rect.shrink(3.0),ui.visuals().text_color());
+                        response.on_hover_text(tr("清除当前搜索")).clicked()
+                    }).inner;(input,clear)
+                }).inner
+            }).inner;
+            let submit=clicked || (!right_to_left&&ui.button(tr("搜索")).clicked()) || input.lost_focus()&&ui.input(|input|input.key_pressed(egui::Key::Enter));
+            let popup=ui.id().with("film_search_history_popup");
+            if right_to_left&&(input.gained_focus()||input.changed()||input.clicked()){ui.memory_mut(|memory|memory.open_popup(popup));}
+            let mut chosen=None;let mut clear_history=false;let mut remove=None;
+            if right_to_left {egui::popup::popup_above_or_below_widget(ui,popup,&input,egui::AboveOrBelow::Below,egui::popup::PopupCloseBehavior::CloseOnClickOutside,|ui|{
+                ui.set_width(input.rect.width().max(240.0));
+                ui.with_layout(egui::Layout::top_down(egui::Align::Min),|ui|{
+                    egui::ScrollArea::vertical().max_height(200.0).show(ui,|ui|{(chosen,clear_history,remove)=search::history_ui(ui,&self.doc.search_history);});
+                });
+            });}
+            if let Some(index)=remove {self.doc.search_history.remove(index);self.persist(path);}
+            if clear_history{self.doc.search_history.clear();self.persist(path);}
+            if clear {input.surrender_focus();ui.memory_mut(|memory|memory.close_popup());self.clear_current_search(ui.ctx(),path);}
+            else if let Some(query)=chosen{input.surrender_focus();ui.memory_mut(|memory|memory.close_popup());self.search_query(ui.ctx(),path,query);}
+            else if submit {input.surrender_focus();ui.memory_mut(|memory|memory.close_popup());self.search_query(ui.ctx(),path,self.search_input.clone());}
+        });
+    }
+    fn search_home(&mut self,ui:&mut egui::Ui,path:&Path){
+        if let Some(site)=recommendation_source(&self.sites,&self.doc.site,&self.doc.recommendation_source){self.suggestions.ensure(ui.ctx(),site,recommendation_source(&self.sites,&self.doc.site,""));}
+        let (chosen,clear,remove)=self.suggestions.show(ui,&self.doc.search_history);
+        if let Some(index)=remove {self.doc.search_history.remove(index);self.persist(path);}
+        if clear {self.doc.search_history.clear();self.persist(path);}
+        if let Some(query)=chosen {self.search_query(ui.ctx(),path,query);}
+    }
     fn catalog(&mut self, ui: &mut egui::Ui, path: &Path, busy: bool, aggregate: bool) {
-        if let Some(movie) = self.detail.clone() {
-            self.details(ui, path, &movie, busy);
-            return;
+        if matches!(self.section,1|2){
+            ui.add_enabled_ui(!busy,|ui|ui.horizontal(|ui|{
+                for (section,label,count) in [(2,"观看历史",self.doc.history.len()),(1,"收藏",self.doc.favorites.len())]{
+                    if ui.selectable_label(self.section==section,format!("{}（{}）",tr(label),count)).clicked(){
+                        self.section=section;self.library_section=section;self.doc.library_section=section;self.persist(path);
+                    }
+                }
+            }));ui.separator();
         }
         if self.section == 0 && !aggregate {
             ui.add_enabled_ui(!busy, |ui| {
@@ -1924,6 +1706,14 @@ impl Project {
             }
             let output = scroll.show_rows(ui, poster_height, rows, |ui, range| {
                 tail = range.end >= rows;
+                let urls=(range.start*columns..((range.end+1)*columns).min(count))
+                    .filter_map(|index|self.item_at(index,aggregate).map(|(_,movie)|movie.vod_pic)).collect();
+                self.posters.prepare(ui.ctx(),urls);
+                let ready:Vec<bool>=range.clone().map(|row|{
+                    let urls=(row*columns..((row+1)*columns).min(count))
+                        .filter_map(|index|self.item_at(index,aggregate).map(|(_,movie)|movie.vod_pic)).collect();
+                    self.posters.row_ready(ui.ctx(),urls)
+                }).collect();
                 egui::Grid::new("tvbox_visible_movies")
                     .num_columns(columns)
                     .spacing([8.0, 14.0])
@@ -1933,18 +1723,19 @@ impl Project {
                                 continue;
                             };
                             let (site, movie) = (&site, &movie);
+                            let revealed=ready[index/columns-range.start];
                             ui.allocate_ui_with_layout(
                                 egui::vec2(width, poster_height),
                                 egui::Layout::top_down(egui::Align::Min),
                                 |ui| {
-                                    let response = ui.add_enabled(
+                                    let response = if revealed {ui.add_enabled(
                                         !busy,
                                         egui::Button::new("")
                                             .min_size(egui::vec2(width, poster_height))
                                             .corner_radius(8),
-                                    );
+                                    )}else{ui.allocate_response(egui::vec2(width,poster_height),egui::Sense::hover())};
                                     let bounds = response.rect;
-                                    if ui.is_rect_visible(bounds) {
+                                    if revealed && ui.is_rect_visible(bounds) {
                                         if let Some(texture) =
                                             self.posters.get(ui.ctx(), &movie.vod_pic)
                                         {
@@ -2147,7 +1938,7 @@ impl Project {
                                     {
                                         clicked = Some((site.clone(), movie.clone()));
                                     }
-                                    if matches!(self.section, 1 | 2) {
+                                    if revealed && matches!(self.section, 1 | 2) {
                                         let remove = ui.interact(
                                             close,
                                             ui.id().with(("tvbox_remove", index)),
@@ -2194,34 +1985,21 @@ impl Project {
             }
         });
         if let Some((site, id)) = remove_history {
-            if self.section == 1 {
-                self.doc
-                    .favorites
-                    .retain(|entry| !(entry.site == site && entry.movie.vod_id == id));
-                if let Some(preferences) = self.doc.episodes.get(&episodes::key(&site, &id)) {
-                    preferences
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .favorite = false;
-                }
-            } else {
-                self.doc
-                    .history
-                    .retain(|entry| !(entry.site == site && entry.movie.vod_id == id));
-            }
-            self.persist(path);
+            self.remove_library_entry(path,&site,&id,self.section==1);
         }
         if let Some((site, movie)) = clicked {
+            if matches!(self.section,1|2){
+                if activate_library_tab(ui.ctx(),path,&site,&movie.vod_id){return;}
+            }
             if self.sites.iter().any(|s| s.key == site) {
-                self.doc.site = site;
-                self.persist(path);
-                self.open_movie(ui.ctx(), path, movie);
+                self.library_resume = matches!(self.section,1|2).then(||(site.clone(),movie.vod_id.clone()));
+                self.open_movie(ui.ctx(),path,&site,movie);
             } else {
                 self.error = tr("该影片的站点已不在当前订阅中").into();
             }
         }
 
-        if tail && count > 0 && self.section == 0 && !busy {
+        if tail && count > 0 && matches!(self.section,0|5) && !busy {
             if aggregate {
                 self.aggregate.load_more(ui.ctx(), self.service.clone());
             } else if !self.category.is_empty() || self.search {
@@ -2274,7 +2052,12 @@ impl Project {
                             .or_else(|| site_match(&site.key, &self.site_filter))
                             .is_some()
                     }).count();
-                    ui.label(format!("{} / {}", count, self.sites.len()));
+                    let row_height=ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Body))+10.0;
+                    let count_text=format!("{} / {}",count,self.sites.len());
+                    let font=egui::TextStyle::Body.resolve(ui.style());
+                    let text_width=ui.painter().layout_no_wrap(count_text.clone(),font.clone(),ui.visuals().text_color()).size().x;
+                    let (rect,_)=ui.allocate_exact_size(egui::vec2(text_width.max(48.0),row_height),egui::Sense::hover());
+                    ui.painter().text(rect.center(),egui::Align2::CENTER_CENTER,count_text,font,ui.visuals().text_color());
                     let input_width = (ui.available_width() - 16.0).max(80.0);
                     let frame = egui::Frame::new()
                         .fill(ui.visuals().extreme_bg_color)
@@ -2284,6 +2067,8 @@ impl Project {
                     let input = frame.show(ui, |ui| {
                         ui.add(egui::TextEdit::singleline(&mut self.site_filter)
                             .hint_text(tr("搜索站点"))
+                            .margin(egui::Margin::ZERO)
+                            .min_size(egui::vec2(0.0,row_height-10.0))
                             .frame(false)
                             .desired_width(input_width))
                     });
@@ -2355,57 +2140,29 @@ impl Project {
             self.content(ui.ctx(), true);
         }
     }
-    fn details(&mut self, ui: &mut egui::Ui, path: &Path, movie: &Movie, busy: bool) {
-        ui.horizontal(|ui| {
-            if ui.button(tr("返回列表")).clicked() {
-                self.detail = None;
-            }
-            let favorite = self
-                .doc
-                .favorites
-                .iter()
-                .any(|v| v.site == self.doc.site && v.movie.vod_id == movie.vod_id);
-            if ui
-                .add_enabled(
-                    !busy,
-                    egui::Button::new(
-                        egui::RichText::new(tr(if favorite {
-                            "取消收藏"
-                        } else {
-                            "收藏影片"
-                        }))
-                        .color(if favorite {
-                            egui::Color32::from_rgb(230, 75, 75)
-                        } else {
-                            egui::Color32::from_rgb(40, 175, 90)
-                        }),
-                    ),
-                )
-                .clicked()
-            {
-                self.doc
-                    .favorites
-                    .retain(|v| !(v.site == self.doc.site && v.movie.vod_id == movie.vod_id));
-                if !favorite {
-                    self.doc.favorites.insert(
-                        0,
-                        SavedMovie {
-                            site: self.doc.site.clone(),
-                            site_name: self
-                                .sites
-                                .iter()
-                                .find(|site| site.key == self.doc.site)
-                                .map(|site| site.name.clone())
-                                .unwrap_or_default(),
-                            movie: card_movie(movie),
-                        },
-                    );
-                    self.doc.favorites.truncate(1000);
-                }
-                self.persist(path);
-            }
-        });
-        let pref_key = episodes::key(&self.doc.site, &movie.vod_id);
+    fn set_detail_tab(&mut self,site:String,movie:Movie){
+        let preferences=self.doc.episodes.get(&episodes::key(&site,&movie.vod_id)).map(|p|p.lock().unwrap_or_else(|e|e.into_inner()).clone()).unwrap_or_default();
+        self.detail_line=preferences.line;self.detail_range=preferences.episode/40;
+        self.detail_tab=Some((site,movie));self.description_expanded=false;self.select_section(6);
+    }
+    fn begin_playback(&mut self,ctx:&egui::Context,path:&Path,site_key:&str,movie:&Movie,preferences:episodes::SharedPreferences,line:usize,episode:usize){
+        if let Some(site)=self.sites.iter().find(|site|site.key==site_key).cloned(){
+            let entries=episodes::lines(movie);let Some((_,episodes))=entries.get(line)else{return;};let Some((name,_))=episodes.get(episode)else{return;};
+            let title=format!("{} · {}",movie.vod_name,name);
+            let mut player=EpisodePlayer::new(path,site,movie.clone(),preferences,line,episode);player.restore_saved_position();
+            let key=player.tab_key();let lease=player.lease();player.start_resolution(ctx);
+            ctx.data_mut(|data|data.insert_temp(egui::Id::new("tvbox_play"),Playback{title,key:Some(key),lease,player:Some(Arc::new(std::sync::Mutex::new(player))),..Default::default()}));
+            self.notice.clear();
+        }
+    }
+    fn resume_library_movie(&mut self,ctx:&egui::Context,path:&Path,site_key:&str,movie:Movie){
+
+        let preferences=self.doc.episodes.entry(episodes::key(site_key,&movie.vod_id)).or_insert_with(||Arc::new(std::sync::Mutex::new(episodes::Preferences::default()))).clone();
+        if let Some((line,episode))=episodes::resume_selection(&movie,&preferences){self.begin_playback(ctx,path,site_key,&movie,preferences,line,episode);}
+        else {self.error=tr("未找到影片详情").into();self.notice.clear();}
+    }
+    fn details(&mut self, ui: &mut egui::Ui, path: &Path, site_key:&str,movie: &Movie, busy: bool) {
+        let pref_key = episodes::key(site_key, &movie.vod_id);
         let preferences = self
             .doc
             .episodes
@@ -2419,7 +2176,7 @@ impl Project {
             .doc
             .favorites
             .iter()
-            .any(|entry| entry.site == self.doc.site && entry.movie.vod_id == movie.vod_id);
+            .any(|entry| entry.site == site_key && entry.movie.vod_id == movie.vod_id);
         let bounds = ui.available_rect_before_wrap();
         let footer_id = ui
             .id()
@@ -2474,13 +2231,59 @@ impl Project {
                                 egui::vec2(ui.available_width(), poster_height),
                                 egui::Layout::top_down(egui::Align::Min),
                                 |ui| {
-                                    ui.heading(&movie.vod_name);
+                                    ui.horizontal(|ui| {
+                                        ui.heading(&movie.vod_name);
+                                        let favorite = self
+                                            .doc
+                                            .favorites
+                                            .iter()
+                                            .any(|v| v.site == site_key && v.movie.vod_id == movie.vod_id);
+                                        if ui
+                                            .add_enabled(
+                                                !busy,
+                                                egui::Button::new(
+                                                    egui::RichText::new(tr(if favorite {
+                                                        "取消收藏"
+                                                    } else {
+                                                        "收藏影片"
+                                                    }))
+                                                    .color(if favorite {
+                                                        egui::Color32::from_rgb(230, 75, 75)
+                                                    } else {
+                                                        egui::Color32::from_rgb(40, 175, 90)
+                                                    }),
+                                                ),
+                                            )
+                                            .clicked()
+                                        {
+                                            self.doc
+                                                .favorites
+                                                .retain(|v| !(v.site == site_key && v.movie.vod_id == movie.vod_id));
+                                            if !favorite {
+                                                self.doc.favorites.insert(
+                                                    0,
+                                                    SavedMovie {
+                                                        site: site_key.to_owned(),
+                                                        site_name: self
+                                                            .sites
+                                                            .iter()
+                                                            .find(|site| site.key == site_key)
+                                                            .map(|site| site.name.clone())
+                                                            .unwrap_or_default(),
+                                                        movie: card_movie(movie),
+                                                    },
+                                                );
+                                                self.doc.favorites.truncate(1000);
+                                            }
+                                            self.persist(path);
+                                        }
+                                    });
                                     let source = self
                                         .sites
                                         .iter()
-                                        .find(|site| site.key == self.doc.site)
+                                        .find(|site| site.key == site_key)
                                         .map(|site| site.name.as_str())
-                                        .unwrap_or(&self.doc.site);
+                                        .unwrap_or(site_key);
                                     ui.label(format!("{}：{}", tr("来源"), source));
                                     ui.horizontal_wrapped(|ui| {
                                         for (label, value) in [
@@ -2509,9 +2312,9 @@ impl Project {
                                     if !movie.vod_remarks.is_empty() {
                                         ui.weak(&movie.vod_remarks);
                                     }
-                                    ui.label(clean_source_text(&movie.vod_content));
+                                    description_ui(ui,&clean_source_text(&movie.vod_content),&mut self.description_expanded);
                                     if ui
-                                        .add_enabled(!busy, egui::Button::new(tr("快速搜索")))
+                                        .add_enabled(!busy, egui::Button::new(egui::RichText::new(tr("快速搜索")).color(ui.visuals().hyperlink_color)))
                                         .clicked()
                                     {
                                         self.search_query(ui.ctx(), path, movie.vod_name.clone());
@@ -2535,25 +2338,8 @@ impl Project {
             })
             .inner;
         ui.allocate_rect(bounds, egui::Sense::hover());
-        if let Some((line, episode)) = play {
-            if let Some(site) = self.selected() {
-                let lines = episodes::lines(movie);
-                let (flag, entries) = &lines[line];
-                let (name, id) = &entries[episode];
-                let body = json!({"flag":flag,"id":id,"vipFlags":[]});
-                let title = format!("{} · {}", movie.vod_name, name);
-                let api = site.api.clone();
-                let player =
-                    EpisodePlayer::new(path, site, movie.clone(), preferences, line, episode);
-                self.job(ui.ctx(), "正在获取播放地址…", move |_cancel| {
-                    Ok(Event::Play(
-                        runtime::request(&api, "play", &body)?,
-                        title,
-                        player,
-                    ))
-                });
-            }
-        }
+        if let Some((line,episode))=play {self.begin_playback(ui.ctx(),path,site_key,movie,preferences,line,episode);}
+
     }
 }
 
@@ -2648,6 +2434,8 @@ mod tests {
         )
         .unwrap();
         let mut project = Project::load(&path).unwrap();
+        project.category = "tv".into();
+        project.shown = project.state();
         project.catalog_cache = catalog_cache::Store::test(directory.join("cache"));
         project.catalog_pages = std::collections::BTreeMap::from([
             (
@@ -2730,12 +2518,23 @@ mod tests {
                 site: "preferred".into(),
                 category: "series".into(),
                 page: 3,
+                query: "Previous search".into(),
+                search: true,
+                search_history: vec!["Previous search".into()],
                 ..Default::default()
             },
             None,
         )
         .unwrap();
         let mut project = Project::load(&path).unwrap();
+        assert!(project.category.is_empty());
+        assert_eq!(project.page, 1);
+        assert!(project.query.is_empty());
+        assert!(!project.search);
+        assert_eq!(project.doc.search_history, vec!["Previous search"]);
+        project.category = "series".into();
+        project.page = 3;
+        project.shown = project.state();
         project.list = vec![Movie {
             vod_id: "original".into(),
             vod_name: "Original".into(),
@@ -2746,6 +2545,7 @@ mod tests {
         project.open_movie(
             &ctx,
             &path,
+            "demo",
             Movie {
                 recommendation: true,
                 vod_id: "douban-id".into(),
@@ -2754,13 +2554,19 @@ mod tests {
             },
         );
         assert_eq!(project.query, "Recommended title");
+        project.aggregate.active=true;project.aggregate.query=project.query.clone();
+        assert_eq!(project.search_input,"Recommended title");assert_eq!(project.section,5);
+        project.select_section(0);assert_eq!(project.section,0);assert!(project.aggregate.active);assert_eq!(project.category,"series");
+        project.select_section(5);assert_eq!(project.query,"Recommended title");assert!(project.aggregate.active);
         assert!(project.pending.is_none());
         project.aggregate.active = true;
         project.doc.site = "temporary-detail-site".into();
         project.category.clear();
         project.page = 1;
         project.search = true;
-        project.exit_search(&ctx, &path);
+        project.clear_current_search(&ctx, &path);
+        assert!(project.query.is_empty());assert!(project.search_input.is_empty());assert_eq!(project.section,5);assert!(!project.aggregate.active);
+        assert!(project.doc.search_history.contains(&"Previous search".to_owned()));
         assert!(!project.aggregate.active);
         assert!(!project.search);
         assert_eq!(project.doc.site, "preferred");
@@ -2797,6 +2603,20 @@ mod tests {
         assert_eq!(restored.episodes[&c].lock().unwrap().intro, 30.0);
         restored.episodes[&a].lock().unwrap().intro = 40.0;
         assert_eq!(restored.episodes[&b].lock().unwrap().intro, 20.0);
+    }
+    #[test]
+    fn deleted_history_stays_deleted_after_settings_save_and_reopen_and_failure_keeps_card(){
+        let dir=std::env::temp_dir().join(format!("utv-history-delete-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&dir).unwrap();let path=dir.join("history.utv");let mut doc=Document::default();
+        for (site,id) in [("a","one"),("a","two"),("b","one")] {record_history(&mut doc,&SavedMovie{site:site.into(),site_name:site.into(),movie:Movie{vod_id:id.into(),..Default::default()}});}
+        doc.favorites=doc.history.clone();save(&path,&doc,None).unwrap();
+        let mut project=Project::load(&path).unwrap();assert!(project.remove_library_entry(&path,"a","one",false));
+        project.doc.episodes.insert(episodes::key("a","one"),Arc::new(std::sync::Mutex::new(episodes::Preferences{watched:true,watched_position:123.0,..Default::default()})));project.persist(&path);
+        let reopened=Project::load(&path).unwrap();assert_eq!(reopened.doc.history.len(),2);assert_eq!(reopened.doc.favorites.len(),3);
+        assert!(!reopened.doc.history.iter().any(|e|e.site=="a"&&e.movie.vod_id=="one"));
+        let (_,disk)=read(&path).unwrap();let mut external=reopened.doc.clone();external.title="external change".into();save(&path,&external,Some(&disk)).unwrap();
+        assert!(!project.remove_library_entry(&path,"a","two",false));assert_eq!(project.doc.history.len(),2);assert!(!project.error.is_empty());
+        assert_eq!(read(&path).unwrap().0.history.len(),2);fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn replay_moves_only_the_matching_site_history_to_front() {
@@ -2855,6 +2675,9 @@ mod tests {
         };
         save(&path, &doc, None).unwrap();
         let mut project = Project::load(&path).unwrap();
+        project.category = "movie".into();
+        project.page = 2;
+        project.shown = project.state();
         project.list = vec![Movie {
             vod_id: "old".into(),
             vod_name: "Original movie".into(),
@@ -2909,6 +2732,74 @@ mod tests {
         assert!(list[0].vod_remarks.is_empty());
     }
     #[test]
+    fn follow_site_home_falls_back_only_for_empty_or_failed_content_and_keeps_categories(){
+        let make=|key:&str,api:&str|Site{key:key.into(),name:key.into(),api:api.into(),ext:Value::Null,searchable:true,retained:false,enabled:true,subscription:String::new(),source_url:String::new(),lease:None,kind:SiteKind::Cms,parsing:Value::Null};
+        let sites=vec![make("play","https://example.invalid/api"),make("douban","http://127.0.0.1/spider/douban/3")];let mut calls=Vec::new();
+        let value=homepage_with(&sites[0],&sites,"@current",|site,_|{calls.push(site.key.clone());Ok(if site.key=="play"{json!({"class":[{"type_id":"1","type_name":"Movie"}],"list":[{"vod_id":"config-center"}]})}else{json!({"list":[{"vod_id":"d1","vod_name":"Recommended","_utvbox_recommendation":true}]})})},true).unwrap();
+        assert_eq!(calls,vec!["play","douban"]);assert_eq!(value["class"][0]["type_id"],"1");assert_eq!(value["list"][0]["_utvbox_feed_site"],"douban");
+        calls.clear();let value=homepage_with(&sites[0],&sites,"@current",|site,_|{calls.push(site.key.clone());Ok(json!({"list":[{"vod_id":"native"}]}))},true).unwrap();assert_eq!(calls,vec!["play"]);assert_eq!(value["list"][0]["vod_id"],"native");
+        let value=homepage_with(&sites[0],&sites,"@current",|site,_|if site.key=="play"{Err("home failed".into())}else{Ok(json!({"list":[{"vod_id":"fallback"}]}))},true).unwrap();assert!(home_has_movies(&value));
+        let result=homepage_with(&sites[0],&sites[..1],"@current",|_,_|Err("home failed".into()),true);assert_eq!(result.unwrap_err(),"home failed");
+    }
+    #[test]
+    fn recommendation_source_is_independent_and_roundtrips_with_safe_missing_source_fallback(){
+        let make=|key:&str,api:&str|Site{key:key.into(),name:key.into(),api:api.into(),ext:Value::Null,searchable:true,retained:false,enabled:true,subscription:String::new(),source_url:String::new(),lease:None,kind:SiteKind::Cms,parsing:Value::Null};
+        let sites=vec![make("play","https://example.invalid/api"),make("douban","http://127.0.0.1/spider/douban/3"),make("other","https://example.invalid/other")];
+        assert_eq!(recommendation_source(&sites,"play","").unwrap().key,"douban");
+        assert_eq!(recommendation_source(&sites,"play","@current").unwrap().key,"play");
+        assert_eq!(recommendation_source(&sites,"play","other").unwrap().key,"other");
+        assert_eq!(recommendation_source(&sites,"play","removed").unwrap().key,"play");
+        let mut doc=Document::default();doc.site="play".into();doc.recommendation_source="other".into();let restored:Document=serde_json::from_slice(&serde_json::to_vec(&doc).unwrap()).unwrap();assert_eq!(restored.site,"play");assert_eq!(restored.recommendation_source,"other");
+    }
+    #[test]
+    fn independent_detail_tab_preserves_catalog_search_and_survives_guoke_playback(){
+        let dir=std::env::temp_dir().join(format!("utv-detail-tab-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&dir).unwrap();let path=dir.join("test.utv");let mut doc=Document::default();doc.site="browse-site".into();save(&path,&doc,None).unwrap();
+        let mut project=Project::load(&path).unwrap();assert!(project.detail_tab.is_none());
+        project.category="series".into();project.page=3;project.list=vec![Movie{vod_id:"catalog-item".into(),..Default::default()}];project.shown=project.state();project.catalog_scroll=180.0;
+        project.set_detail_tab("source-a".into(),Movie{vod_id:"first".into(),vod_name:"First film".into(),..Default::default()});assert_eq!(project.section,6);
+        project.select_section(0);assert_eq!(project.category,"series");assert_eq!(project.page,3);assert_eq!(project.doc.site,"browse-site");assert_eq!(project.list[0].vod_id,"catalog-item");assert_eq!(project.catalog_scroll,180.0);
+        project.search_input="search term".into();project.aggregate.active=true;project.aggregate.query="search term".into();project.select_section(5);
+        project.set_detail_tab("source-b".into(),Movie{vod_id:"second".into(),vod_name:"Second film".into(),..Default::default()});project.select_section(5);
+        assert!(project.aggregate.active);assert_eq!(project.search_input,"search term");assert_eq!(project.aggregate.query,"search term");assert_eq!(project.detail_tab.as_ref().unwrap().0,"source-b");
+        project.select_section(1);let ctx=egui::Context::default();project.resume_library_movie(&ctx,&path,"history-source",Movie{vod_id:"history".into(),..Default::default()});
+        assert_eq!(project.section,2);assert_eq!(project.detail_tab.as_ref().unwrap().1.vod_id,"second");assert_eq!(project.doc.site,"browse-site");
+        assert!(Project::load(&path).unwrap().detail_tab.is_none());fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn guoke_reuses_existing_series_tab_without_a_play_request_and_missing_tabs_stay_unhandled(){
+        let ctx=egui::Context::default();let project=Path::new("library.utv");
+        let key=episodes::tab_key(project,&episodes::key("a","series"));
+        ctx.data_mut(|data|data.insert_temp(egui::Id::new("tvbox_open_playback_tabs"),vec![key.clone()]));
+        assert!(activate_library_tab(&ctx,project,"a","series"));
+        assert_eq!(ctx.data_mut(|data|data.remove_temp::<PathBuf>(egui::Id::new("tvbox_activate_playback_tab"))),Some(key));
+        assert!(ctx.data(|data|data.get_temp::<Playback>(egui::Id::new("tvbox_play"))).is_none());
+        assert!(!activate_library_tab(&ctx,project,"b","series"));assert!(!activate_library_tab(&ctx,Path::new("other.utv"),"a","series"));
+        assert!(ctx.data(|data|data.get_temp::<PathBuf>(egui::Id::new("tvbox_activate_playback_tab"))).is_none());
+    }
+    #[test]
+    fn guoke_retains_its_subtab_and_restores_browsing_without_changing_saved_items(){
+        let dir=std::env::temp_dir().join(format!("utv-guoke-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&dir).unwrap();let path=dir.join("test.utv");
+        let mut doc=Document::default();doc.category="series".into();doc.page=4;
+        let saved=SavedMovie{site:"demo".into(),site_name:"Demo".into(),movie:Movie{vod_id:"one".into(),..Default::default()}};
+        doc.favorites.push(saved.clone());doc.history.push(saved.clone());doc.history.push(saved);
+        save(&path,&doc,None).unwrap();let mut project=Project::load(&path).unwrap();
+        project.category="series".into();project.page=4;project.shown=project.state();
+        project.select_section(1);assert_eq!(project.section,2);assert_eq!(project.item_count(false),2);
+        project.section=1;project.library_section=1;project.doc.library_section=1;project.persist(&path);assert_eq!(project.item_count(false),1);
+        let reopened=Project::load(&path).unwrap();assert_eq!(reopened.library_section,1);
+        project.select_section(3);assert!(project.editing);project.select_section(1);assert_eq!(project.section,1);
+        project.select_section(0);assert_eq!(project.category,"series");assert_eq!(project.page,4);
+        assert_eq!(project.doc.favorites.len(),1);assert_eq!(project.doc.history.len(),2);
+        fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn film_project_extensions_accept_new_legacy_and_uppercase_names(){
+        for name in ["film.utv","film.UTV","film.utvbox","film.UTVBOX"]{assert!(is_project(Path::new(name)));}
+        for name in ["film.utv.bak","film.utvbox.json","film.mp4"]{assert!(!is_project(Path::new(name)));}
+    }
+    #[test]
     fn project_save_refuses_overwrite_and_external_edits() {
         let dir = std::env::temp_dir().join(format!(
             "utvbox-document-test-{}-{}",
@@ -2919,17 +2810,20 @@ mod tests {
                 .as_nanos()
         ));
         fs::create_dir(&dir).unwrap();
-        let path = dir.join("test.utvbox");
-        let doc = Document::default();
-        let disk = save(&path, &doc, None).unwrap();
-        assert!(save(&path, &doc, None).is_err());
-        let mut changed = doc.clone();
-        changed.source = "https://example.invalid/index.js.md5".into();
-        let disk = save(&path, &changed, Some(&disk)).unwrap();
-        assert_eq!(read(&path).unwrap().0.source, changed.source);
-        fs::write(&path, b"external edit").unwrap();
-        assert!(save(&path, &doc, Some(&disk)).is_err());
-        assert_eq!(fs::read(&path).unwrap(), b"external edit");
+        for extension in ["utv", "utvbox"] {
+            let path = dir.join(format!("test.{extension}"));
+            assert!(is_project(&path));
+            let doc = Document::default();
+            let disk = save(&path, &doc, None).unwrap();
+            assert!(save(&path, &doc, None).is_err());
+            let mut changed = doc.clone();
+            changed.source = "https://example.invalid/index.js.md5".into();
+            let disk = save(&path, &changed, Some(&disk)).unwrap();
+            assert_eq!(read(&path).unwrap().0.source, changed.source);
+            fs::write(&path, b"external edit").unwrap();
+            assert!(save(&path, &doc, Some(&disk)).is_err());
+            assert_eq!(fs::read(&path).unwrap(), b"external edit");
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 }

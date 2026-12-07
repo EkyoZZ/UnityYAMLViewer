@@ -177,31 +177,31 @@ impl Service {
     pub fn start(
         source: &str,
         project: &Path,
+        identity:&str,
         node: &Path,
         cancel: &AtomicBool,
         progress: &dyn Fn(&str),
     ) -> Result<Self, String> {
-        Self::start_once(source, project, node, false, cancel, progress).or_else(|error| {
+        Self::start_once(source, project, identity, node, false, cancel, progress).or_else(|error| {
             if cancel.load(Ordering::Relaxed) {
                 Err(error)
             } else {
-                Self::start_once(source, project, node, true, cancel, progress)
+                Self::start_once(source, project, identity, node, true, cancel, progress)
             }
         })
     }
     fn start_once(
         source: &str,
         project: &Path,
+        identity:&str,
         node: &Path,
         cached: bool,
         cancel: &AtomicBool,
         progress: &dyn Fn(&str),
     ) -> Result<Self, String> {
         let canonical = fs::canonicalize(project).map_err(|e| e.to_string())?;
-        let key = format!(
-            "{:x}",
-            Sha256::digest(format!("{}\n{source}", canonical.display()).as_bytes())
-        );
+        let partition=if identity.is_empty(){source.to_owned()}else{format!("{source}\n{identity}")};
+        let key=format!("{:x}",Sha256::digest(format!("{}\n{partition}",canonical.display()).as_bytes()));
         let root = crate::third_party::component_root()?
             .join("utvbox-sources")
             .join(key);
@@ -308,9 +308,6 @@ pub(super) fn config(service: &Service) -> Result<Value, String> {
             .map_err(|e| e.to_string())?,
     )
 }
-pub(super) fn request(api: &str, route: &str, body: &Value) -> Result<Value, String> {
-    request_timeout(api, route, body, 25)
-}
 pub(super) fn request_timeout(
     api: &str,
     route: &str,
@@ -355,9 +352,6 @@ pub(super) fn request_timeout(
     }
     json(response)
 }
-pub(super) fn initialize(api: &str, ext: &Value) -> Result<(), String> {
-    initialize_timeout(api, ext, 25)
-}
 pub(super) fn initialize_timeout(api: &str, ext: &Value, seconds: u64) -> Result<(), String> {
     let ext = ext
         .as_str()
@@ -381,30 +375,5 @@ pub(super) fn initialize_timeout(api: &str, ext: &Value, seconds: u64) -> Result
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
-pub(super) fn poster(url: &str) -> Result<eframe::egui::ColorImage, String> {
-    let parsed = reqwest::Url::parse(url).map_err(|e| e.to_string())?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        return Err("Unsupported poster URL".into());
-    }
-    let data = bytes(
-        client()?.get(parsed).send().map_err(|e| e.to_string())?,
-        8 * 1024 * 1024,
-    )?;
-    let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
-        .with_guessed_format()
-        .map_err(|e| e.to_string())?;
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(8192);
-    limits.max_image_height = Some(8192);
-    limits.max_alloc = Some(64 * 1024 * 1024);
-    reader.limits(limits);
-    let decoded = reader
-        .decode()
-        .map_err(|e| e.to_string())?
-        .thumbnail(280, 420)
-        .to_rgba8();
-    Ok(eframe::egui::ColorImage::from_rgba_unmultiplied(
-        [decoded.width() as usize, decoded.height() as usize],
-        decoded.as_raw(),
-    ))
-}
+mod poster_cache;
+pub(super) fn poster(url:&str)->Result<eframe::egui::ColorImage,String>{poster_cache::load(url)}

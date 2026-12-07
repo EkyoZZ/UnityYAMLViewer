@@ -12,12 +12,21 @@ function checkedUrl(value) {
   return url;
 }
 function suffix(value, from, to) {
+  if (!/^https?:/i.test(value)) {
+    if (!value.endsWith(from)) throw Error('Invalid subscription suffix');
+    return value.slice(0, -from.length) + to;
+  }
   const url = checkedUrl(value);
   if (!url.pathname.endsWith(from)) throw Error('Invalid subscription suffix');
   url.pathname = url.pathname.slice(0, -from.length) + to;
   return url.href;
 }
 async function download(value, limit = 16 * 1024 * 1024) {
+  if (!/^https?:/i.test(value)) {
+    const stat = fs.statSync(value);
+    if (!stat.isFile() || stat.size > limit) throw Error('Local subscription exceeds size limit');
+    return {bytes: fs.readFileSync(value), url: value};
+  }
   let url = checkedUrl(value);
   for (let hop = 0; hop < 8; hop++) {
     const headers = { 'User-Agent': UA, 'Cache-Control': 'no-cache' };
@@ -53,6 +62,12 @@ function discover(text, base) {
   throw Error(unique.length ? 'Multiple JS subscriptions found; paste the player subscription URL' : 'No CatPaw JS subscription found; Android JAR configs are not supported');
 }
 async function resolve(value) {
+  if (!/^https?:/i.test(value)) {
+    const file = path.resolve(value);
+    if (file.endsWith('.js.md5') || file.endsWith('.cjs.md5')) return file;
+    if (file.endsWith('.js') || file.endsWith('.cjs')) return file + '.md5';
+    throw Error('Select a local CatPaw JS subscription');
+  }
   const u = checkedUrl(value);
   if (u.pathname.endsWith('.js.md5')) return u.href;
   if (u.pathname.endsWith('.js')) return suffix(u.href, '.js', '.js.md5');
@@ -61,7 +76,10 @@ async function resolve(value) {
 }
 async function verified(url, previous) {
   status("check");
-  const md5 = (await download(url, 1024)).bytes.toString('utf8').trim().toLowerCase();
+  const local = !/^https?:/i.test(url);
+  const md5 = local && !fs.existsSync(url)
+    ? hash((await download(suffix(url, '.md5', ''))).bytes, 'md5')
+    : (await download(url, 1024)).bytes.toString('utf8').trim().toLowerCase();
   if (!/^[a-f0-9]{32}$/.test(md5)) throw Error('Invalid subscription MD5');
   if (previous && hash(previous, 'md5') === md5) return previous;
   status("download");
@@ -84,7 +102,7 @@ async function prepare(source, root) {
   let previous;
   try { previous = cached(root); } catch {}
   const readPrevious = name => previous ? fs.readFileSync(path.join(previous.dir, name)) : undefined;
-  const [script, config] = await Promise.all([verified(resolved, readPrevious('index.cjs')), verified(suffix(resolved, '.js.md5', '.config.js.md5'), readPrevious('index.config.cjs'))]);
+  const [script, config] = await Promise.all([verified(resolved, readPrevious('index.cjs')), verified(resolved.endsWith('.cjs.md5') ? suffix(resolved, '.cjs.md5', '.config.cjs.md5') : suffix(resolved, '.js.md5', '.config.js.md5'), readPrevious('index.config.cjs'))]);
   const generation = hash(Buffer.concat([script, config]));
   const dir = path.join(root, generation);
   fs.mkdirSync(dir, { recursive: true });

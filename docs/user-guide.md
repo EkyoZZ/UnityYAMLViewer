@@ -8,17 +8,19 @@
 
 ## 中文
 
-### 影视工程（.utvbox）
+### 影视工程（.utv，兼容 .utvbox）
 
-1. 选择“文件 → 新建TvBox”，保存 `.utvbox` 文件；保存后自动进入独立影视页签。已有同名文件不会被新建操作覆盖。
-2. 在“订阅设置”下载 Node.js 组件，或选择现有 Node.js 22 及以上程序。粘贴 CatPaw `.js.md5`／`.js` 订阅地址，或提供公开展示 JS 订阅的接口导航地址，再点击“导入订阅”。
-3. 点击分类前的“站点：当前名称”展开选择：默认 4 列、窄窗口 3 列，可在弹层顶部模糊搜索定位站点。选择分类，或搜索影片；打开影片详情后选择线路与集数，使用现有网络播放器播放。需要账号等源侧配置时，可打开“源配置中心”；配置完成后刷新订阅。
-4. 收藏、观看历史及成功加载的站点／分类／页码／搜索状态自动写入工程。每次重新打开工程检查订阅更新；刷新失败使用上次启动成功且校验有效的缓存，并显示提示。刷新期间保留已显示内容，取得有效结果后才替换，失败时在顶部显示“更新失败”；搜索位于顶部右侧。分类栏固定在海报区上方，列表滚动到底部自动读取下一页；分类、聚合搜索、收藏和历史使用虚拟海报网格，仅绘制可见行并请求可见图片，图片最多 4 个并发、缓存最多 200 张。海报使用 2:3 圆角卡片，按原比例居中裁切，片名与评分叠加显示。工程保留输入地址与实际订阅地址。
-5. 在“设置默认打开程序…”中关联 `.utvbox` 后，双击工程即可进入本程序的影视页签；程序已运行时交给现有实例处理。也支持拖入、文件打开与最近记录。
+新建工程默认使用 `.utv`；旧 `.utvbox` 仍可直接打开并按原路径保存，不会自动改名。两者使用相同工程格式，也可手动将旧文件后缀改为 `.utv`。
 
-只接入 CatPaw Node 服务协议，不执行网页内的 JavaScript 来发现链接；按浏览器 UA 获取导航页，并提取公开的 JS 订阅地址。多个候选无法唯一识别时需要直接粘贴播放器订阅。安卓 JSON／JAR、普通 JS Spider、网页嗅探／解析和独立直播导入暂不支持，也不保证全部站点可播放。
+1. 选择“文件 → 新建TvBox”，保存 `.utv` 文件；保存后自动进入独立影视页签。已有同名文件不会被新建操作覆盖。
+2. 在“设置”中按类型添加来源：CatPaw JS 可填网址或本地入口文件；CMS / JSON 可填单个 JSON CMS 采集接口、包含 `sites` 的多站点 JSON 地址，或本地 JSON 文件。填写自定义名称，使用启用开关即时管理，修改自动保存，无需确定或应用。CatPaw 需要 Node.js 22+；纯 CMS 不需要 Node.js。
+3. 启用来源的站点合并到统一列表，可在“设置 → 站点管理”筛选并启用／禁用，影视页按站点浏览或跨站搜索。选择分类、影片详情、播放线路与集数后播放；“源配置中心”保留在 CatPaw 来源卡片内，供账号等高级源侧配置使用，基本启用操作无需打开网页。
+4. 收藏与观看历史合并到“过刻”，内部依次显示“观看历史（数量）／收藏（数量）”页签。首次默认观看历史，手动选择后自动保存并在重开工程时恢复。点击收藏或历史条目直接打开播放页，列表保持不变，续播上次观看的集数和已保存进度；已有对应影片的播放页签时仅激活该页签，保留当前进度和播放／暂停状态；旧记录没有秒数时从该集开头播放。播放中约每 5 秒保存一次进度，暂停时补存。数据和浏览状态自动保存。海报优先加载当前可见行并预取下一行，按行短暂等待后显示，单张慢图不会长期阻塞；细节与缓存限制见下方说明。
+5. 在“设置默认打开程序…”中关联 `.utv`／`.utvbox` 后，双击工程即可进入本程序的影视页签；程序已运行时交给现有实例处理。也支持拖入、文件打开与最近记录。
 
-Node.js 从官方发行包下载并核对 SHA-256，保留许可文件；订阅脚本与伴随配置核对各自的 MD5。组件、脚本缓存和源侧数据存放在独立组件目录，工程文件不包含 Node.js 或脚本本体。缓存损坏时拒绝执行；移动工程或更改输入订阅地址后会使用新的本地缓存目录。关闭或刷新工程时，已打开的播放页签继续持有所需服务，最后一个使用者关闭后结束进程。每部剧按“站点＋剧集 ID”独立保存跳过片头／片尾秒数，数字网格默认显示编号，可切换名称；播放页提供同一剧集页签、上一集／下一集及结束自动连播，时长已知且设置有效时跳过片头片尾，也可用当前时间设置。设置即时生效并自动保存。历史按实际开始播放的时间移到最前，同剧不同站点独立保留；每张历史卡片顶部显示站点，右上角 × 删除该条历史，保留收藏和跳过设置。剧集显示“上次看到第…集”，暂不恢复精确播放秒数。影片搜索同时查询支持搜索的站点，当前站点优先，并发返回结果；左侧可选择全部或按站点筛选，海报顶部显示来源。筛选及滚动不丢失其他站点结果。搜索框聚焦时下方自动展示建议面板：历史搜索及源提供的热搜／热门分类影片均为按文字长度自适应并自动换行的按钮，点击即填入搜索；搜索历史按最近使用排序并保存最多 20 条。无法获取的热门分组隐藏，不额外接入第三方榜单。
+CatPaw 接入 Node 服务协议，不执行导航网页中的 JavaScript 来发现链接。CMS 支持返回 JSON 的采集接口，以及多站点 `sites` JSON 中兼容的 CMS 条目；不兼容条目会提示略过，不执行 JAR／DEX、普通 JS Spider 或加密 TVBox 配置，不保证所有站点或播放线路可用。
+
+Node.js 从官方发行包下载并核对 SHA-256，保留许可文件；远程订阅脚本与伴随配置核对各自的 MD5，本地文件在提供旁文件时核对 MD5。组件、脚本缓存和源侧数据存放在独立组件目录，工程文件不包含 Node.js 或脚本本体。缓存损坏时拒绝执行；移动工程或更改输入订阅地址后会使用新的本地缓存目录。关闭或刷新工程时，已打开的播放页签继续持有所需服务，最后一个使用者关闭后结束进程。每部剧按“站点＋剧集 ID”独立保存跳过片头／片尾秒数，数字网格默认显示编号，可切换名称；播放页提供同一剧集页签、上一集／下一集及结束自动连播，时长已知且设置有效时跳过片头片尾，也可用当前时间设置。设置即时生效并自动保存。历史按实际开始播放的时间移到最前，同剧不同站点独立保留；每张历史卡片顶部显示站点，右上角 × 删除该条历史，保留收藏和跳过设置。剧集显示“上次看到第…集”，暂不恢复精确播放秒数。影片搜索同时查询支持搜索的站点，当前站点优先，并发返回结果；左侧可选择全部或按站点筛选，海报顶部显示来源。筛选及滚动不丢失其他站点结果。搜索框聚焦时下方自动展示建议面板：历史搜索及源提供的热搜／热门分类影片均为按文字长度自适应并自动换行的按钮，点击即填入搜索；搜索历史按最近使用排序并保存最多 20 条。无法获取的热门分组隐藏，不额外接入第三方榜单。
 
 
 **Unity YAML Viewer** 是一个面向 Unity 文本序列化资源的桌面工具。它将 `.prefab`、`.unity`、`.asset` 等 YAML 文件解析为更易理解的层级和 Inspector 视图，帮助你在不打开 Unity 编辑器时检查资源内容。
@@ -227,17 +229,19 @@ cargo check
 
 ## English
 
-### Film projects (.utvbox)
+### Film projects (.utv, legacy .utvbox supported)
 
-1. Choose “File → New TvBox” and save a `.utvbox` file. It opens in its own film tab. Creation refuses to overwrite an existing file.
-2. Download the Node.js component under Subscription settings, or select an existing Node.js 22+ executable. Import a CatPaw `.js.md5`/`.js` subscription, or a directory URL that publicly lists one.
-3. Open “Sites: current name” before the categories to choose a site in four columns (three in narrower windows), with instant fuzzy search at the top of the popup. Browse categories or search for films, then choose an episode and playback source in the details view. Playback uses the existing network player. Use Source configuration for source-specific accounts or settings, then refresh the subscription.
-4. Favorites, film history and successfully loaded site/category/page/search state save automatically in the project. Every project reopen checks for updates. Failed updates use the last successfully started, checksum-valid cached version and display a notice. Existing content stays visible until valid replacement data arrives; failures show “Update failed” in the top bar, with search on its right. Categories remain above the poster scroller. Scrolling near the end fetches the next page automatically; category, aggregate-search, favorite and history grids render visible rows only, with up to four concurrent poster requests and 200 cached textures. Rounded 2:3 poster cards crop images proportionally, with title and rating overlays. Both the input address and resolved subscription are retained.
-5. Associate `.utvbox` through “Set default apps…” to open film tabs by double-clicking a project. An existing app instance handles subsequent opens. Drag-and-drop, Open and recent files also work.
+New projects default to `.utv`. Existing `.utvbox` projects still open and save at their original paths without automatic renaming. Both extensions use the same project format; legacy files can also be renamed to `.utv` manually.
 
-Only the CatPaw Node service protocol is supported. Link discovery fetches directory pages with a browser user agent and reads public subscription URLs without executing page JavaScript. Paste a direct player subscription if multiple candidates are ambiguous. Android JSON/JAR, ordinary JS spiders, webpage sniffing/resolution and separate live-TV imports are unsupported. Individual sites may still be unavailable.
+1. Choose “File → New TvBox” and save a `.utv` file. It opens in its own film tab. Creation refuses to overwrite an existing file.
+2. Add sources by type under Settings. CatPaw JS accepts a URL or local entry script; CMS / JSON accepts a single JSON CMS API, a multi-site JSON URL containing sites, or a local JSON file. Give each source a name and toggle it on or off. Changes save automatically without Apply. CatPaw requires Node.js 22+; CMS-only use does not require Node.js.
+3. Enabled sources merge into one site list for browsing and cross-site search. Filter sites and toggle them under Settings → Manage sites. Select a category, film, playback line and episode. CatPaw source cards retain a web configuration link for account and advanced provider settings; basic enable switches are native.
+4. Favorites and watch history share the Guoke section, with Watch history (count) followed by Favorites (count). History is the initial default; manual choices save automatically and survive reopening the project. Clicking a favorite or history entry opens playback directly while retaining the list, resuming the watched episode and saved position. If a matching film tab is already open, it is only activated, preserving its position and playing/paused state; older records without a position start at the episode beginning. Progress saves about every five seconds during playback and when paused. Data and browse state save automatically. Posters prioritize visible rows and prefetch the next row; a short row-level wait groups their reveal without letting one slow image block the list indefinitely. See the limits below.
+5. Associate `.utv` and `.utvbox` through “Set default apps…” to open film tabs by double-clicking a project. An existing app instance handles subsequent opens. Drag-and-drop, Open and recent files also work.
 
-Node.js is downloaded from its official distribution with SHA-256 verification and its license retained. The subscription script and companion config each undergo MD5 verification. Runtime components, source data and caches live in the separate component directory; the project does not embed them. Corrupt caches are rejected. Moving the project or changing its input subscription uses a new cache directory. Playback tabs retain their service when the project closes or refreshes; the process ends after the final owner closes. Each series stores separate intro/outro skip times under its site and series ID. Episode grids default to numbers with a name option. A single series tab supports previous/next episodes and automatic advance; known durations and valid skip times are required to skip intros/outros, with current-time shortcuts. Settings apply and save immediately. History moves a film to the front when playback actually starts, keeps different sites separate, and shows a site badge, last watched episode and a close button that removes only the history entry. Favorites and skip settings remain. Exact playback-time resume is not implemented. Film searches query supported sites concurrently, prioritizing the current site. The result view provides all-sites/site filtering on the left and source badges on posters, retaining other site results. Focusing the search box opens a suggestion panel with naturally sized, wrapping text buttons for the 20 most recently used queries and available source-provided hot words or popular categories. Click a suggestion to search immediately. Unavailable groups stay hidden; no third-party chart service is added.
+CatPaw uses its Node service protocol without executing navigation-page JavaScript to discover links. CMS supports JSON collection APIs and compatible CMS entries in a multi-site sites JSON document. Unsupported entries are reported and skipped. JAR/DEX, ordinary JS spiders and encrypted TVBox configs are not supported; availability of every site or playback line is not guaranteed.
+
+Node.js is downloaded from its official distribution with SHA-256 verification and its license retained. Remote subscription scripts and companion configs each undergo MD5 verification; local files verify optional MD5 sidecars when present. Runtime components, source data and caches live in the separate component directory; the project does not embed them. Corrupt caches are rejected. Moving the project or changing its input subscription uses a new cache directory. Playback tabs retain their service when the project closes or refreshes; the process ends after the final owner closes. Each series stores separate intro/outro skip times under its site and series ID. Episode grids default to numbers with a name option. A single series tab supports previous/next episodes and automatic advance; known durations and valid skip times are required to skip intros/outros, with current-time shortcuts. Settings apply and save immediately. History moves a film to the front when playback actually starts, keeps different sites separate, and shows a site badge, last watched episode and a close button that removes only the history entry. Favorites and skip settings remain. Exact playback-time resume is not implemented. Film searches query supported sites concurrently, prioritizing the current site. The result view provides all-sites/site filtering on the left and source badges on posters, retaining other site results. Focusing the search box opens a suggestion panel with naturally sized, wrapping text buttons for the 20 most recently used queries and available source-provided hot words or popular categories. Click a suggestion to search immediately. Unavailable groups stay hidden; no third-party chart service is added.
 
 
 **Unity YAML Viewer** is a desktop tool for Unity text-serialized assets. It parses YAML files such as `.prefab`, `.unity`, and `.asset` into a more approachable hierarchy and Inspector view, making it easier to inspect assets without opening the Unity Editor.
@@ -1523,11 +1527,19 @@ On Windows the binding is registered globally only while the floating player exi
 
 ### 网络播放等待与选集面板 / Network buffering and episode panels
 
-网络视频在数据不足时保留画面并显示缓冲转圈，积累储备后自动继续。手动暂停不会被缓冲完成打断；暂停或分片间歇时显示 0 KB/s 不代表故障。持续或反复缓冲时显示短暂的慢源提示，可尝试其他线路。音频恢复储备目标为 3 秒，音频预读与播放队列各最多 4 秒；视频解码队列上限 64 MiB，高分辨率下实际时长会缩短。断流恢复至少等待 3 秒，短时间重复断流时增至 5、8 秒；启动至少约 1.5 秒，短片尾例外。兼容的 FFmpeg 另设 512 包压缩输入预读，缓存时长取决于源，并非一分钟保证。
+若网络视频在播放中断流或缓冲长时间没有新数据，程序会有限重连；同一位置附近最多自动重连 3 次，之后保留错误并提供重试，避免一直转圈。手动暂停时不会自动恢复播放。兼容的 FFmpeg 会对失败的 HLS 分片额外重试 2 次；这不能修复永久缺失、过期或无权访问的分片。
+
+Network video uses bounded reconnection if playback stalls or buffering receives no new data for an extended period. It attempts at most three automatic reconnections near the same position, then leaves an error for manual retry. Manual pause never triggers automatic playback. Compatible FFmpeg versions retry failed HLS segments twice; this cannot repair permanently missing, expired or unauthorized segments.
+
+播放使用解码帧的真实呈现时间，并按音频输出进度调度画面；字幕预览保留原始时间偏移。网络进度跳转仍需重新打开输入，实际等待受线路、分片和关键帧位置影响。
+
+Playback schedules decoded frames by their presentation timestamps against audio output progress; subtitle previews preserve the original timing offsets. Network seeks still reopen the input, so their latency depends on the source, segments and keyframe positions.
+
+网络视频在数据不足时保留画面并显示缓冲转圈，积累储备后自动继续。手动暂停不会被缓冲完成打断；暂停或分片间歇时显示 0 KB/s 不代表故障。持续或反复缓冲时显示短暂的慢源提示，可尝试其他线路。首播和进度跳转以约 0.25 秒的音画共同储备为恢复目标；断流恢复目标从约 0.5 秒开始，短时间反复断流时增至 1、2 秒，不额外强制等待固定秒数。这里的秒数是媒体储备目标，不是加载耗时保证；音频预读与播放队列各最多 4 秒，视频解码队列上限 64 MiB／2 秒／120 帧，高分辨率下实际时长会缩短。短片尾允许提前排空。兼容的 FFmpeg 另设 512 包压缩输入预读，缓存时长取决于源，并非一分钟保证。
 
 TvBox 播放页使用与播放列表一致的侧栏和全宽底部控制栏。侧栏可以收起，边缘可拖动调整；全屏时使用右侧半透明面板，并随控制栏自动隐藏。影片名称后的收藏按钮即时保存到当前工程；历史／收藏卡片显示来源，红色关闭图标分别删除历史或取消收藏。
 
-Network playback retains the last frame and shows a spinner while refilling, then resumes automatically. Refilling never cancels a manual pause; zero throughput while paused or between segment downloads is normal. Sustained or repeated buffering shows a brief slow-source notice. Audio recovery targets three seconds, with read-ahead and playback queues each capped at four seconds. Decoded video is capped at 64 MiB, so higher resolutions shorten its reserve. Recovery waits at least three seconds, rising to five or eight for repeated underruns; startup waits about 1.5 seconds, except for short final tails. Compatible FFmpeg versions also use a 512-packet compressed input queue, without a guaranteed duration or one-minute cache.
+Network playback retains the last frame and shows a spinner while refilling, then resumes automatically. Refilling never cancels a manual pause; zero throughput while paused or between segment downloads is normal. Sustained or repeated buffering shows a brief slow-source notice. Startup and seeking target roughly 0.25 seconds of joint audio/video reserve. Recovery starts with about 0.5 seconds, rising to one or two seconds for repeated underruns, without an additional fixed waiting period. These are media reserve targets, not loading-time guarantees. Audio read-ahead and playback queues are each capped at four seconds; decoded video is capped at 64 MiB, two seconds or 120 frames, so higher resolutions may shorten its reserve. Short final tails can drain without a full reserve. Compatible FFmpeg versions also use a 512-packet compressed input queue, without a guaranteed duration or one-minute cache.
 
 TvBox playback shares the playlist sidebar layout and full-width transport bar. The sidebar collapses and resizes; fullscreen uses a translucent panel that follows control visibility. Favorites beside the film title save immediately to the project. History and favorite cards show their sources; red close icons remove the corresponding history or favorite entry.
 
@@ -1535,11 +1547,11 @@ TvBox playback shares the playlist sidebar layout and full-width transport bar. 
 
 “主页”优先显示订阅已有的豆瓣推荐；点击推荐海报按片名跨站搜索，当前播放站点优先。搜索侧栏“全部显示”右侧的“返回影视”恢复之前的浏览列表。普通站点分类影片仍进入详情。
 
-第一排显示当前阶段及等待用时，可区分订阅准备、站点读取、详情和海报加载。站点切换先显示已有缓存并后台刷新，刷新失败保留缓存；等待超过 10 秒可手动停止并返回上一页，不再到 15 秒就强制失败。首次订阅准备可能更久，前台最长等待约 60 秒。失败状态悬停显示原因。
+第一排显示当前阶段及等待用时，可区分订阅准备、站点读取、详情和海报加载。站点切换先显示已有缓存并后台刷新，刷新失败保留缓存；等待超过 10 秒可手动停止并返回上一页，不再到 15 秒就强制失败。首次订阅准备可能更久，单批最多并发启动 3 个来源，整体准备期限按来源批数计算，每批约 60 秒。失败状态悬停显示原因。
 
 Home prefers the subscription's existing Douban recommendations. Clicking a recommendation searches by title across sites, prioritizing the selected playback site. Back to films, beside Show all in the search sidebar, restores the previous catalog. Ordinary site entries still open their details.
 
-The top status area identifies the current stage and elapsed time. Switching catalogs displays cached content first and refreshes it in the background. Failed refreshes retain the cache. After ten seconds, Stop loading returns to the previous view; there is no automatic fifteen-second cutoff. Initial subscription preparation can take longer, up to approximately 60 seconds in the foreground. Hover over a failure status for its reason.
+The top status area identifies the current stage and elapsed time. Switching catalogs displays cached content first and refreshes it in the background. Failed refreshes retain the cache. After ten seconds, Stop loading returns to the previous view; there is no automatic fifteen-second cutoff. Initial subscription preparation can take longer, with up to three source startups in parallel and an approximately 60-second preparation budget per source batch. Hover over a failure status for its reason.
 
 点击工程左上标题可直接编辑，修改即时保存；按回车或点击别处结束，空白名称恢复 TvBox。此操作只修改工程内部标题，不重命名文件或页签。
 
@@ -1549,12 +1561,163 @@ Click the project heading to edit its title. Changes save immediately; Enter or 
 
 成功加载的站点分类会缓存已加载页和滚动位置，再次切换先显示缓存，再后台刷新。刷新失败继续使用缓存。等待超过 10 秒后可点击“停止加载”恢复上一个页面，完成或失败后不显示该按钮；不再因为达到 15 秒就强制失败。缓存保存轻量列表信息，不能代替影片播放地址或视频文件。
 
-详情页在中间区域统一滚动简介与全部剧集，顶部操作与底部设置固定。播放侧栏独立使用纵向片头片尾设置；订阅设置是独立内容页签。悬浮窗默认收起选集，展开后在窗口中部显示分段和固定编号按钮，其他设置需回普通页签或全屏操作。
+详情页在中间区域统一滚动简介与全部剧集，顶部操作与底部设置固定。播放侧栏独立使用纵向片头片尾设置；订阅与站点管理位于“设置”页。悬浮窗默认收起选集，展开后在窗口中部显示分段和固定编号按钮，其他设置需回普通页签或全屏操作。
 
 Successful site catalogs retain loaded pages and scroll positions. Revisiting shows cached results while refreshing in the background; refresh failures keep the cache. After ten seconds, Stop loading returns to the previous view. The action disappears on completion/failure, and there is no automatic fifteen-second cutoff. Catalog metadata does not replace playback URLs or downloaded video files.
 
-Details use one middle scroll region for the synopsis and all episodes, with fixed top and bottom controls. Playback sidebars use separate vertical intro/outro controls, and subscription settings have their own content tab. Floating episode selection starts collapsed and expands over the middle of the window, showing only ranges and numbered buttons. Use the regular tab or fullscreen for other settings.
+Details use one middle scroll region for the synopsis and all episodes, with fixed top and bottom controls. Playback sidebars use separate vertical intro/outro controls, and subscription and site management live under Settings. Floating episode selection starts collapsed and expands over the middle of the window, showing only ranges and numbered buttons. Use the regular tab or fullscreen for other settings.
 
 切换视频页签（含组内成员）会独立暂停并保留解码器 5 分钟，超时释放；返回按原播放状态和进度恢复。悬浮播放保持独立。
 
 Switching video tabs, including group members, pauses each independently and retains its decoder for five minutes before releasing it. Returning restores its previous playback state and position. Floating playback remains independent.
+
+
+### 影视来源、过刻与海报 / Film sources, Guoke and posters
+
+- 最多保存并启用 16 条来源，每批并发准备 3 条。CatPaw JS 与 CMS / JSON 使用独立卡片；名称、地址、启用状态即时自动保存，地址变化的后台重载短暂防抖。各卡片可单独刷新／删除，也可刷新全部。不同订阅的同名站点和后台数据按来源身份隔离，旧工程首次读取会迁移原订阅并保留旧站点身份、收藏和观看历史。
+- CMS 单接口直接加入一个站点；多站点 JSON 导入 `sites` 中兼容的 HTTP/HTTPS CMS 条目，可携带站点名称与请求头。支持分类、分页、关键词搜索、详情、现有多播放线路与剧集直链。XML、加密配置、JAR／DEX 与普通 JS Spider 不在此支持范围；播放地址可使用配置中的 JSON 解析与 WebView2 网页嗅探；普通 `urls` 多仓导航也不是 `sites` 多站点列表。不能仅凭文件后缀是 JSON 判断兼容。
+- 本地 CatPaw `.js`／`.cjs` 需要同名 `.config.js`／`.config.cjs` 伴随配置；可选 MD5 旁文件存在时必须验证，远程订阅仍验证脚本与伴随配置。来源的基本启用开关只控制本程序使用，不替代提供者的账号、验证码或高级网站配置。
+- “过刻”记住本次打开时最近选择的收藏／历史子页签，数量实时按工程记录更新；删除历史不删除收藏，取消收藏不删除历史。回到影视时恢复之前浏览位置。
+- 海报复用 HTTP 连接，最多 8 个并发，虚拟网格只为可见行及下一行排队；滚动后优先新视口，尚未发送的旧任务会丢弃。按行等图片就绪后一起显示，最多等待约 600ms，随后已有图片和失败占位可先显示，避免单个慢源卡住整行。每图请求最长 12 秒、连接最长 4 秒。
+- 海报内存缓存最多 200 张；缩略图最长边界 280×420。应用网络缓存中的 `tvbox-posters` 保存最多 256 个 PNG／64MiB，最长 7 天，可由现有缓存清理入口清理。原图响应上限 8MiB、解码宽高上限 8192、解码分配上限 64MiB；不缓存原视频或自动下载影片。
+
+- Store and enable up to 16 sources, preparing at most three in parallel. CatPaw JS and CMS / JSON have separate cards. Names, addresses and enable switches save immediately; address-triggered service reloads use a short debounce. Refresh/delete individual sources or refresh all. Source identities isolate duplicate site names and backend data. Legacy projects migrate their original subscription while preserving site identities, favorites and history.
+- A CMS API creates one site. Multi-site JSON imports compatible HTTP/HTTPS CMS entries from sites, including names and request headers. Categories, paging, keyword search, details, existing playback lines and direct episode media URLs are supported. XML, encrypted configs, JAR/DEX and ordinary JS spiders are excluded; configured JSON resolvers and WebView2 webpage sniffing are supported. A urls warehouse-navigation JSON is not a sites document; a JSON extension alone does not establish compatibility.
+- Local CatPaw .js/.cjs entries need matching .config.js/.config.cjs companions. Optional MD5 sidecars are verified when present; remote script and companion MD5 checks remain required. Native enable switches control this app, not provider accounts, captchas or advanced website settings.
+- Guoke retains the last selected Favorites/Watch history subtab during the current opening, with live project counts. Removing history and removing favorites remain independent. Returning to films restores the earlier browse state.
+- Posters reuse HTTP connections with at most eight concurrent requests. Only visible rows and the next row are queued; scrolling prioritizes the new viewport and discards unsent obsolete work. Rows reveal together when ready or after about 600ms, allowing ready images and failure placeholders through if a source is slow. Requests time out after 12 seconds, with a four-second connection limit.
+- Memory holds at most 200 thumbnails, bounded to 280×420. The managed network-cache tvbox-posters directory holds at most 256 PNG files/64MiB for seven days and is covered by cache cleanup. Original responses are limited to 8MiB, dimensions to 8192 per axis and decode allocation to 64MiB. Posters do not download or cache films.
+
+重新打开影视工程或新建影视页签时直接进入站点主页，不恢复上次搜索。搜索旁的 × 清空关键词并退出当前搜索，返回搜索前列表；搜索历史保留。
+
+Reopening a film project or opening a new film tab starts at the site home page. The × beside Search clears the query and exits the current search, returning to the previous catalog while keeping search history.
+
+搜索历史每条后的 × 仅删除该条并自动保存。The × after each search history item deletes only that entry and saves immediately.
+
+网络播放工具栏的“播放地址”悬浮显示当前视频输入地址，点击复制；缓存播放可显示本地路径。
+
+In the network playback toolbar, hover over Playback URL to view the current video input address and click to copy it. Cached playback may show a local path.
+
+### 视频速率、恢复与站点管理 / Video speed, recovery and site management
+
+- 视频底部点击当前倍速，选择 1、1.25、1.5、1.75、2、2.5、3、4 倍，即时生效并保持当前位置。暂停时切换仍保持暂停；影视／列表换集及同集故障恢复保留本次倍速。编辑预览、图片序列和 GIF 保持原速；非 1 倍暂不接入实时语音识别，普通字幕仍随媒体时间显示。
+- 影视播放失败时会有限尝试重新向站点解析同集地址，保留目标进度与暂停状态。“重试”会重新解析并从原位置播放；故障后点同集也保留进度。正常换集仍从开头；源失效或索引不准时可能仍需换线路。
+- “站点管理”入口单独管理筛选和启用，设置页保留订阅与组件。名称模式剧集按区域宽度多列排列，长名称省略，悬浮查看全文。
+
+- Click the current playback speed to choose 1, 1.25, 1.5, 1.75, 2, 2.5, 3 or 4x. Changes apply at the current position and preserve pause state. Episode/playlist switches and recovery retain the session speed. Editing, image sequences and GIF remain at normal speed; live speech recognition does not receive playback PCM at non-unit speeds. Ordinary subtitles still follow media time.
+- Film playback failures can trigger a bounded request for a fresh address for the same episode, retaining position and pause state. Retry resolves the episode again and plays from the retained position. Selecting the same failed episode also keeps position; a normal episode switch starts at the beginning. Unavailable sources and inaccurate seek indexes may require switching lines.
+- Site management has its own entry for filtering and enabling sites; subscriptions and components remain in Settings. Episode names use responsive columns with truncated long labels and full hover text.
+
+站点管理随可用窗口宽度排列为 1–4 列，滚动条在页面最右侧；标题与站点搜索在顶部同排居中，长名称悬浮查看全文。
+
+Site management uses 1–4 columns according to the available width, with the scrollbar at the right edge. The heading and site search share a centered row; hover over truncated names to see the full text.
+
+### 网络后台缓冲 / Network read-ahead
+
+普通点播 HLS 会按当前媒体进度在磁盘预取约 30 秒的压缩分片，并边下载边播放，不要求等满 30 秒再起播。高码率占用更多磁盘，内存保留原解码帧上限；整段分片可使窗口略超 30 秒。播放前进或跳转后清理旧缓存，暂停时补齐当前窗口后停止预取。直播、字节范围／变量清单、特殊 Cookie 及其他协议保留原方式；网速持续低于码率时仍可能卡顿。
+
+Regular VOD HLS prefetches about 30 seconds of compressed segments on disk relative to the current media position. Playback can read while downloading and does not wait for a full window at startup. Higher bitrates use more disk; decoded-frame memory limits remain unchanged. Whole segments can extend the window slightly. Old files are removed as playback advances or seeks; pausing fills the current window and then stops prefetching. Live streams, byte-range/variable playlists, special Cookie rules and other protocols retain their existing path. Sustained bandwidth below the bitrate can still cause stalls.
+
+倍速菜单在按钮上方展开，再次点按钮或点击外部关闭。全屏／悬浮的返回按钮位于模式按钮之后；悬浮剧集面板限宽、限高并贴在右侧。
+The speed popup opens above its button and closes on another click or an outside click. Return follows the fullscreen/floating controls; the floating episode panel has bounded dimensions and sits against the right edge.
+
+### 多视频悬浮 / Multiple floating videos
+
+不同视频可各自打开独立悬浮窗，主窗口切页后继续播放。每个窗口分别保留音量、倍速、进度、位置和尺寸。第二个视频进入全屏时，前一个全屏视频会恢复到原悬浮窗并继续播放；任意时刻只有一个视频全屏。关闭某个悬浮窗只暂停该视频，返回页签不关闭其他窗口。
+
+老板键全体共用：按一次隐藏并暂停所有悬浮窗，再按一次恢复全部，分别恢复原来的播放／暂停状态及原全屏窗口。任一悬浮窗修改快捷键都会同步共用；置顶和透明度仍按窗口独立使用。
+
+Different videos can use independent floating windows and continue playing while the main tab changes. Each retains its volume, speed, position and geometry. Entering fullscreen for a second video restores the previous fullscreen video to its original floating window without stopping playback; only one video is fullscreen at a time. Closing one floating window pauses only its video; returning to a tab leaves the others open.
+
+The boss key is shared by all floating windows: hide and pause all, then restore all with their individual prior play/pause states and the previous fullscreen window. Changing the shortcut in any window updates the shared binding. Topmost and opacity remain window-specific.
+
+缓存桥接不兼容时会从原进度自动尝试直读；原始源本身失效仍可能需要重新解析或换线路。搜索框内右侧图标清除当前搜索，历史删除使用矢量图标；点击历史词条后收起建议面板。
+An incompatible buffering bridge can fall back to direct playback at the retained position. An unavailable origin may still require resolving the source or switching lines. The icon inside the search field clears the current search; history delete controls use vector icons and selecting a history item closes suggestions.
+
+
+### 播放地址解析与恢复 / Playback resolution and recovery
+
+- 兼容订阅中的 parses／flags、站点或播放结果中的 playUrl、json: 与 parse:名称；JSON 解析读取 url 或 data.url 并保留请求头。WebView2 后台加载播放页，按视频 URL 或响应 MIME 嗅探，保留 UA、Referer、Cookie、Origin、Authorization，执行配置的 click 脚本。按站点选择解析器；聚合类型只兼容依次尝试已有 JSON／网页解析项，不执行安卓 JS 扩展。
+- 网页嗅探需安装 Microsoft Edge WebView2 Runtime，一次只运行一个隐藏会话，每个候选最长 15 秒，整体最长 30 秒／最多 8 个候选；站点本身取址请求另有超时。停止或关闭播放页会取消嗅探；不自动安装运行时。浏览器配置保存在应用配置目录的 webview2-video，源站失效、登录／验证码、DRM／blob-only 媒体仍可能不可用。
+- 错误后的重试、中央播放和重新点当前集数统一重新取址并保留当前进度、倍速及音量。长暂停（约 60 秒）恢复、长时间离开页签或后台连接已结束时，影视播放重新取址；短暂停正常恢复。重新解析成功不代表源站一定可用。
+- 每个视频保持独立音量与静音状态；页签转悬浮／全屏沿用同一播放器的当前音量。调整仅更新该视频；最近一次主动调整仍用于新播放器的默认音量。
+- 普通／全屏／悬浮列表最小宽度按四个数字按钮计算；实际窗口不足时服从可用空间。悬浮列表展开也显示播放线路。缓存已有分片且暂未发生新下载时显示 0 KB/s，不将磁盘读取虚报为网络速度。
+
+- Subscription parses/flags and site/result playUrl support json: and parse:name selection. JSON resolvers accept url or data.url and retain playback headers. Hidden WebView2 sessions detect media URLs or video response MIME types, retain UA/Referer/Cookie/Origin/Authorization and execute configured click scripts. Aggregate modes sequentially try compatible JSON/web entries; Android JS extensions are not executed.
+- Web sniffing requires Microsoft Edge WebView2 Runtime. One hidden session runs at a time, with at most 15 seconds per candidate and 30 seconds/eight candidates overall; the site's own play request has a separate timeout. Stop/close cancels sniffing. The runtime is not installed automatically. The browser profile lives in webview2-video under the app configuration directory. Failed sources, login/challenges, DRM and blob-only media may remain unavailable.
+- After an error, Retry, the central Play button and selecting the current episode obtain a fresh URL while retaining position, speed and volume. Resuming a long pause (about 60 seconds), a long tab absence or a closed background stream refreshes film playback; short pauses resume normally. A successful resolver does not guarantee that the source is available.
+- Volume and mute are independent per video. Moving a tab to floating/fullscreen retains its current volume. Only that player changes; the last deliberate adjustment remains the default for new players.
+- Normal, fullscreen and floating episode panels reserve a minimum width for four numbered buttons when space permits. Floating panels also show playback lines. A warm cache without new traffic displays 0 KB/s; disk reads are not counted as downloads.
+
+
+播放错误详情默认隐藏，发生错误时在播放地址旁显示红框红字按钮，点击后可查看详情及重试；恢复后按钮隐藏。悬浮剧集列表只显示线路、分组和数字按钮，设置仍在普通／全屏面板中。面板收起只横向滑动裁剪，不缩窄内容使其增高。影视同位置失败会有限重新取址（最多 3 次并退避），探测等待不视为用户暂停。
+
+Playback error details are hidden behind a red outlined/text button beside the playback address; the button disappears after recovery. Floating episode panels show only lines, groups and numbered buttons, with settings retained in normal/fullscreen panels. Collapse slides and clips fixed-size content. Film recovery retries a failed position at most three times with backoff; metadata waits preserve playback intent.
+
+鼠标穿透生效时，悬停悬浮窗设置／关闭按钮不会唤出播放控制或剧集箭头；解除穿透后恢复。切换穿透开关会立即收起设置菜单。
+
+While floating click-through is active, hovering Settings or Close does not reveal playback controls or the episode arrow. Disabling click-through restores normal behavior. Toggling click-through closes Settings immediately.
+
+
+### 播放字幕开关 / Playback subtitle toggles
+
+普通播放字幕采用独立透明层，不因开关、换轨或改字幕样式停止音视频。字幕按已显示视频帧的媒体时间定位，拖动重新定位，暂停停在当前时点，倍速随视频推进。加载字体时可能暂时没有字幕，视频继续播放；字幕绘制失败在字幕状态中提示。字幕层目前最高 1920×1080／30fps，高帧率 ASS 动效受此限制；视频编辑预览和导出继续使用原字幕烧录流程。字幕关闭时释放独立绘制进程。
+
+Normal playback subtitles use a separate transparent layer, so toggling, changing tracks or styles does not stop audio/video. Timing follows the displayed video frame, seeks reset the subtitle position, pauses hold it, and speed follows media progress. Font loading may briefly leave subtitles absent while video continues; rendering failures appear in subtitle status. The overlay is currently capped at 1920×1080/30 fps, limiting high-frame-rate ASS effects. Editing previews and exports retain the burn-in pipeline. Disabling subtitles releases the rendering process.
+
+
+### 独立搜索页签 / Dedicated Search tab
+
+顶部快捷搜索与搜索页内输入共用关键词，提交后自动进入搜索页签。未搜索或点击输入框 × 清空后，页面平铺所有已保存搜索历史（沿用最多 20 条），随后显示当前源的推荐及热门词。历史自动保存在工程中，可单删或清空；清除当前搜索只清关键词和结果。搜索与影视等导航分开，切换保留结果及筛选，后台搜索不会抢回页签。通过影视页签返回浏览，不再使用返回影视按钮。推荐／热门来自源站，没有数据时不伪造近期榜单。
+
+Header and Search-page fields share their keyword; submitting opens the Search tab. Before searching or after clearing with ×, the page shows all saved history (up to the existing 20-entry limit), then source-provided recommendations and hot words. History saves to the project and supports individual deletion or clearing. Clearing the current search removes only keyword/results. Tab switching retains results and filters, and background replies do not steal navigation. Use the Films tab to return to browsing. Missing source trend data is not replaced with invented rankings.
+
+### 视频解码尺寸 / Video decode resolution
+
+视频按源分辨率解码输出，适应窗口、原尺寸与自由缩放沿用现有显示插值。高分辨率视频及多开窗口会增加内存／显存开销；网络预缓冲仍保存压缩分片。
+
+Video decoding preserves source resolution. Fit, native size and free zoom retain the existing display interpolation. High-resolution videos and multiple windows use more memory/VRAM; network prebuffering still stores compressed segments.
+
+视频 GPU 显示低于 50% 时使用抗锯齿缩小采样；门槛按物理像素计算，50%及以上保持原采样。此处理不包含降噪、锐化或超分辨率。
+
+GPU video display uses antialiased reduction below 50%, measured in physical pixels. Sampling at 50% or above stays unchanged. This does not add denoising, sharpening or super resolution.
+
+### 独立影片详情 / Separate film details
+
+影视或搜索列表点击影片后，详情显示在独立片名页签；列表保留，切回可继续浏览。详情页签复用并显示最后选择的影片，长标题截断且可悬浮查看全名。收藏按钮在片名后。过刻打开播放不会替换详情。首次未打开影片及重开工程时不显示此详情页签。
+
+Selecting a film from browsing or search opens a separate title tab while preserving the list. This tab shows the last selected film; long titles are truncated with a tooltip. Favorites appears beside the title. Guoke playback leaves details unchanged. The details tab stays hidden until a film is opened and is not restored when reopening the project.
+
+### 首页与搜索推荐来源 / Home and search recommendation source
+
+影视设置中可选首页／推荐页数据来源：自动优先启用的豆瓣来源、跟随当前站点，或指定已启用站点。设置自动保存并同时控制首页推荐海报及搜索页推荐／热门；播放站点和分类继续独立。未提供豆瓣接口的订阅无法凭空获取豆瓣数据。选定站点被禁用或删除时回退当前站点；源接口故障仍可能无法加载推荐。
+
+Film settings let you choose an enabled recommendation site, automatically prefer an enabled Douban source, or follow the current site. The choice saves automatically and controls home recommendation cards and search recommendations/trends; playback sites and categories remain independent. Douban data requires a subscription providing it. Disabled or removed sources fall back to the current site; source failures may still prevent recommendations from loading.
+
+换集或换源等待时，播放控制栏保留并暂时禁用。直播和时长未知媒体不显示缓存到本地；该功能不提供直播录制。
+
+While an episode or source loads, the transport bar remains visible but disabled. Live and unknown-duration media hide Save locally; live recording is not supported by that feature.
+
+选择“跟随当前站点”时，影视主页优先使用本站推荐；没有内容或请求失败时临时回退自动来源（优先已启用豆瓣），不改变设置、站点或分类。仍需订阅提供可用的推荐源。
+
+With Follow current site, the film home prefers that site’s recommendations. Empty or failed home responses temporarily fall back to automatic selection (preferring an enabled Douban source), without changing the setting, site or categories. A usable recommendation source must be supplied by the subscription.
+
+详情中的长介绍默认显示三行，点击尾部“展开”查看全文，尾部“收起”恢复简短显示；切换到其他影片时默认重新收起。未选中的详情页签带白色细线框。
+
+Long descriptions default to three lines. Use Expand at the end to show the full text and Collapse to shorten it again; opening another film resets the collapsed view. Inactive detail tabs have a thin white outline.
+
+顶部搜索框点击或输入时显示历史下拉，选择记录后自动收起并搜索；历史支持清空及逐条删除。页内搜索框宽窗口保持紧凑，窄窗口的搜索按钮对齐右侧。搜索热门为空时会临时尝试自动推荐来源，保留原设置；数据仍依赖订阅提供。
+
+Header search displays history when focused or edited, closing and searching after a selection; history supports clearing and individual deletion. The in-page field stays compact on wide windows and aligns its search button to the right on narrow windows. Empty trends temporarily try the automatic recommendation source without changing your preference; data still depends on the subscription.
+
+选择剧集后先打开播放页，再获取播放地址。地址失败时可直接在该页重试、换线或选其他集数；手动选择优先于进行中的自动恢复。仍需详情接口提供剧集列表。悬窗线路过多时可滚动线路区，分页横向滚动、剧集纵向滚动，面板左边缘可拖动调宽。
+
+Selecting an episode opens its playback tab before resolving the URL. If resolution fails, retry, switch playback lines or select another episode there; manual selections supersede ongoing recovery. Episode metadata must still be supplied by the details endpoint. Floating panels scroll routes separately, pagination horizontally and episodes vertically; drag the panel’s left edge to resize its width.
+
+点击线路只更新可选剧集列表，不改变播放或跳转页签；点选具体剧集后才切换。选择其他线路的同一集时保留进度，选择不同集数不沿用上一集时间。
+
+Clicking a playback line only updates the episode list without changing playback or tabs. Select an episode to switch playback; the same episode on another line retains position, while a different episode does not reuse the previous time.
+
+浏览其他线路时，列表默认高亮并定位当前同号剧集；没有同号项时不选中任何剧集，不使用同索引兜底。这只是待选状态，点具体剧集后才切换播放。
+
+Browsing another line highlights and locates the matching episode. If no episode number matches, no episode is selected; equal counts do not trigger an index fallback. This is a browsing selection only: playback changes after clicking an episode.

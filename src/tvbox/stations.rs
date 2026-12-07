@@ -8,7 +8,11 @@ pub(super) struct CachedSite {
     base: String,
     ext: Value,
     searchable: bool,
+    #[serde(default)] parsing: Value,
+    #[serde(default="enabled_default")] enabled:bool,
+    #[serde(default)] kind:SiteKind,
 }
+fn enabled_default()->bool{true}
 pub(super) fn snapshot(sites: &[Site], base: &str) -> Vec<CachedSite> {
     sites
         .iter()
@@ -22,13 +26,22 @@ pub(super) fn snapshot(sites: &[Site], base: &str) -> Vec<CachedSite> {
             Some(CachedSite {
                 key: site.key.clone(),
                 name: site.name.clone(),
-                api: path,
+                api: if site.kind==SiteKind::Cms{site.api.clone()}else{path},
                 base: base.into(),
                 ext: site.ext.clone(),
                 searchable: site.searchable,
+                parsing: site.parsing.clone(),
+                enabled:site.enabled,kind:site.kind,
             })
         })
         .collect()
+}
+pub(super) fn restore_cms(previous:&[CachedSite])->Vec<Site>{
+    previous.iter().filter(|cached|cached.kind==SiteKind::Cms).filter_map(|cached|{
+        let url=reqwest::Url::parse(&cached.api).ok()?;
+        if !matches!(url.scheme(),"http"|"https"){return None;}
+        Some(Site{key:cached.key.clone(),name:cached.name.clone(),api:cached.api.clone(),ext:cached.ext.clone(),parsing:cached.parsing.clone(),searchable:cached.searchable,enabled:cached.enabled,kind:SiteKind::Cms,retained:true,..Default::default()})
+    }).collect()
 }
 fn rebase(value: &Value, old: &str, new: &str) -> Value {
     match value {
@@ -79,8 +92,10 @@ pub(super) fn merge(previous: &[CachedSite], fresh: Vec<Site>, base: &str) -> Ve
             name: cached.name.clone(),
             api: api.to_string(),
             ext: rebase(&cached.ext, &cached.base, base),
+            parsing: rebase(&cached.parsing,&cached.base,base),
             searchable: cached.searchable,
-            retained: true,
+            retained: true,enabled:cached.enabled,
+            ..Default::default()
         });
     }
     for key in order {
@@ -93,6 +108,11 @@ pub(super) fn merge(previous: &[CachedSite], fresh: Vec<Site>, base: &str) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cms_snapshot_retains_remote_url_and_disabled_state_for_offline_metadata(){
+        let site=Site{key:"one:cms".into(),name:"CMS".into(),api:"https://example.invalid/api.php/provide/vod/?token=abc".into(),kind:SiteKind::Cms,enabled:false,searchable:true,..Default::default()};
+        let cached=snapshot(&[site.clone()],"");let restored=restore_cms(&cached);assert_eq!(restored.len(),1);assert_eq!(restored[0].api,site.api);assert!(!restored[0].enabled);assert!(restored[0].retained);
+    }
     #[test]
     fn refresh_updates_existing_appends_new_and_retains_missing_routes() {
         let site = |key: &str, name: &str, port: u16| Site {

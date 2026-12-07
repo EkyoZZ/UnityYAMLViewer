@@ -431,9 +431,10 @@ impl Session {
         if !available(&self.entries[index].path){self.error=Some(format!("{}: {}",unavailable_error(&self.entries[index].path),self.entries[index].path.display()));return false;}
         if let Some(channel)=self.tv.entry_channel.get(&self.current){self.source_choices.insert(self.tv.channels[*channel].key.clone(),self.entries[self.current].path.clone());}
         let aspect=self.preview.as_ref().map_or(0,Preview::display_aspect);
+        let speed=self.preview.as_ref().map_or(1.0,Preview::playback_speed);
         self.deactivate(path);self.current=index;self.identity=crate::media_history::Identity::read(&self.entries[index].path);
         let start=if self.state.episodes&&!self.tv.detected&&!network_path(&self.entries[index].path)&&!audio(&self.entries[index].path){parse_time(&self.state.intro).unwrap_or(0.0)}else{0.0};
-        let mut preview=entry_preview(&self.entries[index].path,start,true);preview.set_display_aspect(aspect);
+        let mut preview=entry_preview(&self.entries[index].path,start,true);preview.set_display_aspect(aspect);preview.inherit_playback_speed(speed);
         if let Some(channel)=self.tv.entry_channel.get(&index){self.source_choices.insert(self.tv.channels[*channel].key.clone(),self.entries[index].path.clone());}
         self.preview=Some(preview);self.initial_pending=true;self.finished=false;self.state.completed=false;self.last_prompt=false;self.error=None;self.scroll_current=!self.tv.detected;self.save(path);true
     }
@@ -783,10 +784,9 @@ impl Lists {
     pub fn show_creator(&mut self,ui:&mut egui::Ui,path:&Path,preview:&mut Preview){
         let protected=self.dirty_paths();let creator=self.creators.entry(path.to_owned()).or_insert_with(||Creator::new(path));creator.protected=protected;creator.show(ui,path,preview);
     }
-    pub fn pause_except(&mut self,except:Option<&Path>){for(path,s)in &mut self.sessions{if Some(path.as_path())!=except{if let Some(p)=&mut s.preview{p.suspend_tab();}s.save(path);}}}
+    pub fn pause_except(&mut self,except:&[PathBuf]){for(path,s)in &mut self.sessions{if !except.contains(path){if let Some(p)=&mut s.preview{p.suspend_tab();}s.save(path);}}}
     pub fn expire_inactive(&mut self,ctx:&egui::Context){for session in self.sessions.values_mut(){if let Some(player)=&mut session.preview{player.expire_inactive(ctx);}}}
     pub fn stop_all(&mut self){for(path,session)in &mut self.sessions{session.deactivate(path);}}
-    pub fn pause_path(&mut self,path:&Path){if let Some(session)=self.sessions.get_mut(path){session.deactivate(path);}}
     pub fn pause_floating(&mut self,path:&Path){if let Some(session)=self.sessions.get_mut(path){if let Some(preview)=&mut session.preview{preview.pause_floating();}session.save(path);}}
     pub fn pause_for_boss(&mut self,path:&Path)->bool{if let Some(session)=self.sessions.get_mut(path){let resume=session.preview.as_mut().is_some_and(Preview::pause_for_boss);session.save(path);resume}else{false}}
     pub fn contains(&self,path:&Path)->bool{self.sessions.contains_key(path)}
