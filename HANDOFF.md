@@ -1,10 +1,9 @@
-# 1.4.4 最终成品就绪，等待用户提交（2026-12-07）
+# 1.4.4 已正式发布（2026-12-07）
 
-- 用户授权最终编译后发布GitHub，且已确认其他功能通过。代码／文档尚待用户提交；暂未发布。
-- 完整Rust默认测试868通过／33忽略，Python43通过／1跳过，Node4通过，字幕集成通过。最终验证记录 target/v1.4.4-final-build-verification.json，发布说明 docs/releases/1.4.4.md。
-- 最终固定EXE与发布副本均为1.4.4、AMD64、42231808字节；SHA-256 2C4F99F9F2CEE4771E5E62F48AF8708FFEE40BBEE00C1C039F4E30D146944CC3。
-- 附件副本 target/release/UnityYAMLViewer-v1.4.4-windows-x64.exe 已由固定EXE复制并核对一致，不需要重新编译。等待用户提交后核对最终提交、标签v1.4.4、公开功能正文，上传并验证远端大小和哈希，再补实际发布记录。
-- 不额外上传SHA256SUMS；PS插件保持独立0.1.0及原发布状态。本次最终编译之后只补核验文档，关于摘要已嵌入成品。
+- 已于北京时间 2026-12-07 22:57:51 发布 [v1.4.4](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.4)，当前为主程序 Latest；Release ID 472455820，标签指向用户提交 `6ac150b203dbc3514cdbbf50ca0ceca478252ed9`。PS插件保持独立0.1.0及原状态。
+- 最终验证：Rust868通过／33忽略，Python43通过／1跳过，Node4通过，字幕集成通过。详见 docs/releases/1.4.4.md。
+- 附件 UnityYAMLViewer-v1.4.4-windows-x64.exe，42231808字节，SHA-256 2C4F99F9F2CEE4771E5E62F48AF8708FFEE40BBEE00C1C039F4E30D146944CC3。本地固定EXE、发布副本与GitHub大小／摘要一致。没有重复编译、没有上传重复校验附件。
+- 用户已确认 README 中英文TVBox免责声明，本轮仅补README和实际发布记录，由用户自行提交；没有暂存、提交或推送文档，不需重构建。发布核验记录 target/v1.4.4-github-release-verification.json。
 
 以下保留历次交接与构建历史；本节为最新交接状态。
 

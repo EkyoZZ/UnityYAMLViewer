@@ -30,6 +30,14 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 - **错误诊断**：共用日志记录录屏、后台任务失败和运行时错误，便于排查问题。
 - **日常与组件管理**：多页签、最近记录、文件定位与关联、深浅主题、七语言和在线更新；按需安装组件，识别运行库可选 CPU／GPU 或同时保留，支持检测与手动路径。
 
+### TVBox 功能免责声明
+
+- 本项目的 **TVBox 功能仅提供订阅读取与媒体播放能力**，不内置影视内容，不提供第三方视频资源的托管或分发服务。
+- 影视内容来自 **使用者自行添加的第三方配置订阅或播放地址**。软件根据配置请求对应资源，类似浏览器访问使用者输入的网址。
+- 第三方订阅、站点及接口可能随时失效或变更。项目维护者**不对其可用性、内容准确性及授权合法性作出保证**。
+- 请将相关功能用于学习交流及合法内容播放，遵守所在地区的法律法规，并通过官方渠道观看正版内容。使用者应自行确认所添加来源及所访问内容的授权情况。
+- 本地缓存或下载由使用者主动操作，仅限依法获得授权的用途。请勿利用本项目侵犯他人权益；因违规使用产生的责任由使用者自行承担。
+
 ### 快速开始
 
 1. 下载 Windows x64 程序并运行，拖入文件或目录。
@@ -70,6 +78,14 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 - **Seamless repeats**: Extract repeat units, offset motifs, and paint layered rectangular, diamond or hexagonal tiles with edge wrapping. Split a rectangular or diamond image into editable cells, export individual cells or the assembled PNG, or save layers and materials together in a project. A standalone Photoshop plugin is also available.
 - **Diagnostics**: Shared logs record screen recording, failed background tasks and runtime errors to help troubleshoot problems.
 - **Everyday tools and components**: Tabs, recent files, file locations and associations, light/dark themes, seven languages and updates; install components on demand, keep CPU/GPU recognition runtimes separately or together, and use detection or manual paths.
+
+### TVBox feature disclaimer
+
+- The project's **TVBox features only provide subscription reading and media playback**. They do not include film or television content or provide hosting or distribution services for third-party video resources.
+- Content comes from **third-party configuration subscriptions or playback URLs added by users themselves**. The software requests resources specified in those configurations, much like a browser visits a URL entered by its user.
+- Third-party subscriptions, sites and interfaces may change or become unavailable at any time. The maintainers **make no guarantees regarding their availability, the accuracy of their content, or the legality of their licensing**.
+- Use these features for learning, discussion and lawful content playback, comply with applicable local laws and regulations, and watch licensed content through official channels. Users should verify that the sources they add and the content they access are appropriately authorized.
+- Local caching or downloading is initiated by users and is limited to legally authorized purposes. Do not use this project to infringe others' rights; users bear responsibility for the consequences of unlawful use.
 
 ### Quick start
 
