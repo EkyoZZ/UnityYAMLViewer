@@ -1,11 +1,60 @@
 # 1.4.4 已正式发布（2026-12-07）
 
+## 2026-12-08 播放器隐藏获取地址提示
+
+- 移除选集区域的“正在获取播放地址”状态文案；解析仍继续，错误信息仍可见。验证状态待补录；未构建 Release EXE。
+
+## 2026-12-08 无可用筛选项时隐藏漏斗图标
+
+- 按用户要求，漏斗图标仅在当前分类解析到至少一组选项时显示；`filterable` 声明但未返回选项时隐藏图标，避免空面板入口。
+- `cargo test --locked --bin unity_yaml_viewer filter -- --nocapture`：7 通过、0 失败；`cargo check --locked` 与 `git diff --check` 通过。未运行应用界面，未生成 Release EXE。
+
+## 2026-12-08 筛选元数据解析追查（未交付）
+
+- 用户指出面板只有漏斗和“站点暂未返回此分类的筛选选项”，没有实现筛选要求。实际查询本机苹果|秒播适配器：`home` 返回 `filters: {}`，`category` 响应没有 `filters` 字段；因此此前的图标验证不能代表筛选功能完成。
+- 源码增加空 `filters` 时从分类 `type_extend` 解析类型、地区、语言、年份的回退逻辑；筛选相关测试7项通过，`cargo check --locked` 与 `git diff --check` 通过。当前适配器首页映射会丢弃原始 `type_extend`，所以该回退尚未证明能为本机苹果源产生选项。
+- 尚未 Release 编译或替换固定 EXE。为避免再次交付空面板，待取得用户所见筛选页面／对应接口地址后对照数据来源；只有实际苹果分类筛选组可验证返回后再构建。
+
+## 2026-12-08 分类切换时收起筛选面板
+
+- 修复图标显示判断：优先按站点 `filterable` 能力标志显示入口，若分类已返回选项也显示；因此配置声明支持、但尚未返回选项时，用户仍可打开面板查看明确提示。分类切换及返回主页立即收起面板并清除旧分类选项。
+- 针对性用例 `cargo test --locked --bin unity_yaml_viewer filter -- --nocapture`：6 通过、0 失败；`cargo check --locked` 与 `git diff --check` 通过。运行新 Release 后苹果|秒播的电视剧／电影分类旁均可见漏斗，打开面板显示站点未返回选项提示；从电视剧打开面板后切换电影，面板已收起，电影列表刷新到 84 部。实际筛选选项仍未由站点响应提供，不能宣称地区／年份过滤已经验证。
+- Release 编译 55.25 秒成功，仅更新固定 `target/release/unity_yaml_viewer.exe`；文件／产品版本 1.4.4，AMD64，42,120,704 字节，SHA-256 `948CD011D557B363BF2523E6148E3CC6700550A58825DB33CE38AE9BBA346697`。旁置 `.sha256` 与两份构建核验 JSON 已更新并回读核验。未生成版本号副本、未发布，版本沿用 1.4.4。
+
+## 2026-12-08 影视分类筛选测试包
+
+- 首次筛选测试包后，用户反馈苹果秒播分类旁没有图标。源码排查发现 CMS 首页与影片列表合并时丢弃了 filters 元数据；修复为保留 filters／filter，并支持从分类条目读取定义，CMS 分类请求也传递 extend 查询参数。cargo check --locked 通过。
+- 用户再次明确授权编译；复查时无 unity_yaml_viewer 进程且固定 EXE 独占访问通过。Release 编译 65 秒成功，仅更新 `target/release/unity_yaml_viewer.exe`；文件／产品版本 1.4.4，AMD64，42,037,760 字节，SHA-256 `D0D5602C9370949C5A0CDA76C494E951186DF3255CD6B2F91E382B359ED4472B`。旁置 `.sha256` 已更新并回读匹配，核验记录 `target/v1.4.4-film-filters-build-verification.json`，通用记录 `target/v1.4.4-build-verification.json`。
+- 本包包含站点动态分类筛选面板、选中分类旁的矢量图标、单项开关和清除全部筛选。未运行 EXE、GUI 或真实站点筛选验证，未执行测试用例，未生成版本号副本，未发布。版本沿用 1.4.4。
+
+## 2026-12-08 分类筛选元数据请求修正
+
+- 复查用户本机 `TvBox.utv` 指向的 CatPaw 站点配置，苹果秒播在源配置中标记 `filterable: 1`。此前分类无选择时发送 `filter:false`，可能导致站点不返回筛选定义。现改为分类请求始终 `filter:true`，选择状态仅由 `extend` 表示；清除全部传空 `extend`，仍请求筛选定义。
+- 用户明确确认后复查无进程且目标文件未占用，Release 编译 56.30 秒成功，仅更新固定 `target/release/unity_yaml_viewer.exe`；文件／产品版本 1.4.4，AMD64，42,036,736 字节，SHA-256 `74F9F447CDC5DD542FFCCB2CEFB954386A318ECB12BC02A68105C928B26F4A4A`。旁置 `.sha256` 已回读匹配，核验记录 `target/v1.4.4-film-filters-build-verification.json` 与通用 `target/v1.4.4-build-verification.json` 已更新。
+- cargo check --locked 通过；未运行 EXE、GUI 或真实苹果秒播验证，未执行测试用例、未生成版本号副本、未发布。版本沿用 1.4.4。
+
+## 2026-12-08 读取站点筛选能力标志
+
+- 用户再次反馈没有筛选图标。检查其桌面 `TvBox.utv` 的站点缓存配置，确认苹果秒播的 CatPaw 配置项带 `filterable: 1`；此前程序未读取该标志，并且只有成功解析筛选选项后才显示图标。现将 `filterable` 纳入站点及缓存状态，选中分类后按站点标志显示图标；若站点没有返回可解析的选项，展开面板会提示。
+- `cargo check --locked` 与 `git diff --check` 通过。首次占用检查发现目标 EXE 被另一进程占用；用户确认关闭后复查无同名进程且独占访问通过。
+- Release 编译 59.57 秒成功，仅更新固定 `target/release/unity_yaml_viewer.exe`；文件／产品版本 1.4.4，AMD64，42,225,664 字节，SHA-256 `A3E3CB75991A1F105D93C16F6C5EDA3F91227BFAF156A642175EAD0CCF44760F`。旁置 `.sha256` 已回读匹配，核验记录 `target/v1.4.4-film-filters-build-verification.json` 与通用 `target/v1.4.4-build-verification.json` 已更新。尚未运行 EXE、GUI 或真实苹果秒播验证；未执行测试用例、未生成版本号副本、未发布，版本沿用 1.4.4。
+
+## 2026-12-08 分类标签内筛选图标布局
+
+- 按用户要求将漏斗图标并入当前选中分类标签，图标区域仍独立响应展开／收起；尺寸按按钮字体高度计算，取消图标独立边框。`cargo check --locked` 与 `git diff --check` 通过。
+- 固定 EXE 独占访问失败，未检测到同名进程；依工程约定不覆盖产物。当前修改尚未编译进测试包；需关闭持有 EXE 的程序后重新确认编译。
+
 - 已于北京时间 2026-12-07 22:57:51 发布 [v1.4.4](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.4)，当前为主程序 Latest；Release ID 472455820，标签指向用户提交 `6ac150b203dbc3514cdbbf50ca0ceca478252ed9`。PS插件保持独立0.1.0及原状态。
 - 最终验证：Rust868通过／33忽略，Python43通过／1跳过，Node4通过，字幕集成通过。详见 docs/releases/1.4.4.md。
 - 附件 UnityYAMLViewer-v1.4.4-windows-x64.exe，42231808字节，SHA-256 2C4F99F9F2CEE4771E5E62F48AF8708FFEE40BBEE00C1C039F4E30D146944CC3。本地固定EXE、发布副本与GitHub大小／摘要一致。没有重复编译、没有上传重复校验附件。
 - 用户已确认 README 中英文TVBox免责声明，本轮仅补README和实际发布记录，由用户自行提交；没有暂存、提交或推送文档，不需重构建。发布核验记录 target/v1.4.4-github-release-verification.json。
 
 以下保留历次交接与构建历史；本节为最新交接状态。
+## 2026-12-08 分类筛选随页签切换修正
+
+- 用户反馈不同分类应提供不同筛选项。根因是影片分类响应可能返回空 `filters`，此前直接覆盖项目级首页筛选映射，清除了各分类定义。现在按分类 ID 合并非空筛选元数据，忽略空响应；站点切换时清除旧站点定义，防止筛选项串站。`cargo check --locked` 与 `git diff --check` 通过。
+- Release 编译 59.33 秒成功，仅更新固定 `target/release/unity_yaml_viewer.exe`；文件／产品版本 1.4.4，AMD64，42,093,056 字节，SHA-256 `EE450B636A6C01A0E1D88B85CF5AD0244ABF5B9F625FA5DDE6202D8CAAB463C5`。旁置 `.sha256` 已回读核对，构建核验记录 `target/v1.4.4-film-filters-build-verification.json` 与 `target/v1.4.4-build-verification.json` 已更新。
+- 未运行 EXE、GUI 或真实苹果秒播分类切换验证，未执行测试用例；界面与站点实测待用户试用。未生成版本号副本、未发布，版本沿用 1.4.4。
 
 # 1.4.1 Model 贴图绘制本地试用版
 
@@ -5972,3 +6021,8 @@ TvBox 新增跨站并发搜索、当前来源优先、左侧来源筛选、带�
 - 测试程序编译24.59秒；最终Rust完整默认用例868通过／33忽略，串行执行40.41秒；Python43通过／1跳过，Node4通过，字幕集成脚本通过。首次并行Rust一条缓冲用例连接重置，单项及完整串行复测通过，保留失败记录。
 - Release编译95.37秒，文件／产品版本1.4.4，AMD64，42231808字节，SHA-256 2C4F99F9F2CEE4771E5E62F48AF8708FFEE40BBEE00C1C039F4E30D146944CC3。固定EXE与 UnityYAMLViewer-v1.4.4-windows-x64.exe 副本哈希一致，本地校验文件已更新。
 - 主程序／测试程序和固定EXE占用均在对应构建前检查。最终成品包含最后无对应集数不选中及精简七语言摘要；此后仅修改不内嵌的核验记录，无需重构建。
+## 2026-12-08 分类筛选仍为空的覆盖修复
+
+- 用户实测仍为空后继续追查，发现启动时加载所选分类后，代码无条件用首页 `filters` 覆盖分类响应；首页未提供定义时会把分类接口返回的筛选项写成空。现改为按当前分类合并首页与分类响应的筛选定义，保留两边各自提供的分类元数据。
+- `cargo check --locked` 通过，`git diff --check` 通过；未执行测试用例。构建前确认无 `unity_yaml_viewer` 同名进程，固定目标 EXE 独占访问通过。Release 编译 55.58 秒成功，仅更新 `target/release/unity_yaml_viewer.exe`；版本 1.4.4、AMD64、42,235,392 字节，SHA-256 `AB4082D0266BF7FB125B0FF5C657A59BD3E79F630AB3F1A4802B2C0293FF8025`。旁置校验文件及两份构建核验 JSON 已更新并核对。
+- 未运行 EXE／GUI／真实苹果秒播筛选验证；请用新包重新打开项目并展开筛选面板确认。未生成版本号副本、未发布，版本沿用 1.4.4。

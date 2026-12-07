@@ -748,9 +748,6 @@ impl Player {
         if !self.error.is_empty() {
             ui.colored_label(ui.visuals().error_fg_color, &self.error);
         }
-        if self.pending.is_some() {
-            ui.weak(tr("正在获取播放地址…"));
-        }
         let bounds = ui.available_rect_before_wrap();
         let footer_id = ui
             .id()

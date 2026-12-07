@@ -8,6 +8,7 @@ pub(super) struct CachedSite {
     base: String,
     ext: Value,
     searchable: bool,
+    #[serde(default)] filterable: bool,
     #[serde(default)] parsing: Value,
     #[serde(default="enabled_default")] enabled:bool,
     #[serde(default)] kind:SiteKind,
@@ -30,6 +31,7 @@ pub(super) fn snapshot(sites: &[Site], base: &str) -> Vec<CachedSite> {
                 base: base.into(),
                 ext: site.ext.clone(),
                 searchable: site.searchable,
+                filterable: site.filterable,
                 parsing: site.parsing.clone(),
                 enabled:site.enabled,kind:site.kind,
             })
@@ -40,7 +42,7 @@ pub(super) fn restore_cms(previous:&[CachedSite])->Vec<Site>{
     previous.iter().filter(|cached|cached.kind==SiteKind::Cms).filter_map(|cached|{
         let url=reqwest::Url::parse(&cached.api).ok()?;
         if !matches!(url.scheme(),"http"|"https"){return None;}
-        Some(Site{key:cached.key.clone(),name:cached.name.clone(),api:cached.api.clone(),ext:cached.ext.clone(),parsing:cached.parsing.clone(),searchable:cached.searchable,enabled:cached.enabled,kind:SiteKind::Cms,retained:true,..Default::default()})
+        Some(Site{key:cached.key.clone(),name:cached.name.clone(),api:cached.api.clone(),ext:cached.ext.clone(),parsing:cached.parsing.clone(),searchable:cached.searchable,filterable:cached.filterable,enabled:cached.enabled,kind:SiteKind::Cms,retained:true,..Default::default()})
     }).collect()
 }
 fn rebase(value: &Value, old: &str, new: &str) -> Value {
@@ -94,6 +96,7 @@ pub(super) fn merge(previous: &[CachedSite], fresh: Vec<Site>, base: &str) -> Ve
             ext: rebase(&cached.ext, &cached.base, base),
             parsing: rebase(&cached.parsing,&cached.base,base),
             searchable: cached.searchable,
+            filterable: cached.filterable,
             retained: true,enabled:cached.enabled,
             ..Default::default()
         });

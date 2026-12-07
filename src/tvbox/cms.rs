@@ -26,14 +26,14 @@ fn encode(value: &str) -> String {
         })
         .collect()
 }
-fn url(api: &str, params: &[(&str, String)]) -> Result<reqwest::Url, String> {
+fn url<K: AsRef<str>>(api: &str, params: &[(K, String)]) -> Result<reqwest::Url, String> {
     let mut text = api.to_owned();
     let template = params
         .iter()
-        .any(|(key, _)| text.contains(&format!("{{{key}}}")));
+        .any(|(key, _)| text.contains(&format!("{{{}}}", key.as_ref())));
     if template {
         for (key, value) in params {
-            text = text.replace(&format!("{{{key}}}"), &encode(value));
+            text = text.replace(&format!("{{{}}}", key.as_ref()), &encode(value));
         }
     }
     let mut url = reqwest::Url::parse(&text).map_err(|e| e.to_string())?;
@@ -43,7 +43,7 @@ fn url(api: &str, params: &[(&str, String)]) -> Result<reqwest::Url, String> {
     if !template {
         let kept: Vec<_> = url
             .query_pairs()
-            .filter(|(key, _)| !params.iter().any(|(name, _)| key == *name))
+            .filter(|(key, _)| !params.iter().any(|(name, _)| key == name.as_ref()))
             .map(|(k, v)| (k.into_owned(), v.into_owned()))
             .collect();
         url.set_query(None);
@@ -53,7 +53,7 @@ fn url(api: &str, params: &[(&str, String)]) -> Result<reqwest::Url, String> {
         }
         for (key, value) in params {
             if !value.is_empty() {
-                query.append_pair(key, value);
+                query.append_pair(key.as_ref(), value);
             }
         }
     }
@@ -76,9 +76,9 @@ fn parse(bytes: &[u8]) -> Result<Value, String> {
     }
     Ok(value)
 }
-fn get(
+fn get<K: AsRef<str>>(
     api: &str,
-    params: &[(&str, String)],
+    params: &[(K, String)],
     headers: &Value,
     seconds: u64,
 ) -> Result<Value, String> {
@@ -154,7 +154,7 @@ pub(super) fn request(
                 .join(",")
         })
         .unwrap_or_else(|| field(&["id"]));
-    let params = [
+    let mut params = vec![
         ("ac", ac.to_owned()),
         (
             "wd",
@@ -185,6 +185,17 @@ pub(super) fn request(
             },
         ),
     ];
+    if route == "category" {
+        if let Some(extend) = body["extend"].as_object() {
+            for (key, value) in extend {
+                if key.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                    && !["ac", "wd", "pg", "t", "ids"].contains(&key.as_str())
+                {
+                    params.push((key.as_str(), value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string())));
+                }
+            }
+        }
+    }
     let started = std::time::Instant::now();
     let mut value = get(&site.api, &params, &site.ext["headers"], seconds)?;
     if route == "home" {
@@ -195,6 +206,11 @@ pub(super) fn request(
             .max(1.0) as u64;
         let mut detail = request(site, "homeVideo", body, remaining)?;
         detail["class"] = value["class"].take();
+        if value.get("filters").is_some() {
+            detail["filters"] = value["filters"].take();
+        } else if value.get("filter").is_some() {
+            detail["filters"] = value["filter"].take();
+        }
         value = detail;
     }
     Ok(value)

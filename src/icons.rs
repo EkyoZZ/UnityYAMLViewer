@@ -3,7 +3,7 @@ use eframe::egui;
 use eframe::emath::GuiRounding;
 
 #[derive(Clone, Copy)]
-pub enum Icon { Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Close, Return, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
+pub enum Icon { Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Filter, Close, Return, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
 
 pub(crate) fn paint_layer_button(ui: &egui::Ui, rect: egui::Rect, color: egui::Color32, add: bool) {
     let dpi = ui.ctx().pixels_per_point();
@@ -57,7 +57,7 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
         }
         return;
     }
-    if matches!(icon,Icon::Move|Icon::Pencil|Icon::Brush|Icon::Eraser|Icon::Search|Icon::Trash|Icon::Lock|Icon::Unlock|Icon::Eyedropper|Icon::RectangleTool|Icon::LineTool|Icon::PaintBucket|Icon::VectorShape|Icon::VectorPath|Icon::PathSelection|Icon::PathSelectionFilled|Icon::VectorTriangle|Icon::PenNib|Icon::PenFree|Icon::PenCurve|Icon::PenAdd|Icon::PenDelete|Icon::PenConvert|Icon::Type){
+    if matches!(icon,Icon::Move|Icon::Pencil|Icon::Brush|Icon::Eraser|Icon::Search|Icon::Filter|Icon::Trash|Icon::Lock|Icon::Unlock|Icon::Eyedropper|Icon::RectangleTool|Icon::LineTool|Icon::PaintBucket|Icon::VectorShape|Icon::VectorPath|Icon::PathSelection|Icon::PathSelectionFilled|Icon::VectorTriangle|Icon::PenNib|Icon::PenFree|Icon::PenCurve|Icon::PenAdd|Icon::PenDelete|Icon::PenConvert|Icon::Type){
         let dpi=ui.ctx().pixels_per_point();let side=rect.width().min(rect.height());let rect=egui::Rect::from_center_size(rect.center(),egui::Vec2::splat(side));
         let pixels=(1.25*dpi).round().max(1.);let width=pixels/dpi;let phase=if pixels as i32%2==0{0.}else{0.5};
         let p=|x:f32,y:f32|{let q=egui::pos2(rect.left()+x/16.*side,rect.top()+y/16.*side);egui::pos2(((q.x*dpi-phase).round()+phase)/dpi,((q.y*dpi-phase).round()+phase)/dpi)};
@@ -85,6 +85,7 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
             }
             Icon::Eraser=>{painter.add(egui::Shape::closed_line(vec![p(1.,10.),p(9.,2.),p(15.,8.),p(9.,14.),p(5.,14.)],stroke));painter.line_segment([p(5.,6.),p(11.,12.)],stroke);},
             Icon::Search=>{let a=p(1.,1.);let b=p(11.,11.);painter.circle_stroke((a+b.to_vec2())/2.,(b.x-a.x)/2.,stroke);painter.line_segment([p(10.,10.),p(15.,15.)],egui::Stroke::new(width*1.5,color));},
+            Icon::Filter=>{polyline(&[(1.,2.),(15.,2.),(10.,8.),(10.,14.),(6.,12.),(6.,8.),(1.,2.)]);},
             Icon::Trash=>{painter.line_segment([p(2.,4.),p(14.,4.)],stroke);painter.add(egui::Shape::line(vec![p(6.,3.),p(6.,1.),p(10.,1.),p(10.,3.)],stroke));painter.add(egui::Shape::line(vec![p(4.,6.),p(4.,14.),p(12.,14.),p(12.,6.)],stroke));for x in [7.,9.]{painter.line_segment([p(x,7.),p(x,12.)],stroke);}},
             Icon::Eyedropper => {
                 polyline(&[(8., 5.), (12., 1.), (14., 1.), (15., 3.), (11., 7.)]);
@@ -199,7 +200,7 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
         Icon::LineTool => egui::include_image!("../assets/icons/line-tool.svg"),
         Icon::RectangleTool => egui::include_image!("../assets/icons/rectangle-tool.svg"),
         Icon::PaintBucket => egui::include_image!("../assets/icons/paint-bucket.svg"),
-        Icon::VectorShape | Icon::VectorPath | Icon::PathSelection | Icon::PathSelectionFilled | Icon::VectorTriangle | Icon::PenNib | Icon::PenFree | Icon::PenCurve | Icon::PenAdd | Icon::PenDelete | Icon::PenConvert | Icon::Type => unreachable!("painted as paths"),
+        Icon::Filter | Icon::VectorShape | Icon::VectorPath | Icon::PathSelection | Icon::PathSelectionFilled | Icon::VectorTriangle | Icon::PenNib | Icon::PenFree | Icon::PenCurve | Icon::PenAdd | Icon::PenDelete | Icon::PenConvert | Icon::Type => unreachable!("painted as paths"),
         Icon::Microphone => egui::include_image!("../assets/icons/microphone.svg"),
         Icon::TabGroup => egui::include_image!("../assets/icons/tab-group.svg"),
         Icon::Minus => egui::include_image!("../assets/icons/minus.svg"),

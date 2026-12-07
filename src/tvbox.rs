@@ -178,6 +178,7 @@ struct Site {
     api: String,
     ext: Value,
     searchable: bool,
+    filterable: bool,
     retained: bool,
     enabled:bool,
     subscription:String,
@@ -224,6 +225,9 @@ fn parse_sites(config: &Value, base: &str,include_disabled:bool) -> Result<Vec<S
                 .is_none_or(|value| {
                     value != false && value != 0 && value != "0" && value != "false"
                 }),
+            filterable: item.get("filterable").is_some_and(|value| {
+                value == true || value == 1 || value == "1" || value == "true"
+            }),
             retained: false,
             parsing: parser::configuration(config,item),
             enabled:item["enable"]!=false&&item["enable"]!=0,
@@ -337,18 +341,146 @@ enum Event {
     Detail(String,Value),
     Installed,
 }
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct BrowseState {
     site: String,
     category: String,
     page: u32,
     query: String,
     search: bool,
+    #[serde(default)]
+    extend: HashMap<String, String>,
+}
+#[derive(Clone)]
+struct FilterGroup {
+    key: String,
+    name: String,
+    options: Vec<(String, String)>,
+}
+fn filter_groups(definitions: &Value, category: &str) -> Vec<FilterGroup> {
+    let groups = definitions.get(category).or_else(|| definitions.get("list")).or_else(|| definitions.as_array().map(|_| definitions));
+    let Some(groups) = groups.and_then(Value::as_array) else { return Vec::new() };
+    groups.iter().filter_map(|group| {
+        let key = group.get("key").or_else(|| group.get("id")).or_else(|| group.get("field"))?.as_str()?.to_owned();
+        let name = group.get("name").or_else(|| group.get("label")).or_else(|| group.get("title")).and_then(Value::as_str).unwrap_or(&key).to_owned();
+        let values = group.get("value").or_else(|| group.get("values")).or_else(|| group.get("options"))?.as_array()?;
+        let options: Vec<_> = values.iter().filter_map(|option| {
+            let label = option.get("n").or_else(|| option.get("name")).or_else(|| option.get("label")).and_then(Value::as_str).or_else(|| option.as_str())?.to_owned();
+            let value = option.get("v").or_else(|| option.get("value")).or_else(|| option.get("id")).or_else(|| option.as_str().map(|_| option))?;
+            let value = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+            (!value.is_empty()).then_some((label, value))
+        }).collect();
+        (!options.is_empty()).then_some(FilterGroup { key, name, options })
+    }).collect()
+}
+fn show_filter_icon(groups: &[FilterGroup]) -> bool {
+    !groups.is_empty()
+}
+fn filter_metadata(value: &Value, category: &str) -> Option<Value> {
+    for field in ["filters", "filter"] {
+        if let Some(metadata) = value.get(field).filter(|metadata| {
+            match metadata {
+                Value::Array(values) => !values.is_empty(),
+                Value::Object(values) => !values.is_empty(),
+                _ => !metadata.is_null(),
+            }
+        }) {
+            return Some(metadata.clone());
+        }
+    }
+    let classes = value["class"].as_array()?;
+    if let Some(metadata) = classes.iter().find(|class| {
+        class["type_id"].as_str().map(str::to_owned)
+            .or_else(|| class["type_id"].as_i64().map(|id| id.to_string()))
+            .as_deref() == Some(category)
+    }).and_then(|class| class.get("filters").or_else(|| class.get("filter"))).filter(|metadata| {
+        match metadata {
+            Value::Array(values) => !values.is_empty(),
+            Value::Object(values) => !values.is_empty(),
+            _ => !metadata.is_null(),
+        }
+    }) {
+        return Some(metadata.clone());
+    }
+    let mut by_category = serde_json::Map::new();
+    for class in classes {
+        let Some(id) = class["type_id"].as_str().map(str::to_owned)
+            .or_else(|| class["type_id"].as_i64().map(|id| id.to_string())) else { continue };
+        let extend = match &class["type_extend"] {
+            Value::String(text) => serde_json::from_str::<Value>(text).unwrap_or(Value::Null),
+            value => value.clone(),
+        };
+        let Some(extend) = extend.as_object() else { continue };
+        let mut groups = Vec::new();
+        for (key, name) in [("class", "类型"), ("area", "地区"), ("lang", "语言"), ("year", "年份")] {
+            let Some(raw_values) = extend.get(key) else { continue };
+            let values = match raw_values {
+                Value::String(text) => text.split(',').map(str::trim).filter(|v| !v.is_empty())
+                    .map(|v| json!({"n":v,"v":v})).collect::<Vec<_>>(),
+                Value::Array(values) => values.clone(),
+                _ => Vec::new(),
+            };
+            if !values.is_empty() {
+                groups.push(json!({"key":key,"name":name,"value":values}));
+            }
+        }
+        if !groups.is_empty() {
+            by_category.insert(id, Value::Array(groups));
+        }
+    }
+    (!by_category.is_empty()).then_some(Value::Object(by_category))
+}
+fn merged_filter_metadata(primary: &Value, secondary: &Value, category: &str) -> Value {
+    let mut merged = Value::Null;
+    for value in [primary, secondary] {
+        if let Some(filters) = filter_metadata(value, category) {
+            merge_filter_metadata(&mut merged, filters, category);
+        }
+    }
+    merged
+}
+fn merge_filter_metadata(current: &mut Value, incoming: Value, category: &str) {
+    let non_empty = |value: &Value| match value {
+        Value::Array(values) => !values.is_empty(),
+        Value::Object(values) => !values.is_empty(),
+        _ => false,
+    };
+    if !non_empty(&incoming) {
+        return;
+    }
+    if let Some(groups) = incoming.as_array() {
+        if category.is_empty() {
+            *current = incoming;
+        } else {
+            if !current.is_object() {
+                *current = json!({});
+            }
+            current.as_object_mut().unwrap().insert(category.to_owned(), json!(groups));
+        }
+        return;
+    }
+    if let Some(object) = incoming.as_object() {
+        let is_group = object.contains_key("key") || object.contains_key("field");
+        if is_group {
+            merge_filter_metadata(current, json!([incoming]), category);
+            return;
+        }
+        if !current.is_object() {
+            *current = json!({});
+        }
+        let target = current.as_object_mut().unwrap();
+        for (key, value) in object {
+            if non_empty(value) {
+                target.insert(key.clone(), value.clone());
+            }
+        }
+    }
 }
 fn same_catalog(a: &BrowseState, b: &BrowseState) -> bool {
     a.site == b.site
         && a.category == b.category
         && a.search == b.search
+        && a.extend == b.extend
         && (!a.search || a.query == b.query)
 }
 fn movie_key(movie: &Movie) -> String {
@@ -447,7 +579,7 @@ fn fetch_content_until(
     } else {
         (
             "category",
-            json!({"id":state.category,"tid":state.category,"page":state.page.to_string(),"pg":state.page.to_string(),"filter":false,"filters":{},"extend":{}}),
+            json!({"id":state.category,"tid":state.category,"page":state.page.to_string(),"pg":state.page.to_string(),"filter":true,"filters":{},"extend":state.extend}),
         )
     };
     let mut value = site.request(route, &body, remaining()?)?;
@@ -694,6 +826,9 @@ struct Project {
     pages: u32,
     category: String,
     classes: Vec<(String, String)>,
+    filter_definitions: Value,
+    filter_panel_open: bool,
+    extend: HashMap<String, String>,
     list: Vec<Movie>,
     detail_tab:Option<(String,Movie)>,
     description_expanded:bool,
@@ -749,6 +884,7 @@ impl Project {
             page,
             query: query.clone(),
             search,
+            extend: HashMap::new(),
         };
         Ok(Self {
             doc,
@@ -769,6 +905,9 @@ impl Project {
             pages: 1,
             category,
             classes: Vec::new(),
+            filter_definitions: Value::Null,
+            filter_panel_open: false,
+            extend: HashMap::new(),
             list: Vec::new(),
             detail_tab:None,description_expanded:false,
             library_resume: None,
@@ -926,6 +1065,7 @@ impl Project {
             page: self.page,
             query: self.query.clone(),
             search: self.search,
+            extend: self.extend.clone(),
         }
     }
     fn apply_state(&mut self, state: &BrowseState) {
@@ -934,6 +1074,7 @@ impl Project {
         self.page = state.page;
         self.query = state.query.clone();
         self.search = state.search;
+        self.extend = state.extend.clone();
     }
     fn start_subscriptions(&mut self,ctx:&egui::Context,path:&Path,refresh:Option<String>){
         self.settings_reload=None;
@@ -955,13 +1096,13 @@ impl Project {
             if !loaded.sites.is_empty(){
                 let selected=loaded.sites.iter().position(|site|site.key==state.site).unwrap_or(0);
                 let site=&loaded.sites[selected];
-                if state.site!=site.key{state.site=site.key.clone();state.category.clear();state.page=1;state.search=false;}
+                if state.site!=site.key{state.site=site.key.clone();state.category.clear();state.extend.clear();state.page=1;state.search=false;}
                 report("正在加载站点内容…");
                 let home=homepage(site,&loaded.sites,&state,true,&doc.recommendation_source);
                 match home {
                     Ok(home)=>{
                         value=if !state.category.is_empty()&&!state.search{
-                            fetch_content(site,&state,false,false).map(|mut page|{page["class"]=home["class"].clone();page})
+                            fetch_content(site,&state,false,false).map(|mut page|{page["class"]=home["class"].clone();page["filters"]=merged_filter_metadata(&page,&home,&state.category);page})
                         }else{Ok(home)};
                     }
                     Err(error)=>{value=Err(error);}
@@ -1199,6 +1340,9 @@ impl Project {
                 })
                 .collect();
         }
+        if let Some(filters) = filter_metadata(value, &self.category) {
+            merge_filter_metadata(&mut self.filter_definitions, filters, &self.category);
+        }
         self.shown = self.state();
         if !self.search {
             self.doc.last_browse = Some(self.shown.clone());
@@ -1349,6 +1493,10 @@ impl Project {
                 self.start(ui.ctx(), path);
             }
             Ok(Event::Started(loaded,value,state))=>{
+                if state.site != self.doc.site {
+                    self.filter_definitions = Value::Null;
+                    self.filter_panel_open = false;
+                }
                 self.aggregate.close();
                 self.suggestions.reset();
                 self.doc.site_cache.extend(loaded.snapshots);
@@ -1644,6 +1792,7 @@ impl Project {
             }));ui.separator();
         }
         if self.section == 0 && !aggregate {
+            let groups = filter_groups(&self.filter_definitions, &self.category);
             ui.add_enabled_ui(!busy, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     self.site_selector(ui, busy);
@@ -1652,27 +1801,103 @@ impl Project {
                         .clicked()
                     {
                         self.category.clear();
+                        self.filter_panel_open = false;
+                        self.extend.clear();
                         self.search = false;
                         self.page = 1;
                         self.content(ui.ctx(), true);
                     }
                     let mut chosen = None;
-                    for (id, name) in &self.classes {
-                        if ui
-                            .selectable_label(!self.search && self.category == *id, name)
-                            .clicked()
-                        {
+                    let classes = self.classes.clone();
+                    for (id, name) in &classes {
+                        let selected = !self.search && self.category == *id;
+                        if selected && show_filter_icon(&groups) {
+                            let padding = ui.spacing().button_padding;
+                            let font = egui::TextStyle::Button.resolve(ui.style());
+                            let galley = ui.painter().layout_no_wrap(name.clone(), font, ui.visuals().text_color());
+                            let icon_size = galley.size().y * 0.9;
+                            let gap = 3.0;
+                            let content_width = galley.size().x + gap + icon_size;
+                            let desired = egui::vec2(
+                                content_width + padding.x * 2.0,
+                                (galley.size().y + padding.y * 2.0).max(ui.spacing().interact_size.y),
+                            );
+                            let (rect, response) = ui.allocate_exact_size(desired, egui::Sense::click());
+                            let visuals = ui.style().interact_selectable(&response, true);
+                            if ui.is_rect_visible(rect) && (selected || response.hovered() || response.has_focus()) {
+                                ui.painter().rect(
+                                    rect.expand(visuals.expansion),
+                                    visuals.corner_radius,
+                                    visuals.weak_bg_fill,
+                                    visuals.bg_stroke,
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                            let left = rect.center().x - content_width * 0.5;
+                            let text_pos = egui::pos2(left, rect.center().y - galley.size().y * 0.5);
+                            ui.painter().galley(text_pos, galley, visuals.text_color());
+                            let icon_rect = egui::Rect::from_center_size(
+                                egui::pos2(left + content_width - icon_size * 0.5, rect.center().y),
+                                egui::Vec2::splat(icon_size),
+                            );
+                            crate::icons::paint(ui, crate::icons::Icon::Filter, icon_rect, visuals.text_color());
+                            if response.clicked() {
+                                if response.interact_pointer_pos().is_some_and(|pos| icon_rect.expand(2.0).contains(pos)) {
+                                    self.filter_panel_open = !self.filter_panel_open;
+                                } else {
+                                    chosen = Some(id.clone());
+                                }
+                            }
+                            response.on_hover_text(tr("筛选"));
+                        } else if ui.selectable_label(selected, name).clicked() {
                             chosen = Some(id.clone());
                         }
                     }
                     if let Some(id) = chosen {
+                        self.filter_panel_open = false;
                         self.category = id;
+                        self.extend.clear();
                         self.search = false;
                         self.page = 1;
                         self.content(ui.ctx(), false);
                     }
                 });
             });
+            if self.filter_panel_open {
+                let mut changed = None;
+                let mut clear_all = false;
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    if !self.extend.is_empty() && ui.button(tr("清除全部筛选")).clicked() {
+                        clear_all = true;
+                    }
+                    ui.set_max_height(220.0);
+                    egui::ScrollArea::vertical().max_height(220.0).show(ui, |ui| {
+                        if groups.is_empty() {
+                            ui.weak(tr("站点暂未返回此分类的筛选选项"));
+                        }
+                        for group in &groups {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.strong(&group.name);
+                                for (label, value) in &group.options {
+                                    let selected = self.extend.get(&group.key) == Some(value);
+                                    if ui.selectable_label(selected, label).clicked() {
+                                        changed = Some((group.key.clone(), value.clone(), selected));
+                                    }
+                                }
+                            });
+                        }
+                    });
+                });
+                if clear_all {
+                    self.extend.clear();
+                    self.page = 1;
+                    self.content(ui.ctx(), false);
+                } else if let Some((key, value, selected)) = changed {
+                    if selected { self.extend.remove(&key); } else { self.extend.insert(key, value); }
+                    self.page = 1;
+                    self.content(ui.ctx(), false);
+                }
+            }
             ui.add_space(10.0);
         }
 
@@ -2411,6 +2636,54 @@ fn playback_source(value: &Value, title: String) -> Result<crate::network_video:
 mod tests {
     use super::*;
     #[test]
+    fn catpaw_home_filter_map_survives_category_response_merge() {
+        let home = json!({
+            "filters": {
+                "2": [{"key":"year","name":"年份","value":[{"n":"2025","v":"2025"}]}],
+                "3": [{"key":"area","name":"地区","value":[{"n":"日本","v":"日本"}]}]
+            }
+        });
+        let category = json!({"list":[]});
+        let merged = merged_filter_metadata(&category, &home, "2");
+        let groups = filter_groups(&merged, "2");
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].key, "year");
+        assert_eq!(groups[0].options, vec![("2025".into(), "2025".into())]);
+        assert!(filter_groups(&merged, "3").iter().any(|group| group.key == "area"));
+    }
+
+    #[test]
+    fn categories_without_filter_options_have_no_filter_groups() {
+        let definitions = json!({"2": [], "3": [{"key":"year","name":"年份","value":[]}]});
+        assert!(filter_groups(&definitions, "2").is_empty());
+        assert!(filter_groups(&definitions, "3").is_empty());
+    }
+    #[test]
+    fn filter_icon_only_appears_when_filter_options_are_available() {
+        assert!(!show_filter_icon(&[]));
+        let groups = vec![FilterGroup {
+            key: "area".into(),
+            name: "地区".into(),
+            options: vec![("中国".into(), "中国".into())],
+        }];
+        assert!(show_filter_icon(&groups));
+    }
+    #[test]
+    fn empty_filter_map_falls_back_to_category_type_extend() {
+        let response = json!({
+            "filters": {},
+            "class": [
+                {"type_id":"2","type_name":"电视剧","type_extend":{"class":"喜剧,剧情","area":"内地","year":"2025,2024"}},
+                {"type_id":"3","type_name":"综艺","type_extend":"{\"class\":\"选秀\",\"area\":\"内地\"}"}
+            ]
+        });
+        let definitions = filter_metadata(&response, "2").unwrap();
+        let groups = filter_groups(&definitions, "2");
+        assert_eq!(groups.iter().map(|group| group.key.as_str()).collect::<Vec<_>>(), vec!["class", "area", "year"]);
+        assert_eq!(groups[0].options, vec![("喜剧".into(), "喜剧".into()), ("剧情".into(), "剧情".into())]);
+        assert_eq!(filter_groups(&definitions, "3").len(), 2);
+    }
+    #[test]
     fn cached_refresh_preserves_later_pages_and_manual_stop_restores_previous_view() {
         let directory = std::env::temp_dir().join(format!(
             "utvbox-refresh-stop-{}-{}",
@@ -2733,7 +3006,7 @@ mod tests {
     }
     #[test]
     fn follow_site_home_falls_back_only_for_empty_or_failed_content_and_keeps_categories(){
-        let make=|key:&str,api:&str|Site{key:key.into(),name:key.into(),api:api.into(),ext:Value::Null,searchable:true,retained:false,enabled:true,subscription:String::new(),source_url:String::new(),lease:None,kind:SiteKind::Cms,parsing:Value::Null};
+        let make=|key:&str,api:&str|Site{key:key.into(),name:key.into(),api:api.into(),ext:Value::Null,searchable:true,filterable:false,retained:false,enabled:true,subscription:String::new(),source_url:String::new(),lease:None,kind:SiteKind::Cms,parsing:Value::Null};
         let sites=vec![make("play","https://example.invalid/api"),make("douban","http://127.0.0.1/spider/douban/3")];let mut calls=Vec::new();
         let value=homepage_with(&sites[0],&sites,"@current",|site,_|{calls.push(site.key.clone());Ok(if site.key=="play"{json!({"class":[{"type_id":"1","type_name":"Movie"}],"list":[{"vod_id":"config-center"}]})}else{json!({"list":[{"vod_id":"d1","vod_name":"Recommended","_utvbox_recommendation":true}]})})},true).unwrap();
         assert_eq!(calls,vec!["play","douban"]);assert_eq!(value["class"][0]["type_id"],"1");assert_eq!(value["list"][0]["_utvbox_feed_site"],"douban");
@@ -2743,7 +3016,7 @@ mod tests {
     }
     #[test]
     fn recommendation_source_is_independent_and_roundtrips_with_safe_missing_source_fallback(){
-        let make=|key:&str,api:&str|Site{key:key.into(),name:key.into(),api:api.into(),ext:Value::Null,searchable:true,retained:false,enabled:true,subscription:String::new(),source_url:String::new(),lease:None,kind:SiteKind::Cms,parsing:Value::Null};
+        let make=|key:&str,api:&str|Site{key:key.into(),name:key.into(),api:api.into(),ext:Value::Null,searchable:true,filterable:false,retained:false,enabled:true,subscription:String::new(),source_url:String::new(),lease:None,kind:SiteKind::Cms,parsing:Value::Null};
         let sites=vec![make("play","https://example.invalid/api"),make("douban","http://127.0.0.1/spider/douban/3"),make("other","https://example.invalid/other")];
         assert_eq!(recommendation_source(&sites,"play","").unwrap().key,"douban");
         assert_eq!(recommendation_source(&sites,"play","@current").unwrap().key,"play");

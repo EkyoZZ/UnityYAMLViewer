@@ -42,6 +42,7 @@ pub(super) fn key(source: &str, state: &BrowseState) -> String {
                 source,
                 &state.site,
                 &state.category,
+                &state.extend,
                 state.search,
                 if state.search {
                     state.query.as_str()
@@ -181,6 +182,7 @@ mod tests {
                 page: 2,
                 query: String::new(),
                 search: false,
+                extend: HashMap::new(),
             },
             classes: vec![("tv".into(), "Series".into())],
             total_pages: 8,
@@ -273,6 +275,7 @@ mod tests {
             page: 1,
             query: String::new(),
             search: false,
+            extend: HashMap::new(),
         };
         let mut other = state.clone();
         other.page = 5;

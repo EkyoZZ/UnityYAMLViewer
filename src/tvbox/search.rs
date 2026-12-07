@@ -67,7 +67,7 @@ fn has_hot_data(home:Option<&Value>,groups:&[(String,Vec<String>)])->bool{
     groups.iter().any(|(_,words)|!words.is_empty())||home.is_some_and(|value|["hot_search","hotSearch","search_hot","hot"].iter().any(|field|!words(&value[*field]).is_empty()))
 }
 fn load_hot_source(site:&Site)->(Option<Value>,Vec<(String,Vec<String>)>,String){
-            let state=BrowseState{site:site.key.clone(),category:String::new(),page:1,query:String::new(),search:false};
+            let state=BrowseState{site:site.key.clone(),category:String::new(),page:1,query:String::new(),search:false,extend:Default::default()};
             let result=fetch_content(&site,&state,true,true);
             let (home,error)=match result{Ok(value)=>(Some(value),String::new()),Err(error)=>(None,error)};
             let categories:Vec<_>=home.as_ref().and_then(|value|value["class"].as_array()).into_iter().flatten().filter_map(|value|{
@@ -78,7 +78,7 @@ fn load_hot_source(site:&Site)->(Option<Value>,Vec<(String,Vec<String>)>,String)
             let groups=std::thread::scope(|scope|{
                 let tasks:Vec<_>=categories.into_iter().map(|(id,name)|{
                     let site=site.clone();scope.spawn(move||{
-                        let state=BrowseState{site:site.key.clone(),category:id,page:1,query:String::new(),search:false};
+                        let state=BrowseState{site:site.key.clone(),category:id,page:1,query:String::new(),search:false,extend:Default::default()};
                         let value=fetch_content(&site,&state,false,false).ok()?;let mut seen=HashSet::new();
                         let names:Vec<_>=movies(&value).ok()?.into_iter().map(|movie|movie.vod_name).filter(|name|!name.trim().is_empty()&&seen.insert(name.clone())).take(10).collect();
                         (!names.is_empty()).then_some((name,names))
