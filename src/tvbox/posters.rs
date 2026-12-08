@@ -7,6 +7,12 @@ use std::{
 const CAPACITY: usize = 200;
 const CONCURRENT: usize = 8;
 const REVEAL_WAIT: Duration = Duration::from_millis(600);
+fn blurred_backdrop(image:egui::ColorImage)->egui::ColorImage{
+    let bytes:Vec<u8>=image.pixels.iter().flat_map(|pixel|pixel.to_srgba_unmultiplied()).collect();
+    let image=image::RgbaImage::from_raw(image.size[0] as u32,image.size[1] as u32,bytes).unwrap();
+    let blurred=image::imageops::blur(&image,5.0);
+    egui::ColorImage::from_rgba_unmultiplied([blurred.width() as usize,blurred.height() as usize],blurred.as_raw())
+}
 
 pub(super) struct Posters {
     images: HashMap<String, Option<egui::TextureHandle>>,
@@ -18,10 +24,15 @@ pub(super) struct Posters {
     tx: mpsc::Sender<(String, Option<egui::ColorImage>)>,
     rx: mpsc::Receiver<(String, Option<egui::ColorImage>)>,
     pub(super) active: usize,
+    backdrops:HashMap<String,Option<egui::TextureHandle>>,
+    backdrop_pending:Option<String>,
+    backdrop_tx:mpsc::Sender<(String,Option<egui::ColorImage>)>,
+    backdrop_rx:mpsc::Receiver<(String,Option<egui::ColorImage>)>,
 }
 impl Default for Posters {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
+        let (backdrop_tx,backdrop_rx)=mpsc::channel();
         Self {
             images: HashMap::new(),
             usage: HashMap::new(),
@@ -32,11 +43,21 @@ impl Default for Posters {
             tx,
             rx,
             active: 0,
+            backdrops:HashMap::new(),backdrop_pending:None,backdrop_tx,backdrop_rx,
         }
     }
 }
 impl Posters {
     pub(super) fn poll(&mut self, ctx: &egui::Context) {
+        while let Ok((url,image))=self.backdrop_rx.try_recv(){
+            if self.backdrop_pending.as_deref()!=Some(&url){continue;}
+            self.backdrop_pending=None;
+            self.backdrops.insert(url.clone(),image.map(|image|ctx.load_texture("utvbox_blurred_backdrop",image,egui::TextureOptions::LINEAR)));
+            while self.backdrops.len()>4{
+                let oldest=self.backdrops.keys().filter(|key|**key!=url).min_by_key(|key|self.usage.get(*key).copied().unwrap_or(0)).cloned();
+                if let Some(oldest)=oldest{self.backdrops.remove(&oldest);}else{break;}
+            }
+        }
         while let Ok((url, image)) = self.rx.try_recv() {
             if !self.pending.remove(&url) {
                 continue;
@@ -63,6 +84,7 @@ impl Posters {
             .map(|(key, _)| key.clone())
         {
             self.images.remove(&oldest);
+            self.backdrops.remove(&oldest);
             self.usage.remove(&oldest);
         }
     }
@@ -128,6 +150,19 @@ impl Posters {
             self.pump(ctx);
         }
         self.images.get(url).and_then(Option::as_ref)
+    }
+    pub(super) fn backdrop(&mut self,ctx:&egui::Context,url:&str)->Option<&egui::TextureHandle>{
+        // Wait for the normal poster/cache so list loading stays unchanged.
+        self.get(ctx,url)?;
+        if !self.backdrops.contains_key(url)&&self.backdrop_pending.is_none(){
+            self.backdrop_pending=Some(url.to_owned());
+            let url=url.to_owned();let tx=self.backdrop_tx.clone();let ctx=ctx.clone();
+            std::thread::spawn(move||{
+                let image=runtime::poster(&url).ok().map(blurred_backdrop);
+                let _=tx.send((url,image));ctx.request_repaint();
+            });
+        }
+        self.backdrops.get(url).and_then(Option::as_ref)
     }
     pub(super) fn row_ready(&mut self, ctx: &egui::Context, urls: Vec<String>) -> bool {
         self.row_ready_at(ctx, urls, Instant::now())

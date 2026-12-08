@@ -203,6 +203,13 @@ impl Project {
         let mut remove = None;
         egui::ScrollArea::vertical().id_salt("utv_settings").show(ui,|ui|{
             egui::Frame::group(ui.style()).inner_margin(12).show(ui,|ui|{
+                if ui.checkbox(&mut self.doc.auto_switch_lines,tr("播放失败自动换线")).changed(){
+                    episodes::auto_switch_setting(ui.ctx(),path,self.doc.auto_switch_lines);changed=true;
+                }
+                ui.weak(tr("默认开启；失败时尝试同一影片的其他线路，保持对应集数。"));
+            });
+            ui.add_space(8.0);
+            egui::Frame::group(ui.style()).inner_margin(12).show(ui,|ui|{
                 ui.horizontal_wrapped(|ui|{
                     ui.heading("CatPaw JS");
                     if ui.add_enabled(!busy&&self.doc.subscriptions.len()<16,egui::Button::new(tr("添加订阅"))).clicked(){
@@ -243,10 +250,24 @@ impl Project {
             egui::Frame::group(ui.style()).inner_margin(12).show(ui,|ui|{
                 ui.heading("Node.js");
                 ui.add_enabled_ui(!busy,|ui|ui.horizontal_wrapped(|ui|{
-                    if self.node.is_none()&&ui.button(tr("下载 Node.js 组件")).clicked(){self.job(ui.ctx(),"正在下载 Node.js…",|_cancel|{runtime::install_node()?;Ok(Event::Installed)});}
+                    if self.node.is_none()&&ui.button(tr("下载 Node.js 组件")).clicked(){
+                        let progress=Arc::new(runtime::NodeDownload::default());
+                        let download=progress.clone();
+                        self.job(ui.ctx(),"正在下载 Node.js…",move |_cancel|{runtime::install_node(&download)?;Ok(Event::Installed)});
+                        self.node_download=Some(progress);
+                    }
                     if ui.button(tr("选择 Node.js…")).clicked(){if let Some(node)=rfd::FileDialog::new().add_filter("Node.js",&["exe"]).pick_file(){match runtime::select_node(&node){Ok(())=>{self.node=Some(node);self.error.clear();},Err(error)=>self.error=error}}}
                 }));
-                if let Some(node)=&self.node{ui.weak(node.display().to_string());}
+                if self.pending.as_ref().is_some_and(|job|job.kind=="正在下载 Node.js…") {
+                    if let Some(progress)=&self.node_download {
+                        let downloaded=progress.downloaded.load(Ordering::Relaxed);
+                        let total=progress.total.load(Ordering::Relaxed);
+                        let fraction=if total>0{(downloaded as f64/total as f64).clamp(0.0,1.0) as f32}else{0.0};
+                        let amount=if total>0{format!("{:.1} / {:.1} MiB",downloaded as f64/1048576.0,total as f64/1048576.0)}else{format!("{:.1} MiB",downloaded as f64/1048576.0)};
+                        ui.add(egui::ProgressBar::new(fraction).desired_width(ui.available_width().min(480.0)).animate(total==0).text(format!("{} · {amount}",tr("正在下载 Node.js…"))));
+                    }
+                }
+                if let Some(node)=&self.node{ui.label(tr("Node.js 已就绪"));ui.weak(node.display().to_string());}
                 ui.hyperlink_to(tr("组件来源与许可"),"https://github.com/nodejs/node/blob/main/LICENSE");
                 ui.weak(tr("支持 CatPaw JS 订阅及播放地址解析；安卓 JAR 和普通 JS Spider 暂不支持。"));
             });

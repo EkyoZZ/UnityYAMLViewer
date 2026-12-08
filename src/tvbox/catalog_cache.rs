@@ -7,7 +7,11 @@ pub(super) struct Snapshot {
     pub base: String,
     pub state: BrowseState,
     pub classes: Vec<(String, String)>,
+    #[serde(default)]
+    pub filter_definitions: Value,
     pub total_pages: u32,
+    #[serde(default)]
+    pub end_confirmed: bool,
     pub chunks: BTreeMap<u32, Vec<Movie>>,
     pub scroll: f32,
 }
@@ -39,6 +43,7 @@ pub(super) fn key(source: &str, state: &BrowseState) -> String {
         "{:x}",
         Sha256::digest(
             serde_json::to_vec(&(
+                "site-owned-metadata-v2",
                 source,
                 &state.site,
                 &state.category,
@@ -185,7 +190,9 @@ mod tests {
                 extend: HashMap::new(),
             },
             classes: vec![("tv".into(), "Series".into())],
+            filter_definitions: Value::Null,
             total_pages: 8,
+            end_confirmed: false,
             chunks: BTreeMap::from([
                 (
                     1,
@@ -215,6 +222,13 @@ mod tests {
             ]),
             scroll: 321.0,
         }
+    }
+    #[test]
+    fn legacy_metadata_cache_keys_are_not_reused(){
+        use sha2::{Digest,Sha256};
+        let snapshot=fixture();let state=&snapshot.state;
+        let old=format!("{:x}",Sha256::digest(serde_json::to_vec(&(&snapshot.source,&state.site,&state.category,&state.extend,state.search,if state.search{state.query.as_str()}else{""})).unwrap()));
+        assert_ne!(key(&snapshot.source,state),old);
     }
     #[test]
     fn persisted_catalog_restores_loaded_pages_and_scroll_without_playback_urls() {

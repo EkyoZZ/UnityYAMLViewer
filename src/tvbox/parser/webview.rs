@@ -1,6 +1,6 @@
 //! One bounded STA session per sniff. No browser UI or host-object bridge.
 use super::*;
-use webview2_com::{Microsoft::Web::WebView2::Win32::*,CreateCoreWebView2EnvironmentCompletedHandler,CreateCoreWebView2ControllerCompletedHandler,CoTaskMemPWSTR,NewWindowRequestedEventHandler,PermissionRequestedEventHandler,DownloadStartingEventHandler,WebResourceRequestedEventHandler,WebResourceResponseReceivedEventHandler,NavigationCompletedEventHandler,NavigationStartingEventHandler};
+use webview2_com::{Microsoft::Web::WebView2::Win32::*,CreateCoreWebView2EnvironmentCompletedHandler,CreateCoreWebView2ControllerCompletedHandler,CoTaskMemPWSTR,NewWindowRequestedEventHandler,PermissionRequestedEventHandler,DownloadStartingEventHandler,WebResourceResponseReceivedEventHandler,NavigationCompletedEventHandler,NavigationStartingEventHandler};
 use webview2_windows::{core::{w,HSTRING,Interface,PWSTR},Win32::{Foundation::{HWND,RECT},System::Com::{CoInitializeEx,CoUninitialize,COINIT_APARTMENTTHREADED},UI::WindowsAndMessaging::*}};
 
 fn pump<T>(rx:&mpsc::Receiver<T>,cancel:&AtomicBool,end:Instant)->Result<T,String>{
@@ -68,20 +68,13 @@ unsafe fn session(url:&str,headers:&serde_json::Map<String,Value>,click:&str,can
         web.add_PermissionRequested(&PermissionRequestedEventHandler::create(Box::new(|_,args|{if let Some(args)=args{args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;}Ok(())})),&mut token)?;
         if let Ok(web4)=web.cast::<ICoreWebView2_4>() {web4.add_DownloadStarting(&DownloadStartingEventHandler::create(Box::new(|_,args|{if let Some(args)=args{args.SetCancel(true)?;}Ok(())})),&mut token)?;}
         let (tx,rx)=mpsc::channel();
-        let request_headers=headers.clone();let request_tx=tx.clone();
-        web.AddWebResourceRequestedFilter(w!("*"),COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
-        web.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move|_,args|{
-            if let Some(args)=args {let request=args.Request()?;let uri=get_string(|out|request.Uri(out))?;
-                if media_url(&uri){let _=request_tx.send(capture(&request,&request_headers)?);}
-
-            }Ok(())
-        })),&mut token)?;
         let response_headers=headers.clone();
         web.cast::<ICoreWebView2_2>()?.add_WebResourceResponseReceived(&WebResourceResponseReceivedEventHandler::create(Box::new(move|_,args|{
             if let Some(args)=args {let response=args.Response()?;let request=args.Request()?;
                 let mime=get_string(|out|response.Headers()?.GetHeader(w!("Content-Type"),out)).unwrap_or_default().to_ascii_lowercase();
                 let uri=get_string(|out|request.Uri(out))?;
-                if http(&uri)&&(mime.starts_with("video/")||mime.contains("mpegurl")||mime.contains("dash+xml")){let _=tx.send(capture(&request,&response_headers)?);}
+                let mut status=0;response.StatusCode(&mut status)?;
+                if sniffable_response(&uri,status,&mime){let _=tx.send(capture(&request,&response_headers)?);}
             }Ok(())
         })),&mut token)?;
         let script=format!("setInterval(()=>{{document.querySelectorAll('video,audio').forEach(v=>{{v.muted=true;if(v.paused){{let p=v.play();if(p)p.catch(()=>{{}});}}}})}},500);\n{click}");
@@ -111,12 +104,14 @@ unsafe fn session(url:&str,headers:&serde_json::Map<String,Value>,click:&str,can
             if let Ok((mut stream,_))=listener.accept(){
                 stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
                 let mut reader=BufReader::new(&stream);let mut request=String::new();loop{let mut line=String::new();if reader.read_line(&mut line).unwrap_or(0)==0{break;}request.push_str(&line);if line=="\r\n"{break;}}
-                let (mime,body)=if request.starts_with("GET /media?"){("video/mp4","media")}else{("text/html","<!doctype html><title>fixture</title>")};
+                let (mime,body)=if request.starts_with("GET /media?"){("video/mp4","media")}
+                    else if request.starts_with("GET /dispatch.ts"){("application/json","{\"code\":0}")}
+                    else{("text/html","<!doctype html><title>fixture</title>")};
                 let _=write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());
             }else{std::thread::sleep(Duration::from_millis(5));}
         });
         let headers=serde_json::Map::from_iter([("User-Agent".into(),json!("UTV-sniff-test"))]);
-        let result=sniff(&url,&headers,"fetch('/media?token=abc')",&AtomicBool::new(false),Duration::from_secs(15));
+        let result=sniff(&url,&headers,"fetch('/dispatch.ts').then(()=>fetch('/media?token=abc'))",&AtomicBool::new(false),Duration::from_secs(15));
         stop.store(true,Ordering::Relaxed);task.join().unwrap();
         let result=result.unwrap();assert!(result["url"].as_str().unwrap().ends_with("/media?token=abc"));assert_eq!(result["header"]["User-Agent"],"UTV-sniff-test");
     }

@@ -1721,3 +1721,51 @@ Clicking a playback line only updates the episode list without changing playback
 浏览其他线路时，列表默认高亮并定位当前同号剧集；没有同号项时不选中任何剧集，不使用同索引兜底。这只是待选状态，点具体剧集后才切换播放。
 
 Browsing another line highlights and locates the matching episode. If no episode number matches, no episode is selected; equal counts do not trigger an index fallback. This is a browsing selection only: playback changes after clicking an episode.
+
+### 影视分类筛选 / Film category filters
+
+站点提供当前分类的有效筛选项时，分类旁显示漏斗。筛选面板以半透明悬浮层覆盖海报，不挤占列表空间。选择立即刷新列表；再次点击已选项取消，底部固定“收起过滤器”和“清除全部筛选”：收起只关闭面板，清除会清空选择、关闭面板并刷新列表；无选值时清除按钮禁用但不隐藏。顶部过滤器图标仍可切换展开与收起。各分类选项由站点决定，切换分类会清空先前选择；切站或恢复缓存不沿用其他站点选项，无有效定义时隐藏入口。苹果秒播支持从真实分类元数据获取类型、地区、语言、年份与排序；只有排序的分类不会补造其他选项。演员、导演等尚未接入该源分类请求的字段不显示。其他源兼容标准筛选定义及分类扩展定义；未返回或暂不识别的格式不显示空入口。
+
+A funnel appears when the site supplies usable filters for the current category. The filters appear in a translucent overlay without reducing poster space. Selecting an option reloads the list immediately; select it again to deselect. The fixed footer has Collapse filters and Clear all filters: collapse only closes the panel; reset clears selections, closes the overlay and reloads the list. Reset remains visible but disabled with no selections. The top filter icon still toggles the overlay. Categories have their own options, and switching categories clears selections. Site changes and cache restoration keep definitions separate; sites without usable definitions hide the filter entry. The Apple source uses actual category metadata for genre, area, language, year and sorting; missing groups are not invented. Fields such as actors and directors are hidden where its category adapter does not forward them. Other sites support standard and class-extension definitions; absent or unrecognized definitions do not show an empty entry.
+目录栏可拖动分隔线收窄至48逻辑像素；窄栏顶部只显示刷新图标，目录树可横向滚动查看被遮住的名称和根目录设置按钮。悬停条目可查看完整路径，根目录右键仍可打开设置。
+
+Drag the folder sidebar divider to reduce it to 48 logical pixels. At narrow widths, its header shows a compact refresh icon; scroll horizontally to reveal clipped names and root settings buttons. Hover an entry for its full path, or right-click a root to open its settings.
+
+目录栏宽度和主窗口大小会自动保存并在重启时恢复，包含最大化状态；窗口位置不记录。最小化或全屏不会覆盖普通窗口大小。
+
+Folder width and main-window size save automatically and restore on restart, including maximized state. Window position is not stored, and minimizing or fullscreen does not replace the normal window size.
+
+### 重复影片与列表末尾 / Duplicate films and list ending
+
+目录仅合并片名、海报地址及完整播放列表均一致的不同ID条目。仅片名海报相同还不够，程序在后台核验详情；线路、集名、顺序或地址不同均保留，核验失败或信息缺失也保留。重新加载可重新核验。显示去重不删除原目录，不改变收藏和历史。确认末页并滚到底时显示“人家也是有底线的”；加载失败不等于列表结束。
+
+Catalog entries merge only when title, poster URL and complete playlist match. Matching title and poster triggers background detail verification; different sources, episode names, order or addresses remain separate. Missing data and failures stay visible and can be checked again after reloading. Display filtering keeps original entries and leaves favorites/history intact. A confirmed final page shows an end message when scrolled to the bottom; a loading failure is not treated as the end.
+### 源内播放标识 / Source-specific playback IDs
+
+苹果源部分线路返回hongguo-剧集ID-集数而不是视频网址时，程序可调用当前订阅自带的红果接口，按剧集ID和集数取回播放地址。接口需正常可用，当前支持已核对的本地CatPaw苹果/红果路由；未知内部协议不会伪装成网页地址。清晰度数组按来源推荐顺序选取首个有效地址。此路径不代表所有红果来源或所有片源都可播放。
+
+For the verified local CatPaw Apple source, a Hongguo series/episode token can be resolved through the Hongguo provider in the same subscription. Its upstream service must remain available; unknown internal tokens are not treated as webpage URLs. Quality arrays use the first valid URL in source-preferred order. This does not guarantee every Hongguo source or title will play.
+苹果红果内部标识失效时，程序可在同一订阅内查找替代：仅在片名、完整简介、集数与连续集号均匹配、候选唯一时使用。无法确认版本时保留错误，不仅凭同名切换。
+
+If an Apple-source Hongguo ID is stale, the app may look for a replacement within the same subscription. It requires a unique match of title, full synopsis, episode count and sequential episode labels. A title match alone does not trigger a switch.
+源把网页误标为直链时，可依据HTML响应进入网页解析。若原始选集保留已知平台播放页，而源返回的代理明确无效，可回退到该原始页面；不猜测缺失的网址，也不保证上游403、TLS故障或未支持内部标识可恢复。探测只请求响应头，最多等待4秒。
+
+Mislabeled direct links can enter webpage resolution when their response is HTML. If an episode retains a known original platform page and its proxy is explicitly invalid, resolution can return to that page. Missing URLs are not guessed; upstream 403 responses, TLS failures and unsupported private IDs may remain unavailable. Header inspection is limited to four seconds.
+橘汁VIP短剧可能把多个原生剧集拼在同一条线路中。能够完整识别原始剧集ID的线路会按ID拆组，并显示原始集号；分组标签显示为“原线路名(集数)”，悬停显示完整原始剧集ID。混合未知标识的线路保持原样，其他线路的合集不拆分。取址仍使用原线路名和播放ID，不改订阅数据。旧选集和续播索引先对应到原播放ID，再迁移到新分组，收藏归属与播放进度保留；若原播放ID已不存在，不把旧进度套到其他内容。自动换线避开不同原始ID的组以及集数不对应的合集，仍可手动切换。
+
+A Juzhi VIP route may concatenate multiple native series. Routes whose original series IDs can be fully recognized are displayed as separate groups with native episode numbers. Group labels use the original route name followed by the episode count in parentheses; hovering shows the full native series ID. Mixed unknown IDs and collections on other routes stay unchanged. Requests retain the original route name and playback ID; subscription data is not rewritten. Legacy selections and resume positions migrate through the original playback ID, preserving favorites and progress. Missing IDs do not inherit another episode's progress. Automatic failover skips different native series and collections with incompatible episode counts; manual switching remains available.
+
+全站搜索独立于当前浏览站点。搜索框的清空按钮只清除搜索文字与结果，不恢复旧站点、不改变当前分类、海报和滚动位置，也不中断当前目录加载。
+
+Global search is independent of the browsing site. Clearing its input removes search text and results without restoring an old site, changing the current category, posters or scroll position, or interrupting catalog loading.
+### 播放失败自动换线 / Automatic line failover
+
+TVBox设置的“播放失败自动换线”默认开启，修改即时生效并自动保存到当前工程。旧工程缺少该字段时按开启处理，后续正常保存会写入；关闭值会保留。取址或播放失败后仅尝试当前影片的备用线路，按唯一名称或明确集号对齐，尽可能保留进度和暂停状态。缺集或编号不明确的线路会跳过，每轮最多涉及16条线路且每条只尝试一次；全失败后可手动重试。手动切线/选集优先，关闭开关会取消待完成的自动换线。不同版本的剪辑差异可能影响进度对齐。只有一条线路或关闭自动换线时，保留原有同线路有界重试。
+
+TVBox settings enable automatic line failover by default. Changes take effect immediately and save with the current project. Older files without this field default to on and gain it during a normal save; an explicit off value persists. Address-resolution or playback failures try alternate lines of the current title, matching unique episode names or explicit numbers and retaining available progress and pause state. Missing or ambiguous episodes are skipped. Each round covers up to 16 lines, each at most once, then stops for manual retry. Manual choices take priority; disabling the setting cancels pending automatic switches. Different edits can affect time alignment. Single-line titles and disabled failover retain bounded retries on the same line.
+播放失败自动换线开启时，实际播放错误会先为当前线路重取一次地址，以恢复可能过期的临时链接；仍失败再试备用线路。详情页大背景使用单独的高斯模糊副本，前方海报保持清晰。已核对原生ID的VIP剧集可兼容片名标点及“第三季／第3季”等格式差异，不跨季模糊匹配。
+
+With automatic line failover enabled, a playback error first refreshes the current line once to recover potentially expired URLs before trying alternatives. Detail backdrops use a separate Gaussian-blurred copy; foreground posters remain sharp. Verified native VIP series IDs accept punctuation and equivalent season-number formatting without fuzzy matching across seasons.
+部分HLS服务会把真实TS分片包装在PNG头后，或把文本清单误标为图片。播放器仅在PNG后验证到连续TS包时去除包装，不改真正图片；受支持的包装同时用于媒体信息探测与播放。该兼容不解决服务端403的来源IP限制。次元动漫的取址需要有效登录授权，401/403会显示对应提示；没有授权时不能仅靠解码兼容恢复播放。
+
+Some HLS services place a PNG header before real TS segments or label playlists as images. Packaging is removed only after repeated TS packets are verified, in both probing and playback; genuine images stay unchanged. This does not solve server-side source-IP restrictions. Ciyuan playback requires valid authorization and exposes its 401/403 status instead of a generic internal-server error.

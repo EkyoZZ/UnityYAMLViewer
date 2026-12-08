@@ -77,6 +77,7 @@ mod playlist;
 mod app_cache;
 mod release_notes;
 mod folder_browser;
+mod window_layout;
 use script_properties::ScriptProperties;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -209,6 +210,7 @@ struct ViewerApp {
     folder_preview_path: Option<PathBuf>,
     folder_preview_root: Option<PathBuf>,
     folder_browser: folder_browser::FolderBrowser,
+    window_layout: window_layout::State,
     command_inbox: Option<command_line::Inbox>,
     path: Option<PathBuf>,
     last_open_dir: Option<PathBuf>,
@@ -1642,6 +1644,7 @@ impl eframe::App for ViewerApp {
         [0.0; 4]
     }
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.window_layout.save_now();
         self.assets.cancel_network_downloads();
         self.assets.stop_all_media();
         playlist::flush_writes();
@@ -1653,6 +1656,7 @@ impl eframe::App for ViewerApp {
         render_system::shutdown();
     }
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.window_layout.observe_window(ctx);
         let playback_tabs=self.tabs.iter().filter(|tab|self.assets.has_network_source(&tab.path)).map(|tab|tab.path.clone()).collect::<Vec<_>>();
         ctx.data_mut(|data|data.insert_temp(egui::Id::new("tvbox_open_playback_tabs"),playback_tabs));
         self.assets.poll_network_downloads(ctx);
@@ -2013,7 +2017,8 @@ impl eframe::App for ViewerApp {
                 ui.horizontal(|ui| self.search_field(ui));
             }
         });
-        if let Some((path, root)) = self.folder_browser.show(ctx, self.path.as_deref()) { self.open_folder_file(path, root, ctx); }
+        if let Some((path, root)) = self.folder_browser.show(ctx, self.path.as_deref(), &mut self.window_layout.settings.folder_width) { self.open_folder_file(path, root, ctx); }
+        self.window_layout.save_when_settled(ctx);
         self.preserve_modified_folder_preview();
         if let Some(error) = self.folder_browser.take_save_error() {
             self.status = format!("{}: {error}", localization::tr("目录浏览设置保存失败"));
@@ -4839,12 +4844,15 @@ fn main() -> eframe::Result {
             return Ok(());
         }
     };
+    let window_layout=window_layout::State::load();
+    let viewport=window_layout.viewport(egui::ViewportBuilder::default().with_icon(application_icon()).with_min_inner_size(egui::vec2(280.0,280.0)));
     let result = eframe::run_native(
         "Unity YAML Viewer",
         eframe::NativeOptions {
             renderer: eframe::Renderer::Glow,
             depth_buffer: 24,
-            viewport: egui::ViewportBuilder::default().with_icon(application_icon()).with_min_inner_size(egui::vec2(280.0,280.0)),
+            viewport,
+            persist_window: false,
             ..Default::default()
         },
         Box::new(move |creation_context| {
@@ -4854,6 +4862,7 @@ fn main() -> eframe::Result {
             restore_theme(&creation_context.egui_ctx);
             let mut app = ViewerApp {
                 folder_browser: folder_browser::FolderBrowser::load(),
+                window_layout,
                 command_inbox,
                 last_open_dir: load_last_open_dir(),
                 settings: AppSettings::load(),

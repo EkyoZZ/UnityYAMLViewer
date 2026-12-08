@@ -4,6 +4,7 @@
 
 | 版本 | 记录 |
 | --- | --- |
+| 1.4.5 | [影视筛选、播放兼容与剧集分组（发布准备中）](1.4.5.md) · [发布说明草案](../releases/1.4.5.md) |
 | 1.4.4 | [视频播放与影视体验完善（已正式发布）](1.4.4.md) · [发布说明](../releases/1.4.4.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.4) |
 | 1.4.3 | [TvBox、网络播放与 Clip 批量优化（已正式发布）](1.4.3.md) · [发布说明](../releases/1.4.3.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.3) |
 | 1.4.2 | [视频悬浮播放、模型绘画与文字移动优化（已正式发布）](1.4.2.md) · [发布说明](../releases/1.4.2.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.2) |

@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const http = require('node:http');
+const Module = require('node:module');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const hash = (data, kind = 'sha256') => crypto.createHash(kind).update(data).digest('hex');
 function checkedUrl(value) {
@@ -115,6 +116,71 @@ async function prepare(source, root) {
 }
 function status(stage) { process.stdout.write("UTVBOX_STATUS " + JSON.stringify({stage}) + "\n"); }
 function emit(value) { process.stdout.write('UTVBOX ' + JSON.stringify(value) + '\n'); }
+
+// The CatPaw app adapter discards getCategory.converUrl while mapping classes.
+// Preserve only the fields its category request actually forwards. The values
+// come from the server on every home request, never from a built-in option list.
+function appleCategoryExtend(raw) {
+  try {
+    const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+    const result = {};
+    for (const key of ['class', 'area', 'lang', 'year', 'extend_sort']) {
+      if (typeof value[key] !== 'string') continue;
+      const options = [...new Set(value[key].split(',').map(item => item.trim()).filter(Boolean))];
+      if (options.length) result[key] = options.join(',');
+    }
+    return result;
+  } catch { return {}; }
+}
+function preserveAppleCategoryExtend(source) {
+  // Match the endpoint and its adjacent class projection, independent of the
+  // bundle's minified identifiers. Unknown future adapters remain untouched.
+  const endpoint = '"/api/v3/drama/getCategory?orderBy=type_id"';
+  const start = source.indexOf(endpoint);
+  if (start < 0 || source.indexOf(endpoint, start + endpoint.length) >= 0) return source;
+  const tail = source.slice(start, start + 800);
+  const projection = /\.map\(([A-Za-z_$][\w$]*)=>\(\{type_id:String\(\1\.id\),type_name:\1\.name\}\)\)/;
+  const match = projection.exec(tail);
+  if (!match) return source;
+  const item = match[1];
+  const replacement = `.map(${item}=>({type_id:String(${item}.id),type_name:${item}.name,type_extend:(${appleCategoryExtend.toString()})(${item}.converUrl)}))`;
+  const offset = start + match.index;
+  return source.slice(0, offset) + replacement + source.slice(offset + match[0].length);
+}
+function preserveCiyuanPlaybackStatus(source) {
+  const marker = 'meta:{key:"animeciyuancheng"';
+  const start = source.indexOf(marker);
+  if (start < 0 || source.indexOf(marker, start + marker.length) >= 0) return source;
+  const playStart = source.indexOf('async play(', start);
+  const play = source.slice(playStart, source.indexOf('async function ', playStart));
+  const call = /await ([\w$]+)\(([\w$]+),`\/v2\/sections\//.exec(play);
+  const missing = /if\(!([\w$]+)\)throw new Error\(("[^"\n]+")\)/.exec(play);
+  if (!call || !missing || play.length > 1800) return source;
+  const apiStart = source.indexOf(`async function ${call[1]}(`, start);
+  const apiEnd = source.indexOf('async function ', apiStart + 15);
+  const api = source.slice(apiStart, apiEnd);
+  const signature = new RegExp(`async function ${call[1].replace(/[$]/g, '\\$&')}\\(([\\w$]+),[^)]*\\)\\{try\\{`).exec(api);
+  const status = /return ([\w$]+)\.status<200\|\|\1\.status>=300\|\|Number\(([\w$]+)\?\.code\)!==0/.exec(api);
+  if (apiStart < 0 || apiEnd < 0 || !signature || !status || !api.includes('[AnimeCiYuanCheng] api failed')) return source;
+  const state = signature[1];
+  const updatedApi = api.replace(signature[0], signature[0].replace('{try{', `{${state}.__utvboxStatus=0;${state}.__utvboxCode=0;try{`))
+    .replace(status[0], `${state}.__utvboxStatus=${status[1]}.status;${state}.__utvboxCode=Number(${status[2]}?.code);${status[0]}`);
+  const context = call[2];
+  const updatedPlay = play.replace(missing[0], `if(!${missing[1]}){if(${context}.__utvboxStatus===401||${context}.__utvboxCode===401)throw Object.assign(new Error("次元播放需要登录或登录授权已失效"),{statusCode:401});if(${context}.__utvboxStatus===403||${context}.__utvboxCode===403)throw Object.assign(new Error("次元播放请求被拒绝"),{statusCode:403});throw new Error(${missing[2]})}`);
+  return source.replace(api, updatedApi).replace(play, updatedPlay);
+}
+function loadRuntime(entry) {
+  // Apply the compatibility projection in memory after checksum verification.
+  // Keep the downloaded bytes and their cache hashes intact, including offline.
+  const original = Module._extensions['.js'];
+  Module._extensions['.js'] = function (module, filename) {
+    if (filename !== entry) return original(module, filename);
+    module._compile(preserveCiyuanPlaybackStatus(preserveAppleCategoryExtend(fs.readFileSync(filename, 'utf8'))), filename);
+  };
+  try { return require(entry); }
+  finally { Module._extensions['.js'] = original; }
+}
 async function main() {
   const [source, root, port, mode] = process.argv.slice(2);
   fs.mkdirSync(root, { recursive: true });
@@ -146,7 +212,7 @@ async function main() {
   globalThis.catServerFactory = handler => http.createServer(handler);
   globalThis.catDartServerPort = () => 0;
   status("start");
-  const loaded = require(path.join(record.dir, 'index.cjs'));
+  const loaded = loadRuntime(path.join(record.dir, 'index.cjs'));
   const runtime = typeof loaded.start === 'function' ? loaded : loaded.default;
   if (typeof runtime?.start !== 'function') throw Error('Not a CatPaw service module');
   const companion = require(path.join(record.dir, 'index.config.cjs'));
@@ -175,4 +241,4 @@ async function main() {
   process.stdin.once('end', () => process.exit(0));
 }
 if (require.main === module) main().catch(() => { emit({ error: 'JS subscription refresh/start failed; no usable cache or incompatible service' }); process.exit(1); });
-module.exports = { discover, suffix, hash, checkedUrl };
+module.exports = { discover, suffix, hash, checkedUrl, appleCategoryExtend, preserveAppleCategoryExtend, preserveCiyuanPlaybackStatus, loadRuntime };

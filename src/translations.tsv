@@ -2973,3 +2973,21 @@ WebView2 不可用，请安装 Microsoft Edge WebView2 Runtime	WebView2 無法�
 推荐来源加载失败	推薦來源載入失敗	Recommendation source failed to load	おすすめソースを読み込めません	추천 소스 로드 실패	Empfehlungsquelle konnte nicht geladen werden	Échec du chargement de la source de recommandations
 展开	展開	Expand	展開	펼치기	Aufklappen	Développer
 收起	收起	Collapse	折りたたむ	접기	Einklappen	Réduire
+收起过滤器	收起篩選器	Collapse filters	フィルターを閉じる	필터 접기	Filter einklappen	Replier les filtres
+Node.js 已就绪	Node.js 已就緒	Node.js is ready	Node.js は使用可能です	Node.js 준비 완료	Node.js ist bereit	Node.js est prêt
+部分订阅更新失败	部分訂閱更新失敗	Some subscriptions failed to update	一部の購読を更新できませんでした	일부 구독 업데이트 실패	Einige Abonnements konnten nicht aktualisiert werden	Certaines sources ont échoué lors de la mise à jour
+人家也是有底线的	人家也是有底線的	Even this list has its limits	この一覧にも終わりがあります	이 목록에도 끝이 있어요	Auch diese Liste hat ihre Grenzen	Même cette liste a ses limites
+连续重复分页，已暂停加载	連續重複分頁，已暫停載入	Repeated pages; loading paused	ページの重複が続くため読み込みを一時停止	페이지 반복으로 로드 일시 중지	Wiederholte Seiten; Laden pausiert	Pages répétées ; chargement suspendu
+站点连续返回重复分页，请重试加载。	站點連續回傳重複分頁，請重試載入。	The site keeps returning repeated pages. Retry loading.	サイトが同じ項目を繰り返し返しています。読み込みを再試行してください。	사이트가 중복 페이지를 계속 반환합니다. 다시 로드하세요.	Die Quelle liefert wiederholt dieselben Einträge. Laden erneut versuchen.	La source renvoie des pages répétées. Réessayez le chargement.
+播放接口未将内部标识转换为视频地址	播放介面未將內部識別碼轉換為影片網址	The playback service did not resolve its internal ID to a video URL	再生サービスが内部IDを動画URLに変換していません	재생 서비스가 내부 ID를 동영상 주소로 변환하지 못했습니다	Der Wiedergabedienst hat seine interne ID nicht in eine Video-URL aufgelöst	Le service de lecture ne fournit pas de lien vidéo pour cet identifiant interne
+红果播放地址获取失败	紅果播放網址取得失敗	Could not resolve the Hongguo video URL	紅果の動画URLを取得できませんでした	Hongguo 동영상 주소를 가져오지 못했습니다	Hongguo-Video-URL konnte nicht ermittelt werden	Impossible de résoudre le lien vidéo Hongguo
+回到顶部	回到頂部	Back to top	先頭に戻る	맨 위로	Nach oben	Retour en haut
+续播 {0}	續播 {0}	Resume {0}	{0}から再開	{0} 이어보기	{0} fortsetzen	Reprendre {0}
+换源搜索	換源搜尋	Search other sources	別の配信元を検索	다른 소스 검색	Andere Quellen suchen	Chercher une autre source
+已收藏	已收藏	Saved	登録済み	저장됨	Gespeichert	En favoris
+播放地址返回占位图片，未取得有效视频	播放網址回傳佔位圖片，未取得有效影片	The playback URL returned a placeholder image instead of a valid video	再生URLが仮画像を返し、有効な動画を取得できませんでした	재생 주소가 영상 대신 자리표시자 이미지를 반환했습니다	Die Wiedergabe-URL liefert ein Platzhalterbild statt eines gültigen Videos	Le lien de lecture renvoie une image de remplacement au lieu de la vidéo
+播放失败自动换线	播放失敗自動換線	Switch lines automatically on playback failure	再生失敗時に自動で別の配信へ切り替える	재생 실패 시 다른 재생 경로로 자동 전환	Bei Wiedergabefehlern automatisch die Quelle wechseln	Changer automatiquement de flux en cas de lecture impossible
+默认开启；失败时尝试同一影片的其他线路，保持对应集数。	預設開啟；失敗時嘗試同一影片的其他線路，保留對應集數。	On by default. Try other lines for the same title and matching episode after a failure.	標準で有効。同じ作品の対応する話を別の配信で再試行します。	기본으로 켜져 있습니다. 실패하면 같은 작품의 해당 회차를 다른 경로로 시도합니다.	Standardmäßig aktiv. Bei Fehlern andere Quellen desselben Titels mit passender Folge versuchen.	Activé par défaut. En cas de problème, essayer un autre flux du même titre avec le même épisode.
+次元播放需要登录或登录授权已失效	次元播放需要登入或登入授權已失效	Ciyuan playback requires sign-in or its authorization has expired	次元の再生にはログインが必要か、認証の有効期限が切れています	Ciyuan 재생에는 로그인이 필요하거나 인증이 만료되었습니다	Ciyuan erfordert eine Anmeldung oder die Autorisierung ist abgelaufen	La lecture Ciyuan nécessite une connexion ou son autorisation a expiré
+次元播放请求被拒绝	次元播放請求被拒絕	Ciyuan rejected the playback request	次元が再生リクエストを拒否しました	Ciyuan이 재생 요청을 거부했습니다	Ciyuan hat die Wiedergabeanfrage abgelehnt	Ciyuan a refusé la demande de lecture
+共{0}集	共{0}集	{0} episodes	全{0}話	총 {0}화	{0} Folgen	{0} épisodes

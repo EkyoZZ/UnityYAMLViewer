@@ -1,4 +1,5 @@
 'use strict';
+const vm = require('node:vm');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -8,6 +9,60 @@ const http = require('node:http');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { discover, suffix, hash } = require('./bootstrap.cjs');
+const { appleCategoryExtend, preserveAppleCategoryExtend, loadRuntime } = require('./bootstrap.cjs');
+const { preserveCiyuanPlaybackStatus } = require('./bootstrap.cjs');
+
+test('Ciyuan playback keeps actual authorization status without hiding other errors', async () => {
+  const source = 'function create(){let t={};return{meta:{key:"animeciyuancheng"},async play(n){let o=String(n.body.id),c=o?await wb(t,`/v2/sections/${encodeURIComponent(o)}/play-url`):null,l=String(c?.url||"").trim();if(!l)throw new Error("no play URL");return{url:l}}}}async function wb(e,t,n=null){try{let c=globalThis.reply,l=c.data||{};return c.status<200||c.status>=300||Number(l?.code)!==0?(console.warn(`[AnimeCiYuanCheng] api failed`),null):l.data||{}}catch(o){return null}}async function next(){}globalThis.make=create;';
+  const patched=preserveCiyuanPlaybackStatus(source);assert.notEqual(patched,source);
+  assert.equal(preserveCiyuanPlaybackStatus(patched),patched);
+  assert.equal(preserveCiyuanPlaybackStatus('unrelated source'),'unrelated source');
+  const context={console:{warn(){}},reply:{status:401,data:{code:401}}};
+  vm.runInNewContext(patched,context);const adapter=context.make();
+  await assert.rejects(adapter.play({body:{id:'1'}}),error=>error.statusCode===401&&error.message.includes('登录'));
+  context.reply={status:403,data:{code:403}};
+  await assert.rejects(adapter.play({body:{id:'1'}}),error=>error.statusCode===403);
+  context.reply={status:500,data:{code:500}};
+  await assert.rejects(adapter.play({body:{id:'1'}}),error=>!error.statusCode&&error.message==='no play URL');
+  context.reply={status:200,data:{code:0,data:{url:'https://example.invalid/a.m3u8'}}};
+  assert.equal((await adapter.play({body:{id:'1'}})).url,'https://example.invalid/a.m3u8');
+});
+
+test('Apple real converUrl metadata keeps category-specific supported filters only', () => {
+  const fixture = require('./fixtures/pingguo-categories.json');
+  const [tv, movie, uhd] = fixture.data.map(item => appleCategoryExtend(item.converUrl));
+  assert.deepEqual(Object.keys(tv), ['class', 'area', 'lang', 'year', 'extend_sort']);
+  assert.ok(tv.class.split(',').includes('古装'));
+  assert.ok(movie.class.split(',').includes('科幻'));
+  assert.ok(!tv.class.split(',').includes('科幻'));
+  assert.equal(movie.class.split(',').filter(value => value === '恐怖').length, 1);
+  assert.equal(tv.extend_sort, '最新,最热,好评');
+  assert.deepEqual(uhd, { extend_sort: '最新,最热,好评' });
+  for (const raw of [null, '', 'bad JSON', '[]', '{"year":2025}', '{"class":" , "}']) {
+    assert.deepEqual(appleCategoryExtend(raw), {});
+  }
+});
+
+test('Apple runtime projection survives identifier changes without changing cache bytes', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'utv-apple-filters-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const data = require('./fixtures/pingguo-categories.json');
+  for (const item of ['A', '$row']) {
+    const entry = path.join(root, item + '.cjs');
+    const source = `async function c(){return ${JSON.stringify(data)}};
+      module.exports.home=async()=>{let y=((await c("/api/v3/drama/getCategory?orderBy=type_id"))?.data||[]).filter(${item}=>${item}.id&&${item}.name!=="公告").map(${item}=>({type_id:String(${item}.id),type_name:${item}.name}));return {class:y,filters:{}}};`;
+    fs.writeFileSync(entry, source);
+    const before = hash(fs.readFileSync(entry));
+    const result = await loadRuntime(entry).home();
+    assert.equal(result.class[0].type_extend.year.split(',')[0], '2026');
+    assert.equal(result.class[1].type_extend.area.split(',')[1], '大陆');
+    assert.equal(result.class[2].type_extend.class, undefined);
+    assert.equal(hash(fs.readFileSync(entry)), before);
+    assert.equal(preserveAppleCategoryExtend(preserveAppleCategoryExtend(source)), preserveAppleCategoryExtend(source));
+  }
+  const unknown = 'module.exports={start(){}}';
+  assert.equal(preserveAppleCategoryExtend(unknown), unknown);
+});
 
 test('find public player subscription without executing page JavaScript', () => {
   const html = `urls:['http://user:pass@mobile.invalid/index.js.md5'],urls:['https://player.invalid/cat/index.js.md5?token=abc&amp;x=1']`;

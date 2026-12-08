@@ -19,12 +19,76 @@ pub(super) fn decoder_user_agent(ffmpeg:&Path)->String {
 }
 const AHEAD:f64=30.0;
 const BLOCK:usize=32*1024;
+const PREFIX_LIMIT:usize=64*1024;
+fn png_end(bytes:&[u8])->Option<usize>{
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n"){return None;}
+    let mut offset=8;
+    while offset+12<=bytes.len(){
+        let length=u32::from_be_bytes(bytes[offset..offset+4].try_into().ok()?) as usize;
+        let end=offset.checked_add(12)?.checked_add(length)?;
+        if end>bytes.len()||end>PREFIX_LIMIT{return None;}
+        if &bytes[offset+4..offset+8]==b"IEND"{return (length==0).then_some(end);}
+        offset=end;
+    }
+    None
+}
+fn ts_after_png(bytes:&[u8])->Option<usize>{
+    let end=png_end(bytes)?;
+    (end..(end+4096).min(bytes.len())).find(|&offset|(0..6).all(|packet|{
+        let index=offset+packet*188;
+        bytes.get(index)==Some(&0x47)&&bytes.get(index+1).is_some_and(|b|b&0x80==0)
+            &&bytes.get(index+3).is_some_and(|b|b&0x30!=0)
+    }))
+}
+fn segment_prefix(reader:&mut impl Read)->Result<(Vec<u8>,usize),String>{
+    let mut prefix=Vec::new();let mut block=[0u8;2048];
+    while prefix.len()<8 {
+        let n=reader.read(&mut block[..8-prefix.len()]).map_err(|e|e.to_string())?;
+        if n==0{return Ok((prefix,0));}prefix.extend_from_slice(&block[..n]);
+        if !b"\x89PNG\r\n\x1a\n".starts_with(&prefix){return Ok((prefix,0));}
+    }
+    if !prefix.starts_with(b"\x89PNG\r\n\x1a\n"){return Ok((prefix,0));}
+    while prefix.len()<PREFIX_LIMIT+6*188 {
+        if let Some(offset)=ts_after_png(&prefix){return Ok((prefix,offset));}
+        let count=block.len().min(PREFIX_LIMIT+6*188-prefix.len());
+        let n=reader.read(&mut block[..count]).map_err(|e|e.to_string())?;
+        if n==0{break;}prefix.extend_from_slice(&block[..n]);
+    }
+    let offset=ts_after_png(&prefix).unwrap_or(0);Ok((prefix,offset))
+}
 const MANIFEST_LIMIT:u64=2*1024*1024;
+type ManifestSnapshot=(reqwest::Url,String);
+fn probe_manifests()->&'static Mutex<std::collections::VecDeque<(String,ManifestSnapshot,Instant)>>{
+    static CACHE:std::sync::OnceLock<Mutex<std::collections::VecDeque<(String,ManifestSnapshot,Instant)>>>=std::sync::OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+fn retained_manifest(key:&str)->Option<ManifestSnapshot>{
+    let mut cache=probe_manifests().lock().unwrap();
+    cache.retain(|(_,_,created)|created.elapsed()<Duration::from_secs(120));
+    cache.iter().find(|(entry,_,_)|entry==key).map(|(_,snapshot,_)|snapshot.clone())
+}
 
 #[derive(Default)]
 pub(super) struct Pool { server:Mutex<Option<Arc<Server>>>,disabled:AtomicBool }
 impl Pool {
+    pub(super) fn retain_probe_manifests(&self){
+        let slot=self.server.lock().unwrap();let Some(server)=slot.as_ref() else{return;};
+        if !server.normalized.load(Ordering::Relaxed){return;}
+        let snapshots=server.manifests.lock().unwrap();let mut cache=probe_manifests().lock().unwrap();
+        for (key,snapshot) in snapshots.iter(){
+            cache.retain(|(entry,_,_)|entry!=key);cache.push_front((key.clone(),snapshot.clone(),Instant::now()));
+        }
+        while cache.len()>8||cache.iter().map(|(_,(_,text),_)|text.len()).sum::<usize>()>4*1024*1024{cache.pop_back();}
+    }
+    pub(super) fn probe_input(&self,input:&NetworkInput,user_agent:&str)->Option<NetworkInput>{
+        let result=self.input(input,0.0,false,None,user_agent,0.0)?;
+        if let Some(server)=self.server.lock().unwrap().as_ref(){server.prefetch_enabled.store(false,Ordering::Relaxed);}
+        Some(result)
+    }
     pub fn disable(&self)->bool {
+        // Once a source needed normalization, its original PNG-wrapped bytes
+        // are not a usable decoder fallback after a transient network error.
+        if self.server.lock().unwrap().as_ref().is_some_and(|server|server.normalized.load(Ordering::Relaxed)){return false;}
         if self.disabled.swap(true,Ordering::Relaxed){return false;}
         if let Some(server)=self.server.lock().unwrap().take(){server.shutdown();}
         true
@@ -66,13 +130,14 @@ enum Kind { Manifest,Segment,Other }
 #[derive(Clone)]
 struct Resource {url:reqwest::Url,headers:String,kind:Kind,audio:bool,plan:String,expected_duration:f64}
 impl Resource {
+    fn manifest_key(&self)->String{format!("{:x}",Sha256::digest(format!("{}\n{}",self.url,self.headers).as_bytes()))}
     fn key(&self)->String {format!("{:x}",Sha256::digest(format!("{}\n{}\n{}",self.url,self.headers,self.kind as u8).as_bytes()))}
 }
 #[derive(Clone)]
 struct Part {resource:Resource,start:f64,end:f64}
 fn in_window(part:&Part,position:f64)->bool {part.end>position&&part.start<position+AHEAD}
 
-struct State {written:u64,ready:bool,done:bool,status:u16,length:Option<u64>,error:bool,mime:String,ranges:bool}
+struct State {written:u64,ready:bool,done:bool,status:u16,length:Option<u64>,error:bool,mime:String}
 struct Entry {path:PathBuf,state:Mutex<State>,cancel:AtomicBool}
 impl Drop for Entry {fn drop(&mut self){let _=std::fs::remove_file(&self.path);}}
 struct Server {
@@ -80,6 +145,9 @@ struct Server {
     resources:Mutex<HashMap<String,Resource>>,plans:Mutex<HashMap<String,Vec<Part>>>,
     active:Mutex<HashMap<bool,String>>,cache:Mutex<HashMap<String,Arc<Entry>>>,
     position:AtomicU64,stop:AtomicBool,downloads:AtomicUsize,handlers:AtomicUsize,clients:Mutex<HashMap<usize,TcpStream>>,next_client:AtomicUsize,
+    prefetch_enabled:AtomicBool,
+    normalized:AtomicBool,
+    manifests:Mutex<HashMap<String,ManifestSnapshot>>,
 }
 impl Drop for Server {
     fn drop(&mut self){self.cache.get_mut().unwrap().clear();let _=std::fs::remove_dir(&self.root);crate::app_cache::forget_task_cache(&self.root);}
@@ -98,6 +166,9 @@ impl Server {
             client,
             meter:Mutex::new(None),resources:Mutex::new(HashMap::new()),plans:Mutex::new(HashMap::new()),active:Mutex::new(HashMap::new()),cache:Mutex::new(HashMap::new()),
             position:AtomicU64::new(0.0f64.to_bits()),stop:AtomicBool::new(false),downloads:AtomicUsize::new(0),handlers:AtomicUsize::new(0),clients:Mutex::new(HashMap::new()),next_client:AtomicUsize::new(0),
+            prefetch_enabled:AtomicBool::new(true),
+            normalized:AtomicBool::new(false),
+            manifests:Mutex::new(HashMap::new()),
         });
         let weak=Arc::downgrade(&server);
         std::thread::spawn(move||Self::listen(weak,listener));
@@ -175,13 +246,37 @@ impl Server {
         let Some(resource)=resource else{return empty(stream,404);};
         let range=text.lines().find_map(|line|line.split_once(':').filter(|(name,_)|name.eq_ignore_ascii_case("range")).map(|(_,value)|value.trim()));
         if resource.kind==Kind::Manifest{return self.manifest(stream,&resource);}
-        if resource.kind==Kind::Segment&&(range.is_none()||range==Some("bytes=0-")) {
+        if resource.kind==Kind::Segment&&(range.is_none()||range.and_then(byte_range).is_some()) {
             self.active.lock().unwrap().insert(resource.audio,resource.plan.clone());
-            if let Some(entry)=self.entry(&resource){return self.send_entry(stream,&entry,&resource,range.is_some());}
+            if let Some(entry)=self.entry(&resource){return self.send_entry(stream,&entry,&resource,range.and_then(byte_range));}
         }
         self.direct(stream,&resource,range)
     }
     fn direct(&self,stream:&mut TcpStream,resource:&Resource,range:Option<&str>)->Result<(),String> {
+        if resource.kind==Kind::Segment&&(range.is_none()||range.and_then(byte_range).is_some()){
+            let mut response=match self.request(resource,None){Ok(response)=>response,Err(_)=>return redirect(stream,&resource.url)};
+            if !response.status().is_success(){return empty(stream,response.status().as_u16());}
+            let original_length=response.content_length();
+            let original_mime=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).unwrap_or("application/octet-stream").to_owned();
+            let (prefix,skip)=segment_prefix(&mut response)?;self.received(skip);
+            let length=original_length.map(|length|length.saturating_sub(skip as u64));
+            if skip>0{self.normalized.store(true,Ordering::Relaxed);}
+            let mime=if skip>0{"video/mp2t"}else{&original_mime};
+            let mut start=0;let mut limit=length.unwrap_or(u64::MAX);
+            if let (Some((offset,end)),Some(length))=(range.and_then(byte_range),length.filter(|length|*length>0)){
+                if offset>=length{return head_type(stream,416,Some(0),&format!("bytes */{length}"),mime);}
+                start=offset;limit=end.map_or(length,|end|end.saturating_add(1).min(length));
+                head_type(stream,206,Some(limit-start),&format!("bytes {start}-{}/{length}",limit-1),mime)?;
+            }else{head_type(stream,200,length,"",mime)?;}
+            let mut reader=std::io::Cursor::new(&prefix[skip..]).chain(response);
+            let skipped=std::io::copy(&mut reader.by_ref().take(start),&mut std::io::sink()).map_err(|e|e.to_string())?;self.received(skipped as usize);
+            let mut block=[0u8;BLOCK];let mut remaining=limit-start;
+            while remaining>0{
+                let count=remaining.min(block.len() as u64) as usize;let n=reader.read(&mut block[..count]).map_err(|e|e.to_string())?;
+                if n==0{break;}self.received(n);write_wait(stream,&block[..n],&self.stop)?;remaining-=n as u64;
+            }
+            return Ok(());
+        }
         let mut response=match self.request(resource,range){Ok(response)=>response,Err(_)=>return redirect(stream,&resource.url)};
         let content_range=response.headers().get(reqwest::header::CONTENT_RANGE).and_then(|v|v.to_str().ok()).unwrap_or("").to_owned();
         let mime=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value|value.to_str().ok()).unwrap_or("application/octet-stream");
@@ -191,6 +286,16 @@ impl Server {
         Ok(())
     }
     fn manifest(&self,stream:&mut TcpStream,resource:&Resource)->Result<(),String> {
+        let key=resource.manifest_key();
+        let local=self.manifests.lock().unwrap().get(&key).cloned();
+        let retained=if local.is_none(){retained_manifest(&key)}else{None};
+        let required=retained.is_some();let saved=local.or(retained);
+        if let Some((origin,text))=saved{
+            // This snapshot was validated while probing PNG-wrapped media.
+            // Keep required normalization active even before the first new segment arrives.
+            if required{self.normalized.store(true,Ordering::Relaxed);}
+            return self.send_manifest(stream,resource,origin,&text);
+        }
         let response=match self.request(resource,None){Ok(response)=>response,Err(_)=>return redirect(stream,&resource.url)};
         if !response.status().is_success(){return empty(stream,response.status().as_u16());}
         let origin=response.url().clone();let mut bytes=Vec::new();
@@ -202,13 +307,25 @@ impl Server {
         }
         if bytes.len() as u64>MANIFEST_LIMIT{return redirect(stream,&resource.url);}
         let text=match std::str::from_utf8(&bytes){Ok(text)=>text,Err(_)=>return redirect(stream,&resource.url)};
-        if !text.trim_start_matches('\u{feff}').starts_with("#EXTM3U"){return redirect(stream,&resource.url);}
+        if !text.trim_start_matches('\u{feff}').starts_with("#EXTM3U"){
+            crate::error_log::error("media_preview/hls_manifest",format!("Expected HLS playlist, received {} bytes of non-playlist data (MIME/body not treated as playable media)",bytes.len()));
+            return empty(stream,502);
+        }
         if text.contains("#EXT-X-DEFINE:"){return redirect(stream,&resource.url);}
+        self.send_manifest(stream,resource,origin,text)
+    }
+    fn send_manifest(&self,stream:&mut TcpStream,resource:&Resource,origin:reqwest::Url,text:&str)->Result<(),String>{
         let (rewritten,parts)=match self.rewrite(resource,&origin,text){Ok(result)=>result,Err(_)=>return redirect(stream,&resource.url)};
         let actual=parts.last().map_or(0.0,|part|part.end);
         if resource.expected_duration>0.0&&actual>0.0&&actual+(resource.expected_duration*0.05).max(5.0)<resource.expected_duration {
             crate::error_log::error("media_preview/hls_manifest",format!("Manifest duration changed: expected {:.3}s, received {actual:.3}s; using original input",resource.expected_duration));
             return redirect(stream,&resource.url);
+        }
+        if !parts.is_empty(){
+            let mut manifests=self.manifests.lock().unwrap();
+            if manifests.len()<8&&manifests.values().map(|(_,text)|text.len()).sum::<usize>()+text.len()<=4*1024*1024{
+                manifests.insert(resource.manifest_key(),(origin,text.to_owned()));
+            }
         }
         self.plans.lock().unwrap().insert(resource.key(),parts);
         head_type(stream,200,Some(rewritten.len() as u64),"","application/vnd.apple.mpegurl")?;
@@ -249,13 +366,14 @@ impl Server {
             cache.remove(&key);return None;
         }
         if self.downloads.fetch_add(1,Ordering::Relaxed)>=3 {self.downloads.fetch_sub(1,Ordering::Relaxed);return None;}
-        let entry=Arc::new(Entry{path:self.root.join(&key),state:Mutex::new(State{written:0,ready:false,done:false,status:200,length:None,error:false,mime:"application/octet-stream".into(),ranges:false}),cancel:AtomicBool::new(false)});
+        let entry=Arc::new(Entry{path:self.root.join(&key),state:Mutex::new(State{written:0,ready:false,done:false,status:200,length:None,error:false,mime:"application/octet-stream".into()}),cancel:AtomicBool::new(false)});
         cache.insert(key,entry.clone());drop(cache);
         let server=self.clone();let task=entry.clone();let resource=resource.clone();
         std::thread::spawn(move||{
             let result=server.download(&resource,&task);
             let mut state=task.state.lock().unwrap();state.ready=true;state.done=true;
             if result.is_err(){state.error=true;if state.written==0&&state.status==200{state.status=502;}}
+            else if state.length.is_none(){state.length=Some(state.written);}
             server.downloads.fetch_sub(1,Ordering::Relaxed);
         });
         Some(entry)
@@ -264,9 +382,15 @@ impl Server {
         let mut response=self.request(resource,None)?;
         let mut file=std::fs::File::create(&entry.path).map_err(|e|e.to_string())?;
         {let mut state=entry.state.lock().unwrap();state.status=response.status().as_u16();state.length=response.content_length();state.error=!response.status().is_success();
-            state.mime=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value|value.to_str().ok()).unwrap_or("application/octet-stream").to_owned();
-            state.ranges=response.headers().get(reqwest::header::ACCEPT_RANGES).is_some_and(|value|value=="bytes");state.ready=true;}
+            state.mime=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value|value.to_str().ok()).unwrap_or("application/octet-stream").to_owned();}
         if !response.status().is_success(){return Err("Upstream HLS segment failed".into());}
+        let (prefix,skip)=segment_prefix(&mut response)?;self.received(prefix.len());
+        {let mut state=entry.state.lock().unwrap();
+            if skip>0{self.normalized.store(true,Ordering::Relaxed);state.length=state.length.map(|length|length.saturating_sub(skip as u64));state.mime="video/mp2t".into();}
+            state.ready=true;
+        }
+        file.write_all(&prefix[skip..]).map_err(|e|e.to_string())?;
+        entry.state.lock().unwrap().written+=(prefix.len()-skip) as u64;
         let mut bytes=[0u8;BLOCK];
         loop {
             if self.stop.load(Ordering::Relaxed)||entry.cancel.load(Ordering::Relaxed){return Err("Cancelled".into());}
@@ -277,22 +401,27 @@ impl Server {
         }
         Ok(())
     }
-    fn send_entry(&self,stream:&mut TcpStream,entry:&Entry,resource:&Resource,range_requested:bool)->Result<(),String> {
-        loop {let ready=entry.state.lock().unwrap().ready;if ready{break;}if self.stop.load(Ordering::Relaxed){return Err("Cancelled".into());}std::thread::sleep(Duration::from_millis(5));}
+    fn send_entry(&self,stream:&mut TcpStream,entry:&Entry,resource:&Resource,range:Option<(u64,Option<u64>)>)->Result<(),String> {
+        let need_length=range.is_some_and(|(start,end)|start>0||end.is_some());
+        loop {let state=entry.state.lock().unwrap();let ready=state.ready&&(!need_length||state.length.is_some()||state.done);drop(state);if ready{break;}if self.stop.load(Ordering::Relaxed){return Err("Cancelled".into());}std::thread::sleep(Duration::from_millis(5));}
+        let mut offset=0;let mut limit=u64::MAX;
         {let state=entry.state.lock().unwrap();
             if state.status==502{return redirect(stream,&resource.url);}
             if state.status!=200{return empty(stream,state.status);}
-            if range_requested&&state.ranges&&state.length.is_some_and(|length|length>0){
-                let length=state.length.unwrap();head_type(stream,206,Some(length),&format!("bytes 0-{}/{length}",length-1),&state.mime)?;
+            if let (Some((start,end)),Some(length))=(range,state.length.filter(|length|*length>0)){
+                if start>=length{return head_type(stream,416,Some(0),&format!("bytes */{length}"),&state.mime);}
+                offset=start;limit=end.map_or(length,|end|end.saturating_add(1).min(length));
+                head_type(stream,206,Some(limit-start),&format!("bytes {start}-{}/{length}",limit-1),&state.mime)?;
             }else{head_type(stream,state.status,state.length,"",&state.mime)?;}
         }
         let mut file=std::fs::File::open(&entry.path).map_err(|e|e.to_string())?;
-        let mut offset=0;let mut bytes=[0u8;BLOCK];
+        let mut bytes=[0u8;BLOCK];
         loop {
+            if offset>=limit{return Ok(());}
             let (available,done,error)={let state=entry.state.lock().unwrap();(state.written,state.done,state.error)};
             if offset<available {
                 file.seek(SeekFrom::Start(offset)).map_err(|e|e.to_string())?;
-                let count=(available-offset).min(BLOCK as u64) as usize;
+                let count=(available-offset).min(BLOCK as u64).min(limit-offset) as usize;
                 let n=file.read(&mut bytes[..count]).map_err(|e|e.to_string())?;
                 if n>0{write_wait(stream,&bytes[..n],&self.stop)?;offset+=n as u64;continue;}
             }
@@ -302,6 +431,7 @@ impl Server {
         }
     }
     fn prefetch(self:&Arc<Self>) {
+        if !self.prefetch_enabled.load(Ordering::Relaxed){return;}
         let position=f64::from_bits(self.position.load(Ordering::Relaxed));
         let active:HashSet<_>=self.active.lock().unwrap().values().cloned().collect();
         let plans=self.plans.lock().unwrap();
@@ -340,6 +470,12 @@ fn write_wait(writer:&mut impl Write,bytes:&[u8],stop:&AtomicBool)->Result<(),St
         }
     }
     Ok(())
+}
+fn byte_range(value:&str)->Option<(u64,Option<u64>)>{
+    let (start,end)=value.strip_prefix("bytes=")?.split_once('-')?;
+    let start=start.parse().ok()?;
+    let end=if end.is_empty(){None}else{Some(end.parse::<u64>().ok()?)};
+    if end.is_some_and(|end|end<start){return None;}Some((start,end))
 }
 fn head(stream:&mut TcpStream,status:u16,length:Option<u64>,range:&str)->Result<(),String>{head_type(stream,status,length,range,"application/octet-stream")}
 fn head_type(stream:&mut TcpStream,status:u16,length:Option<u64>,range:&str,mime:&str)->Result<(),String> {
@@ -380,6 +516,40 @@ mod tests {
     fn client()->reqwest::blocking::Client{reqwest::blocking::Client::builder().no_proxy().timeout(Duration::from_secs(5)).build().unwrap()}
     fn local(pool:&Pool,origin:&Origin)->NetworkInput{pool.input(&NetworkInput::new(PathBuf::from(format!("{}/index.m3u8",origin.url))),0.0,false,None,"Lavf/test",0.0).unwrap()}
     fn wait_for(mut check:impl FnMut()->bool){let until=Instant::now()+Duration::from_secs(5);while !check(){assert!(Instant::now()<until,"Background prefetch timed out");std::thread::sleep(Duration::from_millis(10));}}
+    fn png_header()->Vec<u8>{
+        let image=image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(1,1,image::Rgba([0,0,0,0])));
+        let mut bytes=std::io::Cursor::new(Vec::new());image.write_to(&mut bytes,image::ImageFormat::Png).unwrap();bytes.into_inner()
+    }
+    fn test_packets()->Vec<u8>{
+        (0..8).flat_map(|index|{let mut packet=vec![index as u8;188];packet[..4].copy_from_slice(&[0x47,0,16,0x10]);packet}).collect()
+    }
+    #[test]
+    fn png_prefix_is_removed_only_when_followed_by_repeated_ts_packets(){
+        let png=png_header();let packets=test_packets();let mut wrapped=png.clone();wrapped.extend_from_slice(&packets);
+        let mut reader=wrapped.as_slice();let (head,offset)=segment_prefix(&mut reader).unwrap();
+        let mut normalized=head[offset..].to_vec();reader.read_to_end(&mut normalized).unwrap();
+        assert_eq!(offset,png.len());assert_eq!(normalized,packets);
+        let mut reader=png.as_slice();let (head,offset)=segment_prefix(&mut reader).unwrap();assert_eq!(offset,0);assert_eq!(head,png);
+        let mut reader=packets.as_slice();let (head,offset)=segment_prefix(&mut reader).unwrap();assert_eq!(offset,0);
+        let mut raw=head;reader.read_to_end(&mut raw).unwrap();assert_eq!(raw,packets);
+        let mut false_positive=png;false_positive.extend_from_slice(&[0x47;2048]);assert!(ts_after_png(&false_positive).is_none());
+    }
+    #[test]
+    fn normalized_segment_ranges_and_content_length_use_unwrapped_bytes(){
+        let packets=test_packets();let expected=packets.clone();let mut wrapped=png_header();wrapped.extend(packets);
+        let origin=origin(move|stream,request|{
+            if request.starts_with("GET /index.m3u8 "){body(stream,200,b"#EXTM3U\n#EXTINF:6,\nx.png\n#EXT-X-ENDLIST\n");}
+            else{head_type(stream,200,Some(wrapped.len() as u64),"","image/png").unwrap();let _=stream.write_all(&wrapped);}
+        });
+        let pool=Pool::default();let local=local(&pool,&origin);let client=client();
+        let text=client.get(local.path.to_str().unwrap()).send().unwrap().text().unwrap();let segment=text.lines().find(|line|line.starts_with("http://")).unwrap();
+        let response=client.get(segment).send().unwrap();assert_eq!(response.content_length(),Some(expected.len() as u64));
+        assert_eq!(response.headers()[reqwest::header::CONTENT_TYPE],"video/mp2t");assert_eq!(response.bytes().unwrap().as_ref(),expected);
+        let response=client.get(segment).header("Range","bytes=188-375").send().unwrap();assert_eq!(response.status().as_u16(),206);
+        assert_eq!(response.headers()[reqwest::header::CONTENT_RANGE],format!("bytes 188-375/{}",expected.len()));
+        assert_eq!(response.bytes().unwrap().as_ref(),&expected[188..376]);
+        assert_eq!(client.get(segment).header("Range","bytes=99999-").send().unwrap().status().as_u16(),416);
+    }
     #[test]
     fn proxy_prefetches_thirty_seconds_coalesces_reads_and_moves_window_on_seek(){
         let requests=Arc::new(Mutex::new(HashMap::<String,usize>::new()));let counts=requests.clone();
@@ -444,18 +614,39 @@ mod tests {
         let generated=command(&ffmpeg).args(["-nostdin","-v","error","-f","lavfi","-i","testsrc2=size=64x48:rate=10:duration=4","-f","lavfi","-i","sine=frequency=500:duration=4","-c:v","libx264","-preset","ultrafast","-g","10","-sc_threshold","0","-c:a","aac","-f","hls","-hls_time","1","-hls_playlist_type","vod","-y"]).arg(fixture.join("index.m3u8")).output().unwrap();
         assert!(generated.status.success(),"{}",String::from_utf8_lossy(&generated.stderr));
         let source=fixture.clone();
+        let manifest_reads=Arc::new(AtomicUsize::new(0));let reads=manifest_reads.clone();
         let origin=origin(move|stream,request|{
             let path=request.lines().next().unwrap().split_whitespace().nth(1).unwrap();
-            let name=path.trim_start_matches('/').split('?').next().unwrap();
+            let path=path.trim_start_matches('/').split('?').next().unwrap();
+            let wrapped=path.starts_with("wrapped/");let name=path.strip_prefix("wrapped/").unwrap_or(path);
+            let mapped=if wrapped&&name=="pan1.php"{"index.m3u8".to_owned()}
+                else if wrapped&&name.ends_with(".image"){format!("{}.ts",name.trim_end_matches(".image"))}else{name.to_owned()};
+            let name=mapped.as_str();
+            if wrapped&&name=="index.m3u8"&&reads.fetch_add(1,Ordering::Relaxed)>=2{
+                body(stream,200,b"{\"code\":201,\"msg\":\"parse failed\",\"url\":\"\"}");return;
+            }
             if name.contains('/')||name.contains("..") {body(stream,404,b"");return;}
-            match std::fs::read(source.join(name)){Ok(bytes)=>body(stream,200,&bytes),Err(_)=>body(stream,404,b"")}
+            match std::fs::read(source.join(name)){
+                Ok(bytes) if wrapped=>{
+                    let bytes=if name.ends_with(".ts"){let mut data=png_header();data.extend(bytes);data}
+                        else{String::from_utf8(bytes).unwrap().replace(".ts",".image").into_bytes()};
+                    head_type(stream,200,Some(bytes.len() as u64),"","image/png").unwrap();let _=stream.write_all(&bytes);
+                },
+                Ok(bytes)=>body(stream,200,&bytes),Err(_)=>body(stream,404,b"")
+            }
         });
         let pool=Pool::default();let proxied=local(&pool,&origin);let original=format!("{}/index.m3u8",origin.url);
+        let wrapped=NetworkInput::new(PathBuf::from(format!("{}/wrapped/pan1.php?token=fixture.m3u8",origin.url)));
+        let ffprobe=find_tool("ffprobe").unwrap();let metadata=probe_data(&ffprobe,&wrapped.path,Some(&wrapped)).unwrap();
+        assert!(metadata["streams"].as_array().unwrap().iter().any(|s|s["codec_name"]=="h264"&&s["width"]==64));
+        assert!(metadata["streams"].as_array().unwrap().iter().any(|s|s["codec_name"]=="aac"));
+        let wrapped_pool=Pool::default();let wrapped_local=wrapped_pool.input(&wrapped,0.0,false,None,&decoder_user_agent(&ffmpeg),4.0).unwrap();
         for seek in [0.0,1.3] {
             pool.position(seek);
+            wrapped_pool.position(seek);
             for audio in [false,true] {
                 let mut outputs=Vec::new();
-                for address in [original.as_str(),proxied.path.to_str().unwrap()] {
+                for address in [original.as_str(),proxied.path.to_str().unwrap(),wrapped_local.path.to_str().unwrap()] {
                     let mut cmd=command(&ffmpeg);cmd.args(["-nostdin","-v","error"]);
                     crate::network_video::remote_hls_options(&mut cmd);
                     let seek_text=seek.to_string();if seek>0.0{cmd.args(["-ss",&seek_text]);}cmd.args(["-i",address,"-t","0.5"]);
@@ -464,9 +655,14 @@ mod tests {
                     assert!(decoded.status.success(),"{}",String::from_utf8_lossy(&decoded.stderr));assert!(!decoded.stdout.is_empty(),"Empty decoded output: seek={seek}, audio={audio}, address={address}, stderr={}",String::from_utf8_lossy(&decoded.stderr));outputs.push(decoded.stdout);
                 }
                 assert!(outputs[0]==outputs[1],"HLS cache changed decoded media at {seek}s, audio={audio}: sizes {} vs {}, digests {:x} vs {:x}",outputs[0].len(),outputs[1].len(),Sha256::digest(&outputs[0]),Sha256::digest(&outputs[1]));
+                assert!(outputs[0]==outputs[2],"PNG-wrapped HLS differs at {seek}s, audio={audio}");
             }
         }
         assert!(!pool.server.lock().unwrap().as_ref().unwrap().cache.lock().unwrap().is_empty(),"FFmpeg bypassed the compressed cache");
+        assert!(!wrapped_pool.disable(),"Wrapped transport must not fall back to undecodable original PNG bytes");
+        assert!(!wrapped_pool.disabled.load(Ordering::Relaxed));
+        assert_eq!(manifest_reads.load(Ordering::Relaxed),2,"Playback should reuse the validated wrapped VOD playlist after probing");
+        assert!(pool.disable(),"Ordinary HLS keeps its original-input fallback");
     }
     #[test]
     #[ignore = "Requires explicitly supplied expiring user HLS URL"]

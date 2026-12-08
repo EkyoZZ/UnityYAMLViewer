@@ -73,7 +73,12 @@ pub(super) fn select_node(path: &Path) -> Result<(), String> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     fs::write(dir.join("manual.txt"), path.to_string_lossy().as_bytes()).map_err(|e| e.to_string())
 }
-pub(super) fn install_node() -> Result<(), String> {
+#[derive(Default)]
+pub(super) struct NodeDownload {
+    pub downloaded: std::sync::atomic::AtomicU64,
+    pub total: std::sync::atomic::AtomicU64,
+}
+pub(super) fn install_node(progress: &NodeDownload) -> Result<(), String> {
     static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = INSTALL.lock().map_err(|_| "Node.js 组件安装锁不可用")?;
     if node_path().is_some() {
@@ -120,13 +125,23 @@ pub(super) fn install_node() -> Result<(), String> {
             .then_some(hash)
         })
         .ok_or("Node.js 校验信息缺失")?;
-    let archive = bytes(
-        client
+    let response = client
             .get(format!("{base}/{archive_name}"))
             .send()
-            .map_err(|e| e.to_string())?,
-        128 * 1024 * 1024,
-    )?;
+            .map_err(|e| e.to_string())?
+            .error_for_status().map_err(|e|e.to_string())?;
+    let limit = 128 * 1024 * 1024;
+    progress.total.store(response.content_length().unwrap_or(0), Ordering::Relaxed);
+    let mut response = response.take(limit + 1);
+    let mut archive = Vec::new();
+    let mut chunk = [0_u8; 32 * 1024];
+    loop {
+        let count = response.read(&mut chunk).map_err(|e|e.to_string())?;
+        if count == 0 {break;}
+        archive.extend_from_slice(&chunk[..count]);
+        progress.downloaded.store(archive.len() as u64, Ordering::Relaxed);
+        if archive.len() as u64 > limit {return Err("响应文件过大".into());}
+    }
     if format!("{:x}", Sha256::digest(&archive)) != checksum {
         return Err("Node.js SHA-256 校验失败".into());
     }
@@ -347,7 +362,7 @@ pub(super) fn request_timeout(
                 status.as_u16()
             )
         } else {
-            format!("{}（HTTP {}）", sanitized, status.as_u16())
+            format!("{}（HTTP {}）", crate::localization::tr(&sanitized), status.as_u16())
         });
     }
     json(response)

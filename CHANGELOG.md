@@ -2,6 +2,8 @@
 
 各版本完整功能、修复、限制及验证状态分别记录在 [版本记录目录](docs/versions/README.md)。正式发布时从对应记录整理 Release 更新日志。
 
+- [1.4.5：影视筛选、播放兼容与剧集分组（发布准备中）](docs/versions/1.4.5.md) · [发布说明草案](docs/releases/1.4.5.md)
+
 - [1.4.4：视频播放与影视体验完善（已正式发布）](docs/versions/1.4.4.md) · [发布说明](docs/releases/1.4.4.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.4)
 
 - [1.4.3：TvBox、网络播放与 Clip 批量优化（已正式发布）](docs/versions/1.4.3.md) · [发布说明](docs/releases/1.4.3.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.3)

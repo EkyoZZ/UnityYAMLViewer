@@ -16,6 +16,11 @@ pub(super) struct Preferences {
     pub watched_episode: usize,
     pub watched_name: String,
     pub watched_position: f64,
+    pub grouped_episodes: bool,
+    pub selection_id: String,
+    pub selection_source: String,
+    pub watched_id: String,
+    pub watched_source: String,
     #[serde(skip)]
     pub save_error: String,
     #[serde(skip)]
@@ -36,6 +41,9 @@ impl Default for Preferences {
             watched_episode: 0,
             watched_name: String::new(),
             watched_position: 0.0,
+            grouped_episodes: false,
+            selection_id: String::new(),selection_source: String::new(),
+            watched_id: String::new(),watched_source: String::new(),
             save_error: String::new(),
             favorite: false,
         }
@@ -98,7 +106,7 @@ fn read_preferences(preferences: &SharedPreferences) -> Preferences {
         .unwrap_or_else(|e| e.into_inner())
         .clone()
 }
-pub(super) fn lines(movie: &Movie) -> Vec<(String, Vec<(String, String)>)> {
+fn raw_lines(movie: &Movie) -> Vec<(String, Vec<(String, String)>)> {
     let flags: Vec<_> = movie.vod_play_from.split("$$$").collect();
     movie
         .vod_play_url
@@ -123,8 +131,70 @@ pub(super) fn lines(movie: &Movie) -> Vec<(String, Vec<(String, String)>)> {
         })
         .collect()
 }
+fn native_episode(id:&str)->Option<(String,usize)>{
+    use base64::Engine;
+    if id.len()>65536{return None;}
+    let bytes=base64::engine::general_purpose::STANDARD.decode(id).ok()?;
+    let value:Value=serde_json::from_slice(&bytes).ok()?;
+    if value["vodPlayFrom"]!="duanju"{return None;}
+    let text=value["playUrl"].as_str()?.strip_prefix("zijian_")?;
+    let (series,episode)=text.split_once('_')?;
+    if !(10..=24).contains(&series.len())||!series.bytes().all(|c|c.is_ascii_digit())||!episode.bytes().all(|c|c.is_ascii_digit()){return None;}
+    let episode:usize=episode.parse().ok()?;
+    (episode>0&&episode<=10000).then(||(series.to_owned(),episode))
+}
+fn projected_lines(movie:&Movie)->Vec<(usize,String,Vec<(String,String)>)>{
+    let mut result=Vec::new();
+    for (origin,(flag,entries)) in raw_lines(movie).into_iter().enumerate(){
+        let parsed:Option<Vec<_>>=entries.iter().map(|(_,id)|native_episode(id)).collect();
+        let Some(parsed)=parsed else{result.push((origin,flag,entries));continue;};
+        let mut groups:Vec<(String,Vec<(String,String)>)>=Vec::new();
+        for ((_,id),(series,number)) in entries.into_iter().zip(parsed){
+            let index=groups.iter().position(|(key,_)|key==&series).unwrap_or_else(||{groups.push((series.clone(),Vec::new()));groups.len()-1});
+            groups[index].1.push((number.to_string(),id));
+        }
+        let split=groups.len()>1;
+        for (series,entries) in groups{result.push((origin,if split{format!("{flag} · {series} · {}",tr("共{0}集").replace("{0}",&entries.len().to_string()))}else{flag.clone()},entries));}
+    }
+    result
+}
+pub(super) fn lines(movie:&Movie)->Vec<(String,Vec<(String,String)>)>{
+    projected_lines(movie).into_iter().map(|(_,name,entries)|(name,entries)).collect()
+}
+fn route_labels(movie:&Movie)->Vec<(String,Option<String>)>{
+    let raw=raw_lines(movie);let projected=projected_lines(movie);
+    projected.iter().map(|(origin,name,entries)|{
+        if projected.iter().filter(|(other,_,_)|other==origin).count()>1{
+            let flag=raw.get(*origin).map(|(flag,_)|flag.as_str()).filter(|flag|!flag.is_empty()).unwrap_or(tr("播放线路"));
+            (format!("{flag}({})",entries.len()),entries.first().and_then(|(_,id)|native_episode(id)).map(|(series,_)|series))
+        }else{(if name.is_empty(){tr("播放线路").to_owned()}else{name.clone()},None)}
+    }).collect()
+}
+pub(super) fn migrate_preferences(movie:&Movie,preferences:&SharedPreferences){
+    let raw=raw_lines(movie);let projected=projected_lines(movie);let mut prefs=preferences.lock().unwrap_or_else(|e|e.into_inner());
+    let locate=|line:usize,episode:usize,id:&str,source:&str,legacy:bool|{
+        if legacy{
+            let (_,entries)=raw.get(line)?;let (_,id)=entries.get(episode)?;
+            projected.iter().enumerate().find_map(|(index,(origin,_,entries))|(*origin==line).then(||entries.iter().position(|(_,value)|value==id).map(|episode|(index,episode))).flatten())
+        }else{
+            projected.iter().enumerate().filter(|(_,(_,name,_))|name==source).chain(projected.iter().enumerate())
+                .find_map(|(line,(_,_,entries))|entries.iter().position(|(_,value)|!id.is_empty()&&value==id).map(|episode|(line,episode)))
+        }
+    };
+    let legacy=!prefs.grouped_episodes;
+    if let Some((line,episode))=locate(prefs.line,prefs.episode,&prefs.selection_id,&prefs.selection_source,legacy){
+        prefs.line=line;prefs.episode=episode;prefs.selection_source=projected[line].1.clone();prefs.selection_id=projected[line].2[episode].1.clone();
+    }
+    if let Some((line,episode))=locate(prefs.watched_line,prefs.watched_episode,&prefs.watched_id,&prefs.watched_source,legacy){
+        prefs.watched_line=line;prefs.watched_episode=episode;prefs.watched_source=projected[line].1.clone();prefs.watched_id=projected[line].2[episode].1.clone();
+        if prefs.watched{prefs.watched_name=projected[line].2[episode].0.clone();}
+    }
+    prefs.grouped_episodes=true;
+}
 pub(super) fn resume_selection(movie: &Movie, preferences: &SharedPreferences) -> Option<(usize,usize)> {
+    migrate_preferences(movie,preferences);
     let prefs=read_preferences(preferences);let lines=lines(movie);
+    if prefs.watched&&!prefs.watched_id.is_empty()&&!lines.get(prefs.watched_line).and_then(|(_,entries)|entries.get(prefs.watched_episode)).is_some_and(|(_,id)|id==&prefs.watched_id){return None;}
     let line=if prefs.watched {prefs.watched_line} else {prefs.line};
     let episode=if prefs.watched {prefs.watched_episode} else {prefs.episode};
     let line=if lines.get(line).is_some_and(|(_,entries)| !entries.is_empty()){line}else{lines.iter().position(|(_,entries)|!entries.is_empty())?};
@@ -162,6 +232,8 @@ pub(super) fn history_label(name: &str, index: usize) -> String {
     tr("第{0}集").replace("{0}", &episode_number(name, index).to_string())
 }
 fn matching_episode(entries:&[(String,String)],previous:&[(String,String)],episode:usize)->Option<usize>{
+    if previous.get(episode).and_then(|(_,id)|native_episode(id)).is_some()&&entries.first().and_then(|(_,id)|native_episode(id)).is_none()&&entries.len()!=previous.len(){return None;}
+    if let (Some((left,_)),Some((right,_)))=(previous.get(episode).and_then(|(_,id)|native_episode(id)),entries.first().and_then(|(_,id)|native_episode(id))){if left!=right{return None;}}
     let (name,_)=previous.get(episode)?;
     let number=episode_number(name,episode);
     entries.iter().enumerate().position(|(index,(name,_))|episode_number(name,index)==number)
@@ -181,6 +253,7 @@ pub(super) fn picker(
     inline: bool,
     compact: bool,
 ) -> Option<(usize, usize)> {
+    migrate_preferences(movie,preferences);
     let lines = lines(movie);
     if lines.is_empty() {
         ui.weak(tr("未找到播放剧集"));
@@ -190,20 +263,13 @@ pub(super) fn picker(
     let settings = read_preferences(preferences);
     let old_line = *line;
     let route_has_pages=lines[*line].1.len()>40;
+    let labels=route_labels(movie);
     let mut route_buttons=|ui:&mut egui::Ui|{
 ui.horizontal_wrapped(|ui| {
-            for (index, (name, _)) in lines.iter().enumerate() {
-                if ui
-                    .selectable_label(
-                        *line == index,
-                        if name.is_empty() {
-                            tr("播放线路")
-                        } else {
-                            name
-                        },
-                    )
-                    .clicked()
-                {
+            for (index, (label, native_id)) in labels.iter().enumerate() {
+                let response=ui.selectable_label(*line==index,label);
+                let response=if let Some(id)=native_id{response.on_hover_text(id)}else{response};
+                if response.clicked(){
                     *line = index;
                 }
             }
@@ -503,6 +569,38 @@ impl RefreshBudget {
         self.attempts+=1;self.next=Some(now+std::time::Duration::from_millis(500*self.attempts as u64));true
     }
 }
+pub(super) fn auto_switch_setting(ctx:&egui::Context,project:&Path,enabled:bool)->Arc<AtomicBool>{
+    let id=egui::Id::new(("tvbox_auto_switch_lines",project));
+    ctx.data_mut(|data|{
+        let setting=data.get_temp::<Arc<AtomicBool>>(id).unwrap_or_else(||Arc::new(AtomicBool::new(enabled)));
+        setting.store(enabled,Ordering::Relaxed);data.insert_temp(id,setting.clone());setting
+    })
+}
+fn matching_auto_episode(entries:&[(String,String)],previous:&[(String,String)],episode:usize)->Option<usize>{
+    if previous.get(episode).and_then(|(_,id)|native_episode(id)).is_some()&&entries.first().and_then(|(_,id)|native_episode(id)).is_none()&&entries.len()!=previous.len(){return None;}
+    if let (Some((left,_)),Some((right,_)))=(previous.get(episode).and_then(|(_,id)|native_episode(id)),entries.first().and_then(|(_,id)|native_episode(id))){if left!=right{return None;}}
+    let (name,_)=previous.get(episode)?;
+    if !name.trim().is_empty()&&previous.iter().filter(|(other,_)|other.trim()==name.trim()).count()==1 {
+        let matches:Vec<_>=entries.iter().enumerate().filter(|(_, (other,_))|other.trim()==name.trim()).map(|(index,_)|index).take(2).collect();
+        if matches.len()==1{return Some(matches[0]);}
+    }
+    let sentinel=usize::MAX;
+    let number=episode_number(name,sentinel-1);
+    if number!=sentinel{
+        let matches:Vec<_>=entries.iter().enumerate().filter(|(_, (name,_))|episode_number(name,sentinel-1)==number).map(|(index,_)|index).take(2).collect();
+        return (matches.len()==1).then(||matches[0]);
+    }
+    (entries.len()==1&&previous.len()==1).then_some(0)
+}
+fn next_auto_line(movie:&Movie,line:usize,episode:usize,tried:&HashSet<usize>)->Option<(usize,usize)>{
+    let sources=lines(movie);let (_,previous)=sources.get(line)?;
+    for offset in 1..sources.len(){
+        let index=(line+offset)%sources.len();
+        if tried.contains(&index){continue;}
+        if let Some(episode)=matching_auto_episode(&sources[index].1,previous,episode){return Some((index,episode));}
+    }
+    None
+}
 
 pub(crate) struct Player {
     project: PathBuf,
@@ -534,6 +632,14 @@ pub(crate) struct Player {
     paused_since: Option<std::time::Instant>,
     refreshed_position: Option<f64>,
     resolve_cancel: Arc<AtomicBool>,
+    auto_switch:Arc<AtomicBool>,
+    auto_switch_pending:bool,
+    fallback_tried:HashSet<usize>,
+    fallback_refreshed:HashSet<usize>,
+    fallback_exhausted:bool,
+    resolution_failed:Option<(usize,usize)>,
+    failed_resume:Option<(f64,bool)>,
+    auto_switch_failure:Option<(usize,usize,String)>,
 }
 impl Player {
     pub(super) fn new(
@@ -544,6 +650,7 @@ impl Player {
         line: usize,
         episode: usize,
     ) -> Self {
+        migrate_preferences(&movie,&preferences);
         if let Ok((doc, _)) = read(project) {
             preferences
                 .lock()
@@ -579,6 +686,8 @@ impl Player {
             paused_since: None,
             refreshed_position: None,
             resolve_cancel: Arc::new(AtomicBool::new(false)),
+            auto_switch:Arc::new(AtomicBool::new(true)),auto_switch_pending:false,
+            fallback_tried:HashSet::new(),fallback_refreshed:HashSet::new(),fallback_exhausted:false,resolution_failed:None,failed_resume:None,auto_switch_failure:None,
         }
     }
     pub(super) fn restore_saved_position(&mut self) {
@@ -587,6 +696,7 @@ impl Player {
             self.initial_resume=Some(finite_seconds(prefs.watched_position));
         }
     }
+    pub(super) fn set_auto_switch(&mut self,setting:Arc<AtomicBool>){self.auto_switch=setting;}
     pub(crate) fn take_initial_resume(&mut self)->Option<f64>{self.initial_resume.take()}
     pub(super) fn lease(&self)->Option<ServiceLease>{self.site.lease.clone()}
     pub(crate) fn tab_key(&self) -> PathBuf {tab_key(&self.project,&self.key)}
@@ -596,16 +706,21 @@ impl Player {
             prefs.line = self.line;
             prefs.episode = self.episode;
             prefs.selected = true;
+            if let Some((source,entries))=lines(&self.movie).get(self.line){
+                prefs.selection_source=source.clone();prefs.selection_id=entries.get(self.episode).map(|(_,id)|id.clone()).unwrap_or_default();
+            }
+            prefs.grouped_episodes=true;
         }
         queue(ctx, &self.project, &self.key, &self.preferences, None);
     }
     pub(super) fn start_resolution(&mut self,ctx:&egui::Context){self.request(ctx,self.line,self.episode);}
     fn cancel_pending_selection(&mut self){
-        self.resolve_cancel.store(true,Ordering::Relaxed);self.pending=None;
+        self.resolve_cancel.store(true,Ordering::Relaxed);self.pending=None;self.auto_switch_pending=false;
     }
     fn request_selected(&mut self, ctx: &egui::Context, line: usize, episode: usize, preview: &crate::media_preview::Preview) {
         if !lines(&self.movie).get(line).is_some_and(|(_,entries)|episode<entries.len()){return;}
         self.cancel_pending_selection();
+        self.fallback_tried.clear();self.fallback_refreshed.clear();self.fallback_exhausted=false;self.failed_resume=None;self.auto_switch_failure=None;
         self.automatic_refresh=Default::default();
         let sources=lines(&self.movie);
         let current=sources.get(self.line).and_then(|(_,entries)|entries.get(self.episode)).map(|(name,_)|episode_number(name,self.episode));
@@ -626,24 +741,38 @@ impl Player {
             self.error = tr("已是最后一集").into();
             return;
         };
-        let body = json!({"flag":flag,"id":id,"vipFlags":[]});
+        if !self.auto_switch_pending {
+            let current=lines.get(self.line).and_then(|(_,entries)|entries.get(self.episode)).map(|(name,_)|episode_number(name,self.episode));
+            if current!=Some(episode_number(name,episode)) {self.fallback_tried.clear();self.fallback_refreshed.clear();self.fallback_exhausted=false;self.failed_resume=None;}
+        }
+        let origin=projected_lines(&self.movie).get(line).map(|(origin,_,_)|*origin).unwrap_or(line);
+        let source_flag=raw_lines(&self.movie).get(origin).map(|(flag,_)|flag.clone()).unwrap_or_else(||flag.clone());
+        let body = json!({"flag":source_flag,"id":id,"vipFlags":[]});
+        let mut resolve_body=body.clone();
+        resolve_body["_utvbox_movie"]=super::parser::movie_context(&self.movie,entries,id);
         let site = self.site.clone();
         let title = format!("{} · {}", self.movie.vod_name, name);
         let (tx, rx) = mpsc::channel();
         let ctx = ctx.clone();
         self.error.clear();
+        self.resolution_failed=None;
         self.pending = Some((rx, line, episode));
         self.resolve_cancel.store(true,Ordering::Relaxed);
         self.resolve_cancel=Arc::new(AtomicBool::new(false));let cancel=self.resolve_cancel.clone();
         std::thread::spawn(move || {
             let result = site.request("play", &body,25)
-                .and_then(|value| super::parser::resolve(&site,&body,value,&cancel))
+                .and_then(|value| super::parser::resolve(&site,&resolve_body,value,&cancel))
                 .and_then(|value| super::playback_source(&value, title));
             let _ = tx.send(result);
             ctx.request_repaint();
         });
     }
     pub(crate) fn poll(&mut self, ctx: &egui::Context) -> Option<(crate::network_video::Source, Option<(f64, bool)>)> {
+        if self.auto_switch_pending&&!self.auto_switch.load(Ordering::Relaxed){
+            self.cancel_pending_selection();self.resume_after_reload=None;
+            if let Some((line,episode,error))=self.auto_switch_failure.take(){self.resolution_failed=Some((line,episode));self.error=error;}
+            return None;
+        }
         let Some((rx, line, episode)) = &self.pending else {
             return None;
         };
@@ -654,13 +783,19 @@ impl Player {
             Err(_) => Err(tr("影视后台任务意外结束").into()),
         };
         self.pending = None;
+        self.auto_switch_pending=false;
         match result {
             Ok(source) => {
+                self.failed_resume=None;
+                self.auto_switch_failure=None;
                 let changed_line=self.line!=line;
+                let changed_selection=changed_line||self.episode!=episode;
                 self.line = line;
                 self.episode = episode;
-                self.panel_line = line;
-                self.panel_range = episode / 40;
+                if changed_selection {
+                    self.panel_line = line;
+                    self.panel_range = episode / 40;
+                }
                 self.finished = false;
                 let resume = self.resume_after_reload.take();
                 self.refreshed_position=resume.map(|(position,_)|position);
@@ -670,8 +805,9 @@ impl Player {
                 Some((source, resume))
             }
             Err(error) => {
-                self.resume_after_reload = None;
+                self.failed_resume=self.resume_after_reload.take();
                 self.error = error;
+                self.resolution_failed=Some((line,episode));
                 None
             }
         }
@@ -745,9 +881,6 @@ impl Player {
                 .numbers = settings.numbers;
             queue(ui.ctx(), &self.project, &self.key, &self.preferences, None);
         }
-        if !self.error.is_empty() {
-            ui.colored_label(ui.visuals().error_fg_color, &self.error);
-        }
         let bounds = ui.available_rect_before_wrap();
         let footer_id = ui
             .id()
@@ -806,6 +939,33 @@ impl Player {
         }
         ui.allocate_rect(bounds, egui::Sense::hover());
     }
+    fn try_auto_line(&mut self,ctx:&egui::Context,preview:&crate::media_preview::Preview)->bool{
+        if !self.auto_switch.load(Ordering::Relaxed)||lines(&self.movie).len()<2{return false;}
+        if self.fallback_exhausted{return true;}
+        let (line,episode)=self.resolution_failed.unwrap_or((self.line,self.episode));
+        if self.resolution_failed.is_none()&&self.fallback_refreshed.insert(line){
+            self.resume_after_reload=Some((finite_seconds(preview.playlist_position()),self.last_playing));
+            self.auto_switch_pending=true;self.auto_switch_failure=None;
+            self.request(ctx,line,episode);
+            return true;
+        }
+        self.fallback_tried.insert(line);
+        if self.fallback_tried.len()>=16{self.fallback_exhausted=true;return true;}
+        let Some((target,index))=next_auto_line(&self.movie,line,episode,&self.fallback_tried)else{
+            self.fallback_exhausted=true;return true;
+        };
+        self.fallback_tried.insert(target);
+        let same_episode=lines(&self.movie).get(self.line).and_then(|(_,items)|items.get(self.episode))
+            .zip(lines(&self.movie).get(line).and_then(|(_,items)|items.get(episode)))
+            .is_some_and(|((a,_),(b,_))|episode_number(a,self.episode)==episode_number(b,episode));
+        let resume=self.failed_resume.or_else(||self.initial_resume.map(|position|(position,true)))
+            .unwrap_or((if same_episode{preview.playlist_position()}else{0.0},if same_episode{self.last_playing}else{true}));
+        self.resume_after_reload=Some((finite_seconds(resume.0),resume.1));
+        self.auto_switch_failure=self.resolution_failed.map(|(line,episode)|(line,episode,self.error.clone()));
+        self.auto_switch_pending=true;
+        self.request(ctx,target,index);
+        true
+    }
     pub(crate) fn render(
         &mut self,
         ui: &mut egui::Ui,
@@ -815,7 +975,7 @@ impl Player {
     ) {
         if self.pending.is_none() && preview.has_media_info() && !preview.playlist_failed() && !preview.playback_starting() {
             if preview.playlist_playing() && self.refreshed_position.is_some_and(|position|preview.playlist_position()>position+5.0) {
-                self.refreshed_position=None;self.automatic_refresh=Default::default();
+                self.refreshed_position=None;self.automatic_refresh=Default::default();self.fallback_tried.clear();self.fallback_refreshed.clear();self.fallback_exhausted=false;
             }
             if !preview.playlist_playing() {self.paused_since.get_or_insert_with(std::time::Instant::now);}
             else if self.paused_since.take().is_some_and(|at|at.elapsed()>=std::time::Duration::from_secs(60)) {
@@ -824,12 +984,14 @@ impl Player {
                 self.request(ui.ctx(),self.line,self.episode);
             }
         }
-        if preview.playlist_failed() && self.pending.is_none() {
+        if (preview.playlist_failed()||self.resolution_failed.is_some()) && self.pending.is_none() {
             let now=std::time::Instant::now();
-            if self.automatic_refresh.allow_at(preview.playlist_position(),now) {
-
-                self.resume_after_reload = Some((preview.playlist_position(), self.last_playing));
-                self.request(ui.ctx(), self.line, self.episode);
+            if self.try_auto_line(ui.ctx(),preview) {
+                // The route budget owns recovery until success or exhaustion.
+            } else if self.automatic_refresh.allow_at(preview.playlist_position(),now) {
+                let (line,episode)=self.resolution_failed.unwrap_or((self.line,self.episode));
+                self.resume_after_reload = self.failed_resume.or(Some((preview.playlist_position(), self.last_playing)));
+                self.request(ui.ctx(),line,episode);
             } else if self.automatic_refresh.attempts<3 {
                 if let Some(next)=self.automatic_refresh.next {ui.ctx().request_repaint_after(next.saturating_duration_since(now));}
             }
@@ -1098,6 +1260,10 @@ impl Player {
                 preferences.watched = true;
                 preferences.watched_line = self.line;
                 preferences.watched_episode = self.episode;
+                if let Some((source,entries))=lines(&self.movie).get(self.line){
+                    preferences.watched_source=source.clone();preferences.watched_id=entries.get(self.episode).map(|(_,id)|id.clone()).unwrap_or_default();
+                }
+                preferences.grouped_episodes=true;
                 preferences.watched_name = lines(&self.movie)
                     .get(self.line)
                     .and_then(|(_, episodes)| episodes.get(self.episode))
@@ -1124,11 +1290,13 @@ impl Player {
             if changed {queue(ui.ctx(),&self.project,&self.key,&self.preferences,None);}
         }
         if self.pending.is_none() && preview.take_episode_retry() {
+            let (line,episode)=self.resolution_failed.unwrap_or((self.line,self.episode));
             self.automatic_refresh=Default::default();
+            self.fallback_tried.clear();self.fallback_refreshed.clear();self.fallback_exhausted=false;self.auto_switch_failure=None;
             self.last_playing=true;
 
-            self.resume_after_reload = Some((preview.playlist_position(), true));
-            self.request(ui.ctx(), self.line, self.episode);
+            self.resume_after_reload = self.failed_resume.or(Some((preview.playlist_position(), true)));
+            self.request(ui.ctx(),line,episode);
         }
         let next = preview.take_playlist_next();
         let previous = preview.take_playlist_previous();
@@ -1183,6 +1351,67 @@ impl Drop for Player {fn drop(&mut self){self.resolve_cancel.store(true,Ordering
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn auto_line_setting_is_live_shared_and_project_scoped(){
+        let ctx=egui::Context::default();let path=Path::new("live-auto-lines.utv");
+        let first=auto_switch_setting(&ctx,path,true);let second=auto_switch_setting(&ctx,path,false);
+        assert!(Arc::ptr_eq(&first,&second));assert!(!first.load(Ordering::Relaxed));
+        assert!(auto_switch_setting(&ctx,Path::new("other.utv"),true).load(Ordering::Relaxed));
+    }
+    #[test]
+    fn auto_line_skips_missing_ambiguous_and_previously_tried_episodes(){
+        let movie=Movie{vod_play_from:"a$$$b$$$c".into(),vod_play_url:"第1集$a1#第2集$a2#第3集$a3$$$第1集$b1#第2集$b2$$$第3集$c3#第1集$c1#第2集$c2".into(),..Default::default()};
+        let mut tried=HashSet::from([0]);assert_eq!(next_auto_line(&movie,0,2,&tried),Some((2,0)));
+        tried.insert(2);assert_eq!(next_auto_line(&movie,0,2,&tried),None);
+        let entries=|names:&[&str]|names.iter().map(|name|(name.to_string(),name.to_string())).collect::<Vec<_>>();
+        assert_eq!(matching_auto_episode(&entries(&["other","unrelated"]),&entries(&["chapter A","chapter B"]),1),None);
+        assert_eq!(matching_auto_episode(&entries(&["第2集","第2集"]),&entries(&["第1集","第2集"]),1),None);
+        assert_eq!(matching_auto_episode(&entries(&["HD"]),&entries(&["正片"]),0),Some(0));
+    }
+    #[test]
+    fn disabling_auto_line_cancels_pending_result_before_it_can_replace_manual_playback(){
+        let ctx=egui::Context::default();let prefs=Arc::new(Mutex::new(Preferences::default()));
+        let mut player=Player::new(Path::new("auto-line-cancel.utv"),Site::default(),Movie::default(),prefs,0,0);
+        let (_tx,rx)=mpsc::channel();player.pending=Some((rx,1,0));player.auto_switch_pending=true;
+        player.auto_switch_failure=Some((0,0,"original failure".into()));
+        player.auto_switch.store(false,Ordering::Relaxed);
+        assert!(player.poll(&ctx).is_none());assert!(player.pending.is_none());
+        assert!(player.resolve_cancel.load(Ordering::Relaxed));assert_eq!(player.line,0);
+        assert_eq!(player.error,"original failure");assert_eq!(player.resolution_failed,Some((0,0)));
+    }
+    #[test]
+    fn exhausted_auto_line_budget_stops_and_disabled_mode_keeps_old_recovery_path(){
+        let ctx=egui::Context::default();let mut player=Player::new(Path::new("auto-line-budget.utv"),Site::default(),
+            Movie{vod_play_from:"a$$$b".into(),vod_play_url:"第1集$a$$$第1集$b".into(),..Default::default()},Arc::new(Mutex::new(Preferences::default())),0,0);
+        player.fallback_tried=HashSet::from([0,1]);player.fallback_refreshed=HashSet::from([0,1]);let preview=crate::media_preview::Preview::default();
+        assert!(player.try_auto_line(&ctx,&preview));assert!(player.fallback_exhausted);assert!(player.pending.is_none());
+        player.auto_switch.store(false,Ordering::Relaxed);assert!(!player.try_auto_line(&ctx,&preview));
+    }
+    #[test]
+    fn playback_failure_refreshes_current_url_once_before_selecting_an_alternate_line(){
+        let ctx=egui::Context::default();let mut player=Player::new(Path::new("refresh-before-switch.utv"),Site::default(),
+            Movie{vod_play_from:"a$$$b".into(),vod_play_url:"第1集$a$$$第1集$b".into(),..Default::default()},Arc::new(Mutex::new(Preferences::default())),0,0);
+        let preview=crate::media_preview::Preview::default();
+        assert!(player.try_auto_line(&ctx,&preview));
+        assert_eq!(player.pending.as_ref().map(|(_,line,episode)|(*line,*episode)),Some((0,0)));
+        assert!(player.fallback_refreshed.contains(&0));assert!(player.fallback_tried.is_empty());
+        player.cancel_pending_selection();player.resolution_failed=Some((0,0));
+        assert!(player.try_auto_line(&ctx,&preview));
+        assert_eq!(player.pending.as_ref().map(|(_,line,episode)|(*line,*episode)),Some((1,0)));
+        player.cancel_pending_selection();
+    }
+    #[test]
+    fn episode_sidebar_does_not_repeat_playback_error_text(){
+        use super::*;
+        let ctx=egui::Context::default();
+        let mut player=Player::new(Path::new("sidebar-error-test.utv"),Site::default(),Movie::default(),Arc::new(Mutex::new(Preferences::default())),0,0);
+        player.error="private-playback-error-marker".into();
+        let preview=crate::media_preview::Preview::default();
+        let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(260.0,600.0))),..Default::default()},|ctx|{
+            egui::CentralPanel::default().show(ctx,|ui|player.panel(ui,&preview));
+        });
+        assert!(!output.shapes.iter().any(|shape|matches!(&shape.shape,egui::epaint::Shape::Text(text) if text.galley.text().contains("private-playback-error-marker"))));
+    }
     #[test]
     fn line_browsing_matches_episode_numbers_and_does_not_force_a_missing_episode(){
         let entries=|numbers:&[usize]|numbers.iter().map(|number|(format!("第{number}集"),number.to_string())).collect::<Vec<_>>();
@@ -1240,6 +1469,7 @@ mod tests {
         let prefs=Arc::new(Mutex::new(Preferences::default()));
         let mut player=Player::new(Path::new("missing-recovery-test.utv"),Site::default(),Movie::default(),prefs,0,0);
         player.history_recorded=true;
+        player.panel_line=1;player.panel_range=2;
         player.automatic_refresh.attempts=1;
         player.resume_after_reload=Some((728.704,false));
         let (tx,rx)=mpsc::channel();
@@ -1252,6 +1482,7 @@ mod tests {
         assert_eq!(player.automatic_refresh.attempts,1);
         assert!(player.pending.is_none());
         assert_eq!(player.episode,0);
+        assert_eq!((player.panel_line,player.panel_range),(1,2));
     }
 
     #[test]
@@ -1287,6 +1518,38 @@ mod tests {
         assert_eq!(advance(&p, Some(30.0), 0.0, true, false), Advance::Invalid);
         assert_eq!(advance(&p, None, 100.0, true, false), Advance::Wait);
         assert_eq!(advance(&p, None, 100.0, false, true), Advance::Next);
+    }
+    #[test]
+    fn native_groups_preserve_original_ids_and_migrate_legacy_resume_without_touching_movie(){
+        use base64::Engine;
+        let id=|series:&str,episode:usize|base64::engine::general_purpose::STANDARD.encode(serde_json::to_vec(&json!({"vodPlayFrom":"duanju","playUrl":format!("zijian_{series}_{episode}")})).unwrap());
+        let mut raw=Vec::new();
+        for series in ["6987676091519339527","7273803481230609465","7436995448662936601"]{raw.push(format!("{}${}",raw.len()+1,id(series,1)));}
+        for episode in 1..=97{raw.push(format!("{}${}",raw.len()+1,id("7424393093450828862",episode)));}
+        let movie=Movie{vod_id:"330731".into(),vod_name:"龙在江湖".into(),vod_play_from:"VIP短剧$$$NS蓝光-1".into(),vod_play_url:format!("{}$$$合集上$collection-one#合集下$collection-two",raw.join("#")),..Default::default()};
+        let original=movie.vod_play_url.clone();let projected=lines(&movie);
+        assert_eq!(projected.iter().map(|(_,entries)|entries.len()).collect::<Vec<_>>(),[1,1,1,97,2]);
+        assert_eq!(projected[3].1[0],("1".into(),id("7424393093450828862",1)));
+        assert_eq!(projected[3].1[96],("97".into(),id("7424393093450828862",97)));
+        assert_eq!(projected[4].0,"NS蓝光-1");assert_eq!(projected[4].1[0].0,"合集上");
+        assert!(matching_auto_episode(&projected[0].1,&projected[3].1,0).is_none());
+        assert!(matching_auto_episode(&projected[4].1,&projected[3].1,0).is_none());
+        let prefs=Arc::new(Mutex::new(Preferences{line:1,episode:1,selected:true,watched:true,watched_line:0,watched_episode:99,watched_name:"100".into(),watched_position:83.5,favorite:true,..Default::default()}));
+        assert_eq!(resume_selection(&movie,&prefs),Some((3,96)));
+        let migrated=read_preferences(&prefs);assert_eq!((migrated.line,migrated.episode),(4,1));
+        assert_eq!(migrated.watched_position,83.5);assert_eq!(migrated.watched_name,"97");assert!(migrated.favorite);
+        assert_eq!(migrated.watched_id,id("7424393093450828862",97));
+        assert_eq!(movie.vod_play_url,original);assert_eq!(movie.vod_id,"330731");
+        let saved=serde_json::to_vec(&migrated).unwrap();let restored=Arc::new(Mutex::new(serde_json::from_slice::<Preferences>(&saved).unwrap()));
+        let changed=Movie{vod_play_url:format!("{}#{}$$$合集上$collection-one#合集下$collection-two",raw[0],raw[3..].join("#")),..movie.clone()};
+        assert_eq!(resume_selection(&changed,&restored),Some((1,96)));assert_eq!(read_preferences(&restored).watched_position,83.5);
+        let missing=Movie{vod_play_url:raw[0].clone(),..movie.clone()};assert_eq!(resume_selection(&missing,&restored),None);
+        assert_eq!(read_preferences(&restored).watched_position,83.5);
+    }
+    #[test]
+    fn unrecognized_mixed_payloads_keep_original_lines_and_names(){
+        let movie=Movie{vod_play_from:"A".into(),vod_play_url:"99$not-base64#100$also-unknown".into(),..Default::default()};
+        assert_eq!(lines(&movie),raw_lines(&movie));
     }
     #[test]
     fn episode_parser_keeps_order_and_lines() {

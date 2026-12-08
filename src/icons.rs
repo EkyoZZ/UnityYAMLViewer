@@ -22,6 +22,18 @@ pub(crate) fn paint_layer_button(ui: &egui::Ui, rect: egui::Rect, color: egui::C
     }
 }
 
+pub(crate) fn paint_star(ui:&egui::Ui,rect:egui::Rect,color:egui::Color32,filled:bool){
+    let center=rect.center();let radius=rect.width().min(rect.height())*0.46;
+    let points:Vec<_>=(0..10).map(|i|{
+        let angle=-std::f32::consts::FRAC_PI_2+i as f32*std::f32::consts::PI/5.0;
+        center+egui::vec2(angle.cos(),angle.sin())*radius*if i%2==0{1.0}else{0.44}
+    }).collect();
+    if filled {for i in 0..10 {ui.painter().add(egui::Shape::convex_polygon(
+        vec![center,points[i],points[(i+1)%10]],color,egui::Stroke::NONE,
+    ));}}
+    ui.painter().add(egui::Shape::closed_line(points,egui::Stroke::new(1.25,color)));
+}
+
 pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) {
     if matches!(icon,Icon::Return){paint_return(ui,rect,color);return;}
     if matches!(icon,Icon::Play|Icon::Pause|Icon::Stop|Icon::Next|Icon::Previous|Icon::TriangleRight|Icon::TriangleDown|Icon::ChevronLeft|Icon::ChevronRight){

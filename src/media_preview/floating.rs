@@ -139,7 +139,7 @@ pub(crate) fn dismiss(ctx: &egui::Context) {
         data.remove::<Placement>(scoped("floating_media_placement"));
         data.remove::<bool>(scoped("floating_media_capture"));data.remove::<String>(scoped("floating_media_capture_error"));data.remove::<egui::Rect>(scoped("floating_media_settings_rect"));
         data.remove::<bool>(egui::Id::new(("media_fullscreen", viewport())));
-        data.remove::<BossState>(boss_id());data.remove::<Geometry>(scoped("floating_media_geometry"));let events_id=egui::Id::new("floating_media_boss_action");if let Some(mut events)=data.get_temp::<Vec<(PathBuf,bool,bool)>>(events_id){events.retain(|event|Some(&event.0)!=path.as_ref());data.insert_temp(events_id,events);}
+        data.remove::<BossState>(boss_id());let events_id=egui::Id::new("floating_media_boss_action");if let Some(mut events)=data.get_temp::<Vec<(PathBuf,bool,bool)>>(events_id){events.retain(|event|Some(&event.0)!=path.as_ref());data.insert_temp(events_id,events);}
     });
     if owners(ctx).is_empty(){ctx.data_mut(|data|{data.remove::<bool>(egui::Id::new("floating_media_shared_boss_hidden"));});hotkey::stop(ctx);}
     ctx.request_repaint();
@@ -450,6 +450,7 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
 struct Placement {
     path: PathBuf,
     size: egui::Vec2,
+    position: Option<egui::Pos2>,
 }
 
 fn initial_size(video: Option<egui::Vec2>, monitor: egui::Vec2) -> egui::Vec2 {
@@ -493,9 +494,11 @@ pub(crate) fn show(
         let monitor = ctx
             .input(|input| input.viewport().monitor_size)
             .unwrap_or(egui::vec2(1280.0, 800.0));
+        let geometry = ctx.data(|data|data.get_temp::<Geometry>(scoped("floating_media_geometry")));
         let placement = Placement {
             path: path.to_owned(),
-            size: initial_size(video_size, monitor),
+            size: geometry.as_ref().map_or_else(||initial_size(video_size, monitor),|value|value.size),
+            position: geometry.map(|value|value.position),
         };
         ctx.data_mut(|data| data.insert_temp(placement_id, placement.clone()));
         placement
@@ -503,7 +506,7 @@ pub(crate) fn show(
         previous.unwrap()
     };
     let native_title=format!("{title} · {:016x}",viewport().0.value());
-    let builder = egui::ViewportBuilder::default()
+    let mut builder = egui::ViewportBuilder::default()
         .with_title(&native_title)
         .with_decorations(false)
         .with_transparent(true)
@@ -511,6 +514,7 @@ pub(crate) fn show(
         .with_window_level(if settings(ctx).topmost {egui::WindowLevel::AlwaysOnTop}else{egui::WindowLevel::Normal})
         .with_inner_size(placement.size)
         .with_min_inner_size(placement.size.min(egui::vec2(300.0, 200.0)));
+    if let Some(position)=placement.position {builder=builder.with_position(position);}
     ctx.show_viewport_immediate(viewport(), builder, |child, class| {
         if child.input(|input|input.focused){child.data_mut(|data|data.insert_temp(owner_id(),path.to_owned()));}
         #[cfg(not(windows))]
@@ -773,6 +777,26 @@ mod tests {
         assert!(restored.contains(&(a.clone(),false,true)));assert!(restored.contains(&(b.clone(),false,false)));
         assert!(ctx.data(|data|data.get_temp::<bool>(egui::Id::new(("media_fullscreen",viewport_for(&a))))).unwrap());
         let _scope=ViewScope::new(viewport_for(&a));assert!(!boss_hidden(&ctx));
+    }
+    #[test]
+    fn returning_to_tab_and_reopening_restores_window_geometry() {
+        let ctx=egui::Context::default();
+        let path=PathBuf::from("remember-window.mp4");
+        let id=viewport_for(&path);
+        attach(&ctx,path.clone());
+        {
+            let _scope=ViewScope::new(id);
+            ctx.data_mut(|data|data.insert_temp(scoped("floating_media_geometry"),Geometry{position:egui::pos2(140.0,220.0),size:egui::vec2(780.0,450.0)}));
+            return_to_tab(&ctx);
+        }
+        assert!(!contains(&ctx,&path));
+        assert_eq!(take_return(&ctx),Some(path.clone()));
+        attach(&ctx,path.clone());
+        let _=ctx.run(egui::RawInput::default(),|ctx|show(ctx,&path,"Remember window",Some(egui::vec2(1920.0,1080.0)),|_|{}));
+        let _scope=ViewScope::new(id);
+        let placement=ctx.data(|data|data.get_temp::<Placement>(scoped("floating_media_placement"))).unwrap();
+        assert_eq!(placement.position,Some(egui::pos2(140.0,220.0)));
+        assert_eq!(placement.size,egui::vec2(780.0,450.0));
     }
     #[test]
     fn independent_windows_restore_previous_fullscreen_and_close_only_selected(){

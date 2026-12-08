@@ -13,6 +13,9 @@ mod subtitle_overlay;
 pub(crate) mod edit_audio;
 
 fn compact_error(error:&str)->String {error.lines().map(str::trim_end).filter(|line|!line.trim().is_empty()).collect::<Vec<_>>().join("\n")}
+fn placeholder_video(info:&Info)->bool {
+    info.video==Some([1,1])&&!info.audio&&matches!(info.video_codec.as_str(),"png"|"mjpeg"|"gif"|"webp"|"bmp")
+}
 fn text_input_active(ctx:&egui::Context)->bool{
     ctx.memory(|memory|memory.focused()).is_some_and(|id|egui::TextEdit::load_state(ctx,id).is_some())
 }
@@ -120,7 +123,7 @@ fn is_mp4_header(bytes:&[u8])->bool {
     false
 }
 #[derive(Clone)]
-pub(crate) struct AudioTrack {codec:String,rate:u64,channels:u64,layout:String,sample_format:String,depth:Option<u64>,profile:String,bit_rate:u64,index:u64,label:String,default:bool,ordinal:usize,language_name:Option<&'static str>,details:String}
+pub(crate) struct AudioTrack {end:Option<f64>,codec:String,rate:u64,channels:u64,layout:String,sample_format:String,depth:Option<u64>,profile:String,bit_rate:u64,index:u64,label:String,default:bool,ordinal:usize,language_name:Option<&'static str>,details:String}
 impl AudioTrack {
     fn display_label(&self)->String {
         match self.language_name {
@@ -198,6 +201,23 @@ fn probe_stream_title(data: &serde_json::Value) -> Option<String> {
 }
 
 fn probe_data(ffprobe: &Path, path: &Path, input: Option<&NetworkInput>) -> Result<serde_json::Value, String> {
+    let result=probe_data_once(ffprobe,path,input);
+    let image_stream=result.as_ref().is_ok_and(|data|data["streams"].as_array().is_some_and(|streams|
+        streams.iter().any(|stream|matches!(stream["codec_name"].as_str(),Some("png"|"mjpeg"|"webp"|"bmp")))
+            &&!streams.iter().any(|stream|stream["codec_type"]=="audio")));
+    if image_stream||result.is_err() {
+        if let Some(input)=input.filter(|input|input.hls&&!input.local){
+            let pool=stream_buffer::Pool::default();
+            if let Some(local)=pool.probe_input(input,&stream_buffer::decoder_user_agent(ffprobe)){
+                let compatible=probe_data_once(ffprobe,&local.path,Some(&local));
+                if compatible.is_ok(){pool.retain_probe_manifests();}
+                if compatible.is_ok()||result.is_ok(){return compatible;}
+            }
+        }
+    }
+    result
+}
+fn probe_data_once(ffprobe: &Path, path: &Path, input: Option<&NetworkInput>) -> Result<serde_json::Value, String> {
     let mut probe = command(ffprobe);
     probe.args(["-v", "error", "-show_streams", "-show_format", "-of", "json"]);
     if input.is_some_and(|input|crate::network_video::is_realtime(&input.path)) {
@@ -274,12 +294,27 @@ fn probe(path: &Path, video_input: Option<NetworkInput>, audio_input: Option<Net
     probe_with_live(path,video_input,audio_input,discover,false)
 }
 
+fn probe_number(value:&serde_json::Value)->Option<f64>{
+    value.as_f64().or_else(||value.as_str()?.parse().ok()).filter(|value|value.is_finite())
+}
+fn audio_track_end(stream:&serde_json::Value,origin:f64)->Option<f64>{
+    let duration=probe_number(&stream["duration"]).or_else(||{
+        let ticks=probe_number(&stream["duration_ts"])?;
+        let (num,den)=stream["time_base"].as_str()?.split_once('/')?;
+        Some(ticks*num.parse::<f64>().ok()?/den.parse::<f64>().ok()?)
+    })?;
+    if !duration.is_finite()||duration<=0.0{return None;}
+    let end=probe_number(&stream["start_time"]).unwrap_or(origin)-origin+duration;
+    (end.is_finite()&&end>0.0).then_some(end)
+}
+
 fn probe_with_live(path: &Path, video_input: Option<NetworkInput>, audio_input: Option<NetworkInput>, discover: bool, allow_live: bool) -> Result<Info, String> {
     let ffmpeg=find_tool("ffmpeg").ok_or("未安装 FFmpeg，请前往第三方支持安装。")?;
     let ffprobe=find_tool("ffprobe").ok_or("未安装 ffprobe，请前往第三方支持安装。")?;
     let data = probe_data(&ffprobe, path, video_input.as_ref())?;
     let variants = video_input.as_ref().filter(|_| discover).map(|input| direct_variants(&data, input)).unwrap_or_default();
     let mut streams = data["streams"].as_array().ok_or("无法读取媒体流")?.clone();
+    let mut audio_origin=probe_number(&data["format"]["start_time"]).unwrap_or(0.0);
     if let Some(index) = video_input.as_ref().and_then(|input| input.stream) {
         streams.retain(|stream| stream["codec_type"] != "video" || stream["index"].as_u64() == Some(index));
     }
@@ -293,6 +328,7 @@ fn probe_with_live(path: &Path, video_input: Option<NetworkInput>, audio_input: 
         let audio = audio_data["streams"].as_array().and_then(|streams| streams.iter().find(|stream|
             stream["codec_type"] == "audio" && input.stream.is_none_or(|index| stream["index"].as_u64() == Some(index))))
             .ok_or("无法读取媒体流")?;
+        audio_origin=probe_number(&audio_data["format"]["start_time"]).unwrap_or(0.0);
         streams.push(audio.clone());
     }
     let stream_title = (video_input.is_some() || crate::remote_file::is_hls(path)).then(|| probe_stream_title(&data)).flatten();
@@ -315,7 +351,7 @@ fn probe_with_live(path: &Path, video_input: Option<NetworkInput>, audio_input: 
         let description=if title.is_empty(){language.to_owned()}else{format!("{title} ({language})")};
         let depth=s["bits_per_raw_sample"].as_str().and_then(|v|v.parse::<u64>().ok()).filter(|v|*v>0)
             .or_else(||s["bits_per_sample"].as_u64().filter(|v|*v>0));
-        AudioTrack {codec:codec.clone(),rate,channels,layout:s["channel_layout"].as_str().unwrap_or("未知").to_owned(),
+        AudioTrack {end:audio_track_end(s,audio_origin),codec:codec.clone(),rate,channels,layout:s["channel_layout"].as_str().unwrap_or("未知").to_owned(),
             sample_format:s["sample_fmt"].as_str().unwrap_or("未知").to_owned(),depth,profile:s["profile"].as_str().unwrap_or("未知").to_owned(),bit_rate:s["bit_rate"].as_str().and_then(|v|v.parse::<u64>().ok()).or_else(||s["bit_rate"].as_u64()).unwrap_or(0),index,label:format!("{} · {description} · {codec} · {rate} Hz · {channels} ch",ordinal+1),default,
             ordinal:ordinal+1,language_name:audio_language_name(title,language),details:format!("{codec} · {rate} Hz · {channels} ch")}
     }).collect();
@@ -448,8 +484,17 @@ impl Control {
 }
 struct ProgressAudio {source:rodio::buffer::SamplesBuffer<i16>,samples:Arc<std::sync::atomic::AtomicU64>}
 fn network_video_stalled(since_frame:Duration,ended:bool,duration:f64,decoded:f64)->bool {
-    if duration>0.0&&decoded>=duration-0.5{return false;}
+    if media_end_reached(decoded,Some(duration)){return false;}
     since_frame>=Duration::from_secs(if ended{2}else{8})
+}
+fn media_end_reached(position:f64,end:Option<f64>)->bool{
+    // Container/HLS durations may extend slightly beyond the final packets.
+    end.is_some_and(|end|end.is_finite()&&end>0.0&&position.is_finite()&&position>=end-2.0_f64.min(end*0.05))
+}
+fn audio_eof_error(any:bool,network:bool,position:f64,end:Option<f64>)->Option<&'static str>{
+    if media_end_reached(position,end){return None;}
+    if !any{return Some("音频解码没有输出，请检查格式或解码器。");}
+    network.then_some("Audio stream ended before its expected end.")
 }
 impl Iterator for ProgressAudio {
     type Item=i16;
@@ -545,6 +590,7 @@ fn start(info:&Info,path:&Path,position:f64,speed:f64,stream_buffer:Arc<stream_b
     let done=Arc::new(AtomicBool::new(false));
     let remaining=Arc::new(AtomicU32::new(u32::from(info.video.is_some())+u32::from(audio_track.is_some())));
     if let Some(original_size)=info.video {
+        let video_end=preview_end.or((info.duration>0.0).then_some(info.duration));
         // Decode at source resolution; display scaling belongs to the renderer.
         let size=original_size;
         let gpu=gpu_video&&crate::render_system::available();
@@ -615,7 +661,7 @@ fn start(info:&Info,path:&Path,position:f64,speed:f64,stream_buffer:Arc<stream_b
                     };
                     if frame_tx.send((index,image)).is_err() {break;}*control.last_video.lock().unwrap()=Instant::now();ctx.request_repaint();
                 }
-                if !any && !control.stop.load(Ordering::Relaxed) {return Err(control.decode_error("视频解码没有输出，请检查格式或解码器。"));}Ok(())
+                if !any && !control.stop.load(Ordering::Relaxed) && !media_end_reached(position,video_end) {return Err(control.decode_error("视频解码没有输出，请检查格式或解码器。"));}Ok(())
             })();
             control.video_ended.store(true,Ordering::Relaxed);
             if let Err(error)=result {if !control.stop.load(Ordering::Relaxed) {let _=errors.send(error);}}
@@ -623,6 +669,8 @@ fn start(info:&Info,path:&Path,position:f64,speed:f64,stream_buffer:Arc<stream_b
         });
     }
     if let Some(audio_track)=audio_track {
+        let audio_end=preview_end.or_else(||if editing||info.duration<=0.0{None}else{info.audio_tracks.iter().find(|track|track.index==audio_track).and_then(|track|track.end)})
+            .or((info.duration>0.0).then_some(info.duration));
         let timeline_duration=(editing && info.video.is_some()).then_some((preview_end.unwrap_or(info.duration)-position).max(0.0));
         let input = if audio_override.is_some(){None}else{info.network_audio.clone().or_else(|| info.network_video.clone())};
         let control=control.clone();let path=audio_override.map_or_else(||input.as_ref().map_or_else(|| path.to_owned(), |input| input.path.clone()),|source|source.path.clone());let ffmpeg=info.ffmpeg.clone();let ctx=ctx.clone();let done=done.clone();let remaining=remaining.clone();
@@ -685,8 +733,12 @@ fn start(info:&Info,path:&Path,position:f64,speed:f64,stream_buffer:Arc<stream_b
                     if control.suspended()||control.wait_for_video(){sink.pause();}else{sink.play();}
                 }
                 if let Some(tap)=control.live_subtitle.lock().unwrap().as_ref() {tap.send(position+audio_frames as f64/48000.0*speed,&[]);}
-                if !any {return Err(control.decode_error("音频解码没有输出，请检查格式或解码器。"));}
+                let decoded_position=position+audio_frames as f64/48000.0*speed;
+                let eof_error=audio_eof_error(any,control.network_buffer,decoded_position,audio_end);
+                // Report after queued audio is consumed so recovery resumes
+                // at the heard position instead of skipping that reserve.
                 while !sink.empty() && !control.stop.load(Ordering::Relaxed) {control.refill();if control.suspended()||control.wait_for_video(){sink.pause();}else{sink.play();}sink.set_volume(f32::from_bits(control.volume.load(Ordering::Relaxed)));std::thread::sleep(Duration::from_millis(20));}
+                if !control.stop.load(Ordering::Relaxed){if let Some(error)=eof_error{return Err(control.decode_error(&format!("{error} origin={position:.3}s decoded={decoded_position:.3}s expected_end={audio_end:?} speed={speed}")));}}
                 let elapsed=control.elapsed();
                 *control.clock.lock().unwrap()=Instant::now().checked_sub(Duration::from_secs_f64(elapsed/control.speed));
                 control.audio_ended.store(true,Ordering::Relaxed);
@@ -1156,6 +1208,38 @@ impl Preview {
             });
         }
     }
+    fn video_regions(&mut self,bounds:egui::Rect,fullscreen:bool)->egui::Rect{
+        let body=egui::Rect::from_min_max(bounds.min,egui::pos2(bounds.right(),
+            (bounds.bottom()-if fullscreen{0.0}else{32.0}).max(bounds.top()+1.0)));
+        let width=self.sidebar_width.min((body.width()-100.0).max(0.0));
+        let canvas=egui::Rect::from_min_max(body.min,egui::pos2(body.right()-width,body.bottom()));
+        self.canvas_rect=Some(canvas);
+        self.sidebar_rect=(width>6.0).then(||egui::Rect::from_min_max(egui::pos2(canvas.right()+6.0,body.top()),body.max));
+        self.overlay_rect=self.playlist_mode.then(||egui::Rect::from_center_size(
+            egui::pos2(canvas.right()-12.0,canvas.center().y),egui::vec2(24.0,60.0)));
+        canvas
+    }
+    fn pending_video(&mut self,ui:&mut egui::Ui,fullscreen:bool,loading:bool){
+        if self.episode_controls&&!fullscreen {
+            let id=ui.id().with("episode_metadata_height");
+            let height=ui.ctx().data(|d|d.get_temp::<f32>(id))
+                .unwrap_or(2.0*(ui.spacing().interact_size.y+ui.spacing().item_spacing.y));
+            ui.add_space(height.min((ui.available_height()-64.0).max(0.0)));
+        }
+        let bounds=ui.available_rect_before_wrap();
+        let canvas=self.video_regions(bounds,fullscreen);
+        ui.allocate_rect(canvas,egui::Sense::hover());
+        if loading {
+            let rect=egui::Rect::from_center_size(canvas.center(),egui::vec2(32.0,32.0));
+            ui.put(rect,egui::Spinner::new());
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+        }else if self.episode_controls {
+            let side=128.0_f32.min(canvas.width().min(canvas.height())).max(1.0);
+            paint_large_play(ui,egui::Rect::from_center_size(canvas.center(),egui::Vec2::splat(side)),ui.visuals().weak_text_color());
+        }
+        self.pending_source_controls(ui,fullscreen);
+        ui.allocate_rect(bounds,egui::Sense::hover());
+    }
     fn pending_source_controls(&mut self,ui:&mut egui::Ui,fullscreen:bool){
         if !self.network_tab&&self.playlist_sources.is_none(){return;}
         if fullscreen&&!fullscreen_controls_visible(ui.ctx()){return;}
@@ -1176,7 +1260,7 @@ impl Preview {
                 let (timeline,_)=ui.allocate_exact_size(egui::vec2((ui.available_width()-reserved).max(1.0),28.0),egui::Sense::hover());
                 ui.painter().rect_filled(timeline,3.0,ui.visuals().extreme_bg_color);
                 ui.painter().with_clip_rect(timeline).text(timeline.center(),egui::Align2::CENTER_CENTER,format!("{} / —",time(self.position)),egui::FontId::proportional(13.0),ui.visuals().weak_text_color());
-                if !compact{ui.add_sized([88.0,28.0],egui::Label::new(egui::RichText::new("↓ — KB/s").monospace()).halign(egui::Align::Max));}
+                if !compact{receive_rate_label(ui,"↓ — KB/s");}
             });
             self.source_menu(ui);floating::mode_buttons(ui);
         });
@@ -1276,14 +1360,19 @@ impl Preview {
             return;
         };
         let red=egui::Color32::from_rgb(235,65,65);
-        let response=ui.add(egui::Button::new(egui::RichText::new(crate::localization::tr("发生错误")).color(red)).stroke(egui::Stroke::new(1.0_f32,red)));
+        let response=ui.add(egui::Button::new(egui::RichText::new(crate::localization::tr("发生错误")).color(red))
+            .wrap_mode(egui::TextWrapMode::Extend).stroke(egui::Stroke::new(1.0_f32,red)));
         if response.clicked(){ui.memory_mut(|memory|memory.toggle_popup(popup));}
         egui::popup::popup_below_widget(ui,popup,&response,egui::popup::PopupCloseBehavior::CloseOnClickOutside,|ui|{
-            ui.set_max_width((ui.ctx().screen_rect().width()-32.0).clamp(100.0,640.0));
+            let width=(ui.ctx().screen_rect().width()-32.0).clamp(100.0,640.0);
+            ui.set_max_width(width);
             egui::ScrollArea::vertical().max_height(240.0).show(ui,|ui|{
-                let mut text=egui::text::LayoutJob::simple(compact_error(&error),egui::TextStyle::Body.resolve(ui.style()),ui.visuals().warn_fg_color,ui.available_width());
+                let mut text=egui::text::LayoutJob::simple(compact_error(&error),egui::TextStyle::Body.resolve(ui.style()),ui.visuals().warn_fg_color,ui.available_width().min(width));
                 text.halign=egui::Align::Min;text.justify=false;
-                ui.add(egui::Label::new(text).wrap());
+                // Label rewrites LayoutJob alignment from the parent layout. A galley
+                // preserves the left-aligned, non-justified layout for long URLs.
+                let galley=ui.fonts(|fonts|fonts.layout_job(text));
+                ui.add(egui::Label::new(galley));
             });
             ui.horizontal(|ui|{
                 if ui.button(crate::localization::tr("重试")).clicked(){self.retry_error(path);ui.close_menu();}
@@ -1677,10 +1766,10 @@ impl Preview {
 
     pub(crate) fn show_with_video_actions(&mut self,ui:&mut egui::Ui,path:&Path,mut video_actions:Option<&mut dyn FnMut(&mut egui::Ui)>) {
         if self.unresolved{
-            self.error_controls(ui,path);
-            let bounds=ui.available_rect_before_wrap();self.canvas_rect=Some(bounds.shrink2(egui::vec2(0.0,36.0)));
-            if self.network_refresh_pending{let spinner=egui::Rect::from_center_size(bounds.center(),egui::vec2(32.0,32.0));ui.put(spinner,egui::Spinner::new());ui.ctx().request_repaint_after(Duration::from_millis(100));}
-            self.pending_source_controls(ui,is_fullscreen(ui.ctx())||floating::is_window(ui.ctx()));return;
+            let position=ui.available_rect_before_wrap().min;
+            egui::Area::new(egui::Id::new(("unresolved_error_overlay",ui.ctx().viewport_id(),path)))
+                .order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(),|ui|self.error_controls(ui,path));
+            self.pending_video(ui,is_fullscreen(ui.ctx())||floating::is_window(ui.ctx()),self.network_refresh_pending);return;
         }
 
         self.resume_tab(ui.ctx(),path);
@@ -1733,10 +1822,10 @@ impl Preview {
             });
         }
         if let Some(receiver)=&self.probe {match receiver.try_recv() {
-            Ok(result)=>{self.probe=None;match result {Ok(info)=>{self.position=if self.playlist_mode&&info.duration<=0.0{0.0}else{crate::media_history::restore_position(self.position,info.duration)};self.selected_audio=self.initial_audio.take().and_then(|index|info.audio_tracks.get(index)).or_else(||info.audio_tracks.iter().find(|t|t.default)).or_else(||info.audio_tracks.first()).map(|t|t.index);if info.stream_title.is_some() { ui.ctx().request_repaint(); }self.info=Some(info);if self.autoplay_pending && !(self.discover_network && self.info.as_ref().is_some_and(|info| !info.variants.0.is_empty())) {self.autoplay_pending=false;self.play(ui.ctx(),path);}},Err(error)=>self.error=Some(error)}},
+            Ok(result)=>{self.probe=None;let result=result.and_then(|info|if self.episode_controls&&placeholder_video(&info){Err(crate::localization::tr("播放地址返回占位图片，未取得有效视频").to_owned())}else{Ok(info)});match result {Ok(info)=>{self.position=if self.playlist_mode&&info.duration<=0.0{0.0}else{crate::media_history::restore_position(self.position,info.duration)};self.selected_audio=self.initial_audio.take().and_then(|index|info.audio_tracks.get(index)).or_else(||info.audio_tracks.iter().find(|t|t.default)).or_else(||info.audio_tracks.first()).map(|t|t.index);if info.stream_title.is_some() { ui.ctx().request_repaint(); }self.info=Some(info);if self.autoplay_pending && !(self.discover_network && self.info.as_ref().is_some_and(|info| !info.variants.0.is_empty())) {self.autoplay_pending=false;self.play(ui.ctx(),path);}},Err(error)=>self.error=Some(error)}},
             Err(mpsc::TryRecvError::Disconnected)=>{self.probe=None;self.error=Some("媒体信息读取失败".into());},Err(mpsc::TryRecvError::Empty)=>{}
         }}
-        if self.probe.is_some() && self.info.is_none() {ui.spinner();ui.label(crate::localization::tr("正在读取媒体信息…"));ui.ctx().request_repaint_after(Duration::from_millis(100));self.pending_source_controls(ui,fullscreen);return;}
+        if self.probe.is_some() && self.info.is_none() {self.pending_video(ui,fullscreen,true);return;}
         if self.autoplay_pending && self.probe.is_none() && self.info.is_some() && self.error.is_none() {
             self.autoplay_pending = false;
             if self.info.as_ref().is_some_and(|info| info.duration > 0.0 && self.position >= info.duration) { self.position = 0.0; }
@@ -1749,7 +1838,7 @@ impl Preview {
             if !job.control.paused.load(Ordering::Relaxed){if let Some((index,frame))=job.frames.try_iter().last(){self.current_frame=Some(index);present_playback_frame(&mut self.texture,&mut self.video_frame,frame,self.gpu_video,ui.ctx());}}
             if let Ok(error)=job.errors.try_recv() {self.error=Some(error);failed=true;}
             let unexpected_video_end=job.control.network_video&&job.control.video_ended.load(Ordering::Relaxed)
-                && self.info.as_ref().is_some_and(|info|info.duration<=0.0||self.playback_origin+*job.control.video_progress.lock().unwrap()<info.duration-0.5);
+                && self.info.as_ref().is_some_and(|info|!media_end_reached(self.playback_origin+*job.control.video_progress.lock().unwrap(),Some(info.duration)));
             let finished = !unexpected_video_end && job.done.load(Ordering::Relaxed) && self.error.is_none()
                 && !job.control.paused.load(Ordering::Relaxed)
                 && self.info.as_ref().is_none_or(|info| info.gif.is_none() || info.duration <= 0.0 || self.position_now() >= info.duration);
@@ -1775,7 +1864,7 @@ impl Preview {
                 let position=ui.available_rect_before_wrap().left_top()+egui::vec2(8.0,8.0);
                 egui::Area::new(egui::Id::new(("media_error_overlay",ui.ctx().viewport_id(),path))).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(),|ui|self.error_controls(ui,path));
             }
-            self.pending_source_controls(ui,fullscreen);return;
+            self.pending_video(ui,fullscreen,false);return;
         }let Some(info)=&self.info else{return};let duration=info.duration;
         if !hls && info.video.is_some() && self.texture.is_none() && self.video_frame.is_none() && !self.is_playing() {
             if let Some(poster)=&self.poster {present_playback_frame(&mut self.texture,&mut self.video_frame,PlaybackFrame::Rgba(poster.clone()),self.gpu_video,ui.ctx());}
@@ -1812,6 +1901,7 @@ impl Preview {
         let previous_audio=self.selected_audio;
         let mut edit_video=false;
         let mut position=self.seek_drag.map_or(self.position_now(),|seek|seek.0);if duration>0.0 {position=position.min(duration);}
+        let metadata_top=ui.cursor().top();
         if !fullscreen {if let Some(info)=&self.info {if let Some([w,h])=info.video {
             ui.horizontal_wrapped(|ui| {
                 let tr=crate::localization::tr;
@@ -1869,6 +1959,13 @@ impl Preview {
                 audio_menu(ui,info,&mut self.selected_audio,self.network_tab);
             });
         }}}
+        if self.episode_controls&&!fullscreen {
+            let id=ui.id().with("episode_metadata_height");
+            let minimum=2.0*(ui.spacing().interact_size.y+ui.spacing().item_spacing.y);
+            let height=(ui.cursor().top()-metadata_top).max(minimum);
+            ui.add_space((height-(ui.cursor().top()-metadata_top)).max(0.0));
+            ui.ctx().data_mut(|d|d.insert_temp(id,height));
+        }
         if edit_video {self.open_trim_editor(ui,path,duration);}
         if let Some(job)=&self.playback {job.control.volume.store(self.volume.to_bits(),Ordering::Relaxed);let fps=self.info.as_ref().map_or(30.0,|i|i.fps);ui.ctx().request_repaint_after(Duration::from_secs_f64((0.5/fps).clamp(0.001,0.03)));}
         if self.info.as_ref().is_some_and(|i|i.video.is_none()) {
@@ -1892,13 +1989,9 @@ impl Preview {
 
         }
         let available_body=ui.available_rect_before_wrap();
-        let footer=if fullscreen{0.0}else{32.0};
-        let body=egui::Rect::from_min_max(available_body.min,egui::pos2(available_body.right(),(available_body.bottom()-footer).max(available_body.top()+1.0)));
-        let width=self.sidebar_width.min((body.width()-100.0).max(0.0));
-        let canvas=egui::Rect::from_min_max(body.min,egui::pos2(body.right()-width,body.bottom()));
-        self.canvas_rect=Some(canvas);
-        self.sidebar_rect=(width>6.0).then(||egui::Rect::from_min_max(egui::pos2(canvas.right()+6.0,body.top()),body.max));
-        if self.playlist_mode {let arrow=Some(egui::Rect::from_center_size(egui::pos2(canvas.right()-12.0,canvas.center().y),egui::vec2(24.0,60.0)));self.overlay_rect=arrow;if self.overlay_interactive{overlay_exclusion=arrow;}}
+        let canvas=self.video_regions(available_body,fullscreen);
+        let body=egui::Rect::from_min_max(canvas.min,egui::pos2(available_body.right(),canvas.bottom()));
+        if self.playlist_mode&&self.overlay_interactive{overlay_exclusion=self.overlay_rect;}
         let (video_clicked,previous_audio,wave_seek)=ui.scope_builder(egui::UiBuilder::new().max_rect(canvas),|ui|{
             ui.set_clip_rect(canvas.intersect(ui.clip_rect()));
         let wave_seek=self.waveform.as_ref().and_then(|wave|ui.push_id(path,|ui|paint_waveform(ui,wave,position,duration,self.is_playing())).inner);
@@ -2177,7 +2270,7 @@ impl Preview {
                 }
             } else {response.on_hover_text(crate::localization::tr("点击或拖动跳转"));}
             if let Some(meter)=self.playback.as_ref().filter(|_|!compact).and_then(|job|job.control.receive_rate.as_ref()) {
-                ui.add_sized([88.0,28.0],egui::Label::new(egui::RichText::new(format!("↓ {}",meter.label())).monospace()).halign(egui::Align::Max).truncate())
+                receive_rate_label(ui,&format!("↓ {}",meter.label()))
                     .on_hover_text(crate::localization::tr("媒体接收速率：最近 3 秒读取的编码媒体数据，合计音视频接收进程；不含协议开销，不代表整机网速。"));
             }
             ui.spacing_mut().item_spacing.x=transport_spacing;
@@ -3231,6 +3324,32 @@ fn display_size(pixels:egui::Vec2,aspect:u8)->egui::Vec2 {
 fn fit_scale(native:egui::Vec2,available:egui::Vec2)->f32 {(available.x/native.x).min(available.y/native.y)}
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn episode_placeholder_keeps_canvas_and_sidebar_during_probe_error_and_resolution(){
+        let ctx=egui::Context::default();let path=Path::new("placeholder-layout.m3u8");
+        let mut preview=Preview::for_playlist(0.0,false);preview.network_tab=true;preview.episode_controls=true;preview.sidebar_width=218.0;
+        preview.info=Some(subtitle_test_info());preview.frame_times=Some(Arc::new(vec![0.0]));
+        preview.texture=Some(ctx.load_texture("layout-frame",egui::ColorImage::new([2,2],egui::Color32::BLACK),Default::default()));
+        let draw=|preview:&mut Preview|{let _=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(900.0,650.0))),..Default::default()},|ctx|{
+            egui::CentralPanel::default().show(ctx,|ui|preview.show(ui,path));
+        });(preview.canvas_rect.unwrap(),preview.sidebar_rect.unwrap())};
+        let expected=draw(&mut preview);
+        preview.info=None;preview.texture=None;preview.error=Some("unavailable".into());
+        assert_eq!(draw(&mut preview),expected);
+        preview.error=None;let (_tx,rx)=mpsc::channel();preview.probe=Some(rx);
+        assert_eq!(draw(&mut preview),expected);
+        preview.unresolved=true;preview.probe=None;preview.network_refresh_pending=true;
+        assert_eq!(draw(&mut preview),expected);
+        preview.network_refresh_pending=false;preview.error=Some("resolution failed".into());
+        assert_eq!(draw(&mut preview),expected);
+    }
+    #[test]
+    fn episode_placeholder_detection_does_not_reject_real_video_or_audio(){
+        let mut info=subtitle_test_info();assert!(!placeholder_video(&info));
+        info.video=Some([1,1]);info.video_codec="png".into();assert!(placeholder_video(&info));
+        info.audio=true;assert!(!placeholder_video(&info));
+        info.audio=false;info.video=Some([1920,1080]);assert!(!placeholder_video(&info));
+    }
     fn subtitle_test_info()->Info {Info{subtitle_cache_identity:None,network_video:None,network_audio:None,variants:Default::default(),stream_title:None,audio_tags:Vec::new(),video_details:Vec::new(),reported_fps:Some(25.0),subtitles:Vec::new(),gif:None,ffmpeg:PathBuf::new(),ffprobe:PathBuf::new(),duration:1203.28,start_time:0.0,video:Some([16,9]),audio:false,channels:0,sample_rate:0,bits:0,source_channels:0,file_size:0,fps:25.0,audio_tracks:Vec::new(),video_codec:"h264".into(),pixel_format:"yuv420p".into(),container:String::new(),bit_rate:0,subtitle_count:0,sample_aspect:String::new(),video_bits:None,dynamic_range:String::new(),color_transfer:String::new()}}
     #[test]
     fn toggling_regular_subtitles_keeps_media_control_clock_and_position(){
@@ -3247,6 +3366,22 @@ mod tests {
         }
     }
     #[test]
+    fn error_badge_stays_single_line_in_a_narrow_overlay(){
+        let ctx=egui::Context::default();let mut preview=Preview::default();preview.error=Some("test error".into());
+        let mut found=false;
+        for _ in 0..3 {
+            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(400.0,300.0))),..Default::default()},|ctx|{
+                egui::Area::new(egui::Id::new("narrow-error-test")).fixed_pos(egui::pos2(8.0,8.0)).default_size(egui::vec2(1.0,1.0)).show(ctx,|ui|{
+                    ui.set_max_width(1.0);preview.error_controls(ui,Path::new("narrow-error-test"));
+                });
+            });
+            for shape in output.shapes {if let egui::epaint::Shape::Text(text)=shape.shape {
+                if text.galley.text()==crate::localization::tr("发生错误") {found=true;assert_eq!(text.galley.rows.len(),1);}
+            }}
+        }
+        assert!(found);
+    }
+    #[test]
     fn error_details_are_collapsed_and_disappear_with_the_error(){
         let ctx=egui::Context::default();let path=Path::new("error-popup-test.m3u8");let mut preview=Preview::default();
         preview.error=Some("specific-error-marker".into());
@@ -3257,6 +3392,34 @@ mod tests {
         let popup=egui::Id::new(("playback_error_details",egui::ViewportId::ROOT,path));ctx.memory_mut(|memory|memory.open_popup(popup));
         let _=draw(&mut preview);let output=draw(&mut preview);assert!(text(&output).contains("specific-error-marker"));
         preview.error=None;let output=draw(&mut preview);assert!(!ctx.memory(|memory|memory.is_popup_open(popup)));assert!(!text(&output).contains(crate::localization::tr("发生错误")));
+    }
+    #[test]
+    fn error_details_keep_natural_spacing_under_justified_parent(){
+        let ctx=egui::Context::default();let path=Path::new("error-spacing-test.m3u8");let mut preview=Preview::default();
+        let error=format!("https://example.invalid/{}.mp4: Server returned 404 Not Found","signed-video-id-".repeat(12));
+        preview.error=Some(error.clone());
+        let popup=egui::Id::new(("playback_error_details",egui::ViewportId::ROOT,path));
+        ctx.memory_mut(|memory|memory.open_popup(popup));
+        let mut found=false;
+        for _ in 0..3 {
+            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()},|ctx|{
+                egui::CentralPanel::default().show(ctx,|ui|{
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Min).with_cross_justify(true),|ui|preview.error_controls(ui,path));
+                });
+            });
+            for shape in output.shapes {
+                if let egui::epaint::Shape::Text(text)=shape.shape {
+                    if text.galley.text()==error {
+                        found=true;
+                        assert_eq!(text.galley.job.halign,egui::Align::Min);
+                        assert!(!text.galley.job.justify);
+                        assert!(text.galley.rows.len()>1);
+                        assert!(text.galley.size().x<=640.0);
+                    }
+                }
+            }
+        }
+        assert!(found,"The expanded popup must render the full error text");
     }
     #[test]
     fn unresolved_episode_keeps_error_and_controls_without_launching_a_probe(){
@@ -3384,6 +3547,31 @@ mod tests {
             let _=sender.send(());
         });
         receiver.recv_timeout(std::time::Duration::from_secs(3)).expect("expanded floating controls blocked the UI context");
+    }
+    #[test]
+    fn audio_eof_distinguishes_tail_from_truncated_network_playback(){
+        assert!(audio_eof_error(false,true,119.4,Some(120.0)).is_none());
+        assert!(audio_eof_error(true,true,119.4,Some(120.0)).is_none());
+        assert!(audio_eof_error(false,false,119.4,Some(120.0)).is_none());
+        assert!(audio_eof_error(false,true,0.0,Some(1.0)).is_some());
+        assert!(audio_eof_error(false,true,30.0,Some(120.0)).is_some());
+        assert!(audio_eof_error(true,true,30.0,Some(120.0)).is_some());
+        assert!(audio_eof_error(true,false,30.0,Some(120.0)).is_none());
+        // A known shorter audio track is allowed to finish before the video.
+        assert!(audio_eof_error(true,true,90.0,Some(90.0)).is_none());
+        assert!(audio_eof_error(true,true,90.0,Some(120.0)).is_some());
+        // A live stream has no normal known tail; a closed audio pipe is recoverable.
+        assert!(audio_eof_error(true,true,90.0,None).is_some());
+        assert!(!media_end_reached(0.0,Some(0.0)));
+        assert!(!media_end_reached(0.0,Some(f64::NAN)));
+    }
+    #[test]
+    fn audio_track_end_normalizes_stream_timestamps_and_accepts_duration_ticks(){
+        assert_eq!(audio_track_end(&serde_json::json!({"start_time":"900.5","duration":"90"}),900.0),Some(90.5));
+        assert_eq!(audio_track_end(&serde_json::json!({"duration_ts":480000,"time_base":"1/48000"}),900.0),Some(10.0));
+        assert_eq!(audio_track_end(&serde_json::json!({"duration":"N/A"}),0.0),None);
+        assert_eq!(audio_track_end(&serde_json::json!({"duration":-2}),0.0),None);
+        assert_eq!(audio_track_end(&serde_json::json!({"duration_ts":480000,"time_base":"1/0"}),0.0),None);
     }
     #[test]
     fn consumed_audio_clock_does_not_advance_during_network_starvation() {
@@ -3665,4 +3853,10 @@ fn gif_progress_label(position:f64,duration:f64,current:usize,total:usize,delay:
     let stamp=|seconds|{let value=time(seconds);value.strip_prefix('0').unwrap_or(&value).to_owned()};
     let delay=delay.map(|value|format!("{value:.3}")).unwrap_or_else(||"—".into());
     format!("{}(f{current:02})/{}(f{total:02}) · {delay} s/f",stamp(position),stamp(duration))
+}
+fn receive_rate_label(ui:&mut egui::Ui,text:&str)->egui::Response{
+    let background=ui.painter().add(egui::Shape::Noop);
+    let response=ui.add_sized([88.0,28.0],egui::Label::new(egui::RichText::new(text).monospace()).halign(egui::Align::Max).truncate());
+    ui.painter().set(background,egui::Shape::rect_filled(response.rect,ui.visuals().widgets.inactive.corner_radius,floating::backdrop(ui.visuals().widgets.inactive.bg_fill)));
+    response
 }

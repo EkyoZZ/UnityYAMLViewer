@@ -251,23 +251,45 @@ impl FolderBrowser {
         path
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, active: Option<&Path>) -> Option<(PathBuf, PathBuf)> {
+    pub fn show(&mut self, ctx: &egui::Context, active: Option<&Path>, saved_width: &mut Option<f32>) -> Option<(PathBuf, PathBuf)> {
         if self.roots.is_empty() { return None; }
         let locate_root = self.locate_root.take();
         let mut open = None;
         let mut remove = None;
-        let width_limit = (ctx.screen_rect().width() * 0.8).max(140.0);
+        let width_limit = (ctx.screen_rect().width() * 0.8).max(48.0);
         // Keep the scrollbar outside the panel divider's resize hit area.
         let divider_gap = (ctx.style().interaction.resize_grab_radius_side.ceil() + 1.0).clamp(1.0, 16.0) as i8;
         let frame = egui::Frame::side_top_panel(&ctx.style())
             .inner_margin(egui::Margin { left: 8, right: divider_gap, top: 2, bottom: 0 });
-        egui::SidePanel::left("folder_browser_manual_width").default_width(230.0)
+        let panel=egui::SidePanel::left("folder_browser_manual_width").default_width(saved_width.unwrap_or(230.0))
             .frame(frame)
-            .min_width(140.0).max_width(width_limit).resizable(true).show(ctx, |ui| {
+            .min_width(48.0).max_width(width_limit).resizable(true).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(24.0);
-                ui.strong(tr("目录"));
-                if ui.small_button(tr("刷新目录")).clicked() {
+                let text_width = |text: &str, strong: bool| {
+                    let text = egui::RichText::new(tr(text));
+                    let text = if strong { text.strong() } else { text };
+                    egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button).size().x
+                };
+                let full_width = text_width("目录", true) + text_width("刷新目录", false)
+                    + ui.spacing().item_spacing.x + ui.spacing().button_padding.x * 2.0;
+                let refresh = if ui.available_width() >= full_width {
+                    ui.strong(tr("目录"));
+                    ui.small_button(tr("刷新目录"))
+                } else {
+                    let response = ui.add_sized([22.0, 22.0], egui::Button::new(""));
+                    let center = response.rect.center();
+                    let color = ui.style().interact(&response).fg_stroke.color;
+                    let points: Vec<_> = (0..=20).map(|step| {
+                        let angle = std::f32::consts::TAU * (0.10 + step as f32 * 0.8 / 20.0);
+                        center + egui::vec2(angle.cos(), angle.sin()) * 6.0
+                    }).collect();
+                    let tip = points[0];
+                    ui.painter().add(egui::Shape::line(points, egui::Stroke::new(1.3_f32, color)));
+                    ui.painter().add(egui::Shape::convex_polygon(vec![tip + egui::vec2(-3.0, -1.0), tip + egui::vec2(3.0, -2.0), tip + egui::vec2(1.0, 4.0)], color, egui::Stroke::NONE));
+                    response
+                };
+                if refresh.on_hover_text(tr("刷新目录")).clicked() {
                     for root in &mut self.roots {
                         root.children = None;
                         root.pending = None;
@@ -276,7 +298,10 @@ impl FolderBrowser {
                 }
             });
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            egui::ScrollArea::vertical().id_salt("folder_tree_scroll").auto_shrink([false, false])
+            // Bound the viewport even when deep indentation or long file names
+            // exceed a narrow panel; content must not widen the panel itself.
+            egui::ScrollArea::both().id_salt("folder_tree_scroll").auto_shrink([false, false])
+                .min_scrolled_width(0.0)
                 .max_height(ui.available_height()).show(ui, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 ui.visuals_mut().indent_has_left_vline = false;
@@ -290,6 +315,9 @@ impl FolderBrowser {
                 }
             });
         });
+        if ctx.input(|input|input.viewport().minimized!=Some(true)&&input.viewport().fullscreen!=Some(true)){
+            *saved_width=Some(panel.response.rect.width().round().clamp(48.0,width_limit));
+        }
         if let Some(index) = remove {
             self.roots.remove(index);
             ctx.request_repaint();
