@@ -670,7 +670,7 @@ impl Live {
         // Justify only the submenu button in the space left by the independent switch.
         ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
             let parent = ui.memory(|m| m.area_rect(ui.layer_id().id)).unwrap_or(ui.max_rect());
-            let screen = ui.ctx().screen_rect();
+            let screen = ui.ctx().content_rect();
             let margin = egui::Frame::menu(ui.style()).total_margin().sum();
             let gap = ui.spacing().menu_spacing;
             let right = screen.right() - parent.right() - gap;
@@ -678,16 +678,20 @@ impl Live {
             let preferred = 280.0 + margin.x;
             let open_left = right < preferred && left > right;
             let outer_width = (if open_left { left } else { right }).min(preferred);
-            let content_width = (outer_width - margin.x).max(1.0);
-            if open_left {
-                // egui 0.31 anchors native submenus to parent.right() + menu_spacing.
-                ui.spacing_mut().menu_spacing = -parent.width() - gap - outer_width;
-            }
-            ui.menu_button("⚙", |ui| {
+            let content_width = (outer_width - margin.x - ui.spacing().scroll.allocated_width()).floor().max(1.0);
+            // Keep the small settings hit target, but anchor the submenu to the full parent
+            // so a left-opening submenu does not overlap the independent toggle.
+            let button=egui::menu::SubMenuButton::new("⚙");
+            let mut anchor=ui.add(button.button);
+            anchor.interact_rect.min.x=parent.left()+margin.x*0.5;
+            anchor.interact_rect.max.x=parent.right()-margin.x*0.5;
+            button.sub_menu.config(egui::menu::MenuConfig::default().submenu_gap(gap).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside))
+                .show(ui, &anchor, |ui| {
                 ui.set_width(content_width);
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                 ui.spacing_mut().combo_width = ui.spacing().combo_width.min(content_width);
                 egui::ScrollArea::vertical()
+                    .max_width(content_width)
                     .max_height((screen.height() - margin.y).max(1.0))
                     .auto_shrink([false, true])
                     .show(ui, contents);
@@ -892,8 +896,8 @@ mod tests {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(screen_width, 340.));
             let mut frame = |events: Vec<egui::Event>| {
                 let mut parent = egui::Rect::NOTHING;
-                let out = ctx.run(egui::RawInput { events, screen_rect: Some(screen), ..Default::default() }, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                let out = crate::egui_compat::run_headless(&ctx, egui::RawInput { events, screen_rect: Some(screen), ..Default::default() }, |ctx| {
+                    crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                         let response = ui.allocate_response(ui.available_size(), egui::Sense::click());
                         if let Some(menu) = response.context_menu(|ui| {
                             crate::theme::menu_no_wrap(ui);
@@ -904,8 +908,9 @@ mod tests {
                         }
                     });
                 });
-                let labels = out.shapes.into_iter().filter_map(|s| match s.shape {
+                let labels = out.shapes.clone().into_iter().filter_map(|s| match s.shape {
                     egui::Shape::Text(t) => Some((t.galley.job.text.clone(), t.pos + t.galley.size() * 0.5)),
+                    egui::Shape::Path(p) if p.closed && p.points.len()==3 && parent.contains(egui::Rect::from_points(&p.points).center()) && egui::Rect::from_points(&p.points).center().x > parent.right()-30. => Some(("⏵".to_owned(),egui::Rect::from_points(&p.points).center())),
                     _ => None,
                 }).collect::<Vec<_>>();
                 (parent, labels)
@@ -921,7 +926,7 @@ mod tests {
             let (_, labels) = frame(vec![]);
             let mut arrows = labels.iter().filter(|(text, _)| text == "⏵").map(|(_, p)| *p).collect::<Vec<_>>();
             arrows.sort_by(|a, b| a.y.total_cmp(&b.y));
-            assert_eq!(arrows.len(), 2);
+            assert_eq!(arrows.len(), 2, "arrows: {arrows:?}");
             assert!((arrows[0].x - arrows[1].x).abs() < 1., "menu arrows: {arrows:?}");
             frame(vec![egui::Event::PointerMoved(arrows[1])]);
             frame(vec![]);
@@ -946,12 +951,12 @@ mod tests {
         let mut live = Live { enabled: true, ..Default::default() };
         let target = tr(auto_subtitle::LANGUAGES[live.translation.target].1);
         let mut draw = |menu: bool, events: Vec<egui::Event>| {
-            let out = ctx.run(egui::RawInput {
+            let out = crate::egui_compat::run_headless(&ctx, egui::RawInput {
                 events,
                 screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 600.))),
                 ..Default::default()
             }, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                     if menu {
                         ui.allocate_response(egui::vec2(500., 300.), egui::Sense::click()).context_menu(|ui| {
                             crate::theme::menu_no_wrap(ui);
@@ -962,7 +967,7 @@ mod tests {
                     }
                 });
             });
-            out.shapes.into_iter().filter_map(|s| match s.shape {
+            out.shapes.clone().into_iter().filter_map(|s| match s.shape {
                 egui::Shape::Text(t) => Some((t.galley.job.text.clone(), t.pos + t.galley.size() * 0.5)),
                 _ => None,
             }).collect::<std::collections::HashMap<_, _>>()

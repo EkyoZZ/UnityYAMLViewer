@@ -75,7 +75,7 @@ impl Fonts {
         }
         if let Some(Entry::Ready(name)) = self.entries.get(&path) {
             let family = egui::FontFamily::Name(name.clone().into());
-            if ctx.fonts(|fonts| fonts.families().contains(&family)) { return family; }
+            if ctx.fonts_mut(|fonts| fonts.families().contains(&family)) { return family; }
         }
         fallback
     }

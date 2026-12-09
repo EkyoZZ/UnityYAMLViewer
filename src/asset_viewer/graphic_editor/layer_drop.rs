@@ -21,7 +21,7 @@ impl Editor {
                 .raw
                 .dropped_files
                 .iter()
-                .any(|f| f.path.as_deref().is_some_and(layer_image))
+                .any(|f| crate::egui_compat::dropped_path(&f).as_deref().is_some_and(layer_image))
         }) {
             return;
         }
@@ -38,7 +38,7 @@ impl Editor {
         let paths = ui.input_mut(|input| {
             let mut paths = Vec::new();
             input.raw.dropped_files.retain(|file| {
-                if let Some(path) = file.path.as_ref().filter(|p| layer_image(p)) {
+                if let Some(path) = crate::egui_compat::dropped_path(&file).as_ref().filter(|p| layer_image(p)) {
                     paths.push(path.clone());
                     false
                 } else {

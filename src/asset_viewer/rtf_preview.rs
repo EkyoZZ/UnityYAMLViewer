@@ -16,7 +16,7 @@ impl Preview{
     pub(super) fn update_editor_theme(&self, _ctx: &egui::Context) {
         #[cfg(windows)]
         if !self.editors.is_empty() {
-            let dark = _ctx.style().visuals.dark_mode;
+            let dark = _ctx.global_style().visuals.dark_mode;
             for editor in self.editors.values() {
                 editor.update_theme(dark);
             }
@@ -263,7 +263,7 @@ mod native{
             let mut format=FormatRange{dc,target:dc,rect:CONTENT,page:PAGE,range:Range{min:start,max:-1}};
             let next=SendMessageW(window.0,0x439,1,&mut format as *mut _ as isize) as i32;
             let data=std::slice::from_raw_parts(surface.bits,794*1123*4);
-            let pixels=data.chunks_exact(4).map(|p|egui::Color32::from_rgb(p[2],p[1],p[0])).collect();pages.push(egui::ColorImage{size:[794,1123],pixels});
+            let pixels=data.chunks_exact(4).map(|p|egui::Color32::from_rgb(p[2],p[1],p[0])).collect();pages.push(egui::ColorImage::new([794,1123], pixels));
             if next as usize>=rich_length||rich_length==0{break;}if next<=start{return Err(tr("RTF 排版未能继续，文件可能包含不支持的内容。").into());}
             start=next;
         }

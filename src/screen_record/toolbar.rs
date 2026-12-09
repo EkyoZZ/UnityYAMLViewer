@@ -161,8 +161,10 @@ impl View {
             .with_inner_size(logical_size)
             .with_window_level(egui::WindowLevel::AlwaysOnTop);
         self.created = true;
-        ctx.show_viewport_immediate(id("toolbar"), builder, |child, class| {
-            if class == egui::ViewportClass::Embedded {
+        ctx.show_viewport_immediate(id("toolbar"), builder, |viewport_ui, class| {
+            let viewport_context=viewport_ui.ctx().clone();
+            let child=&viewport_context;
+            if class == egui::ViewportClass::EmbeddedWindow {
                 self.error = Some(tr("录屏悬浮工具条需要独立窗口支持。").into());
                 return;
             }
@@ -174,9 +176,9 @@ impl View {
                 child.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 actions.push(Action::Close);
             }
-            egui::CentralPanel::default()
+            crate::egui_compat::CentralPanel::default()
                 .frame(egui::Frame::NONE.inner_margin(PAD))
-                .show(child, |outer| {
+                .show(&mut *viewport_ui, |outer| {
                     if body_offset > 0.0 {
                         outer.add_space(body_offset);
                     }
@@ -208,9 +210,9 @@ impl View {
                                         .map_or(tr("指定区域"), String::as_str);
                                     let popup_id = ui.make_persistent_id("recording_capture_mode");
                                     let direction = if above {
-                                        egui::AboveOrBelow::Above
+                                        crate::egui_compat::AboveOrBelow::Above
                                     } else {
-                                        egui::AboveOrBelow::Below
+                                        crate::egui_compat::AboveOrBelow::Below
                                     };
                                     let font = egui::TextStyle::Button.resolve(ui.style());
                                     let galley = ui.painter().layout_no_wrap(
@@ -243,15 +245,15 @@ impl View {
                                         egui::Stroke::NONE,
                                     ));
                                     if response.clicked() {
-                                        ui.memory_mut(|memory| memory.toggle_popup(popup_id));
+                                        egui::Popup::toggle_id(ui.ctx(), popup_id);
                                     }
                                     if reserve > 0.0 && !recording {
-                                        popup_rect = egui::popup::popup_above_or_below_widget(
+                                        popup_rect = crate::egui_compat::popup_above_or_below_widget(
                                             ui,
                                             popup_id,
                                             &response,
                                             direction,
-                                            egui::popup::PopupCloseBehavior::CloseOnClick,
+                                            egui::PopupCloseBehavior::CloseOnClick,
                                             |ui| {
                                                 ui.style_mut().wrap_mode =
                                                     Some(egui::TextWrapMode::Extend);
@@ -274,11 +276,11 @@ impl View {
                                         );
                                     }
                                     self.combo_open =
-                                        ui.memory(|memory| memory.is_popup_open(popup_id));
+                                        egui::Popup::is_id_open(ui.ctx(), popup_id);
                                     if child.input(|input| input.viewport().focused == Some(false))
                                         && self.combo_open
                                     {
-                                        child.memory_mut(|memory| memory.close_popup());
+                                        egui::Popup::close_all(child);
                                         self.combo_open = false;
                                     }
                                     if controls.show_screen_region
@@ -287,7 +289,7 @@ impl View {
                                             .clicked()
                                     {
                                         actions.push(Action::Choose(0));
-                                        child.memory_mut(|memory| memory.close_popup());
+                                        egui::Popup::close_all(child);
                                         self.combo_open = false;
                                     }
                                     if ui
@@ -296,7 +298,7 @@ impl View {
                                         .clicked()
                                     {
                                         actions.push(Action::Settings);
-                                        child.memory_mut(|memory| memory.close_popup());
+                                        egui::Popup::close_all(child);
                                         self.combo_open = false;
                                     }
                                 },
@@ -377,7 +379,7 @@ impl View {
                                     {
                                         actions.push(Action::Toggle);
                                         commit = true;
-                                        child.memory_mut(|memory| memory.close_popup());
+                                        egui::Popup::close_all(child);
                                         self.combo_open = false;
                                     }
                                     if close_button(ui).clicked() {
@@ -430,7 +432,7 @@ impl View {
                                 |ui| {
                                     if ui.button(tr("历史记录")).clicked() {
                                         actions.push(Action::History);
-                                        child.memory_mut(|memory| memory.close_popup());
+                                        egui::Popup::close_all(child);
                                         self.combo_open = false;
                                     }
                                 },

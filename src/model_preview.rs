@@ -187,7 +187,7 @@ impl ComparisonRenderer {
 
 impl ComparisonScene {
     pub(crate) fn paint(&self, painter: &egui::Painter, rect: egui::Rect, camera: &Camera, error: Arc<std::sync::Mutex<Option<String>>>) {
-        painter.add(crate::render_system::model_callback(rect, self.gpu.0.clone(), self.gpu.1.clone(), camera.projection(rect, false, self.direction), 0.0, error));
+        painter.add(crate::render_system::model_callback(rect, self.gpu.0.clone(), self.gpu.1.clone(), camera.projection(rect, false, self.direction), 0.0, 0.0, error));
     }
 }
 
@@ -515,6 +515,8 @@ pub(crate) struct Preview {
     particles: Vec<SceneParticle>,
     particle_clock: Option<std::time::Instant>,
     particles_paused: bool,
+    particle_seek:Option<crate::particle_preview::SeekJob>,
+    particle_seek_time:Option<f32>,
     particle_center: [f32; 3],
     particle_scale: f32,
     camera_direction:f32,
@@ -536,7 +538,7 @@ impl Preview {
         let resources = Arc::new(std::sync::Mutex::new(Resources::default()));
         let worker_resources = resources.clone();
         std::thread::spawn(move||{let _=send.send(scene_model(&documents,&flags,&catalog,&mut worker_resources.lock().unwrap(),None));ctx.request_repaint();});
-        Self{standalone:None,resources,particles:Vec::new(),particle_clock:None,particles_paused:false,particle_center:[0.0;3],particle_scale:1.0,camera_direction:-1.0,pose_label:None,pending_label:label,mode:RenderMode::Solid,pending:Some(recv),model:None,error:None,gpu:None,gpu_error:Default::default(),camera:Camera::default(),background:"checker".into(),rgb:[0;3]}
+        Self{standalone:None,resources,particles:Vec::new(),particle_clock:None,particles_paused:false,particle_seek:None,particle_seek_time:None,particle_center:[0.0;3],particle_scale:1.0,camera_direction:-1.0,pose_label:None,pending_label:label,mode:RenderMode::Solid,pending:Some(recv),model:None,error:None,gpu:None,gpu_error:Default::default(),camera:Camera::default(),background:"checker".into(),rgb:[0;3]}
     }
     pub(crate) fn update_scene(&mut self, ctx: &egui::Context, documents: Vec<crate::Document>,
         flags: HashMap<String,crate::hierarchy_controls::Flags>, catalog: Arc<HashMap<String,PathBuf>>,
@@ -568,7 +570,7 @@ impl Preview {
             std::thread::spawn(move||{let result=load(&path,&paths,&catalog,None).map(|mut m|{normalize(&mut m.triangles);prepare_gpu_model(m,Vec::new(),[0.0;3],1.0)});let _=send.send(result);ctx.request_repaint();});
             Some(recv)
         } else { None };
-        Self{standalone,resources:Default::default(),particles:Vec::new(),particle_clock:None,particles_paused:false,particle_center:[0.0;3],particle_scale:1.0,camera_direction:1.0,pose_label:None,pending_label:None,mode:RenderMode::Solid,pending,model:None,error:None,gpu:None,gpu_error:Default::default(),camera:Camera::default(),background:"checker".into(),rgb:[0;3]}
+        Self{standalone,resources:Default::default(),particles:Vec::new(),particle_clock:None,particles_paused:false,particle_seek:None,particle_seek_time:None,particle_center:[0.0;3],particle_scale:1.0,camera_direction:1.0,pose_label:None,pending_label:None,mode:RenderMode::Solid,pending,model:None,error:None,gpu:None,gpu_error:Default::default(),camera:Camera::default(),background:"checker".into(),rgb:[0;3]}
     }
     pub(crate) fn scene_pending(&self) -> bool { self.pending.is_some() }
     pub(crate) fn fit(&mut self){self.camera.zoom=1.0;self.camera.pan=egui::Vec2::ZERO;}
@@ -676,6 +678,7 @@ impl Preview {
                     self.pose_label = self.pending_label;
                     let mut old: HashMap<_, _> = std::mem::take(&mut self.particles).into_iter()
                         .map(|particle| (particle.emitter.id.clone(), particle.emitter)).collect();
+                    self.particle_seek=None;self.particle_seek_time=None;
                     self.particles = prepared.particles;
                     for particle in &mut self.particles {
                         if let Some(mut emitter) = old.remove(&particle.emitter.id) {
@@ -698,19 +701,21 @@ impl Preview {
         if self.pending.is_some() && self.model.is_none(){ui.spinner();return reload;}if let Some(e)=&self.error{ui.colored_label(Color32::RED,e);return reload;}
         let Some(model)=&self.model else{return reload};
         crate::theme::preview_warning_details(ui,"model_preview_warnings",crate::localization::tr("预览问题详情"),&model.warnings);
-        if !self.particles.is_empty() {
-            ui.horizontal(|ui| {
-                use crate::localization::tr;
-                if ui.button(tr(if self.particles_paused { "播放" } else { "暂停" })).clicked() {
-                    self.particles_paused = !self.particles_paused;
-                    self.particle_clock = None;
-                }
-                if ui.button(tr("重播")).clicked() {
-                    for particle in &mut self.particles { particle.emitter.restart(); }
-                    self.particles_paused = false;
-                    self.particle_clock = None;
-                }
-            });
+        if let Some((_,emitters))=self.particle_seek.as_ref().and_then(|job|job.poll(ui.ctx())){
+            for mut emitter in emitters{if let Some(particle)=self.particles.iter_mut().find(|p|p.emitter.id==emitter.id){emitter.update_transform(&particle.emitter);particle.emitter=emitter;}}
+            self.particle_seek=None;self.particle_seek_time=None;self.particle_clock=None;
+        }
+        let (rect,response)=ui.allocate_exact_size(ui.available_size().max(egui::vec2(1.0,1.0)),egui::Sense::drag());
+        let overlay=(!self.particles.is_empty()).then(||crate::particle_controls::show(ui,rect,"model_particle_controls",!self.particles_paused,self.particle_seek_time.unwrap_or_else(||self.particles.iter().map(|p|p.emitter.playback_elapsed()).fold(0.,f32::max)),self.particle_seek.is_some(),refresh_enabled,None,Some(crate::particle_controls::statistics(self.particles.iter().map(|p|p.emitter.particle_count()).sum()))));
+        let overlay_hovered=overlay.as_ref().is_some_and(|output|output.hovered);
+        if let Some(action)=overlay.and_then(|output|output.action){
+            use crate::particle_controls::Action;
+            match action{
+                Action::Toggle=>{self.particles_paused=!self.particles_paused;if !self.particles_paused{for p in &mut self.particles{if !p.emitter.is_playing(){p.emitter.restart();}}}},
+                Action::Restart|Action::Stop=>{self.particle_seek=None;self.particle_seek_time=None;self.particles_paused=matches!(action,Action::Stop);for p in &mut self.particles{if self.particles_paused{p.emitter.stop();}else{p.emitter.restart();}}},
+                Action::Seek(target)=>{self.particle_seek=None;self.particles_paused=true;self.particle_seek_time=Some(target);self.particle_seek=Some(crate::particle_preview::SeekJob::start(self.particles.iter().map(|p|p.emitter.clone()).collect(),target,ui.ctx().clone()));},
+            }
+            self.particle_clock=None;ui.ctx().request_repaint();
         }
         let running = refresh_enabled && !self.particles_paused
             && self.particles.iter().any(|particle| particle.emitter.is_playing());
@@ -722,8 +727,7 @@ impl Preview {
         } else {
             self.particle_clock = None;
         }
-        let (rect,response)=ui.allocate_exact_size(ui.available_size().max(egui::vec2(1.0,1.0)),egui::Sense::drag());
-        self.camera.interact(ui, &response, fixed_view);
+        if !overlay_hovered{self.camera.interact(ui, &response, fixed_view);}
         ui.painter().add(crate::static_preview::background_shape(rect,&self.background,self.rgb));
         if continuous {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
@@ -753,7 +757,7 @@ impl Preview {
                 }
                 sorted_scene(draws)
             };
-            painter.add(crate::render_system::model_callback(rect, scene, depth_groups, projection, mode, self.gpu_error.clone()));
+            painter.add(crate::render_system::model_callback(rect, scene, depth_groups, projection, mode, self.particle_seek_time.unwrap_or_else(||self.particles.iter().map(|p|p.emitter.playback_elapsed()).fold(0.,f32::max)), self.gpu_error.clone()));
         }
         if let Some(error) = self.gpu_error.lock().unwrap().as_ref() {
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, error, egui::FontId::proportional(13.0), Color32::RED);
@@ -866,7 +870,7 @@ fn component_model_cached(mesh:&str,renderer:&str,catalog:&HashMap<String,PathBu
 }
 pub(crate) fn bake(mesh:&str,renderer:&str,catalog:&HashMap<String,PathBuf>,matrix:crate::static_preview::Matrix,bones:&HashMap<String,crate::static_preview::Matrix>,local_mesh:Option<&str>)->Result<(crate::spine_preview::Baked,Vec<String>),String> {
     let mut model=component_model(mesh,renderer,catalog,matrix,bones,local_mesh)?;
-    if model.triangles.is_empty() {return Ok((crate::spine_preview::Baked{image:egui::ColorImage::new([1,1],Color32::TRANSPARENT),region:crate::static_preview::Region{rect:[0.0,0.0,1.0,1.0],pivot:[0.5;2],ppu:1.0,border:[0.0;4]},approximate:false,gpu:None},model.warnings));}
+    if model.triangles.is_empty() {return Ok((crate::spine_preview::Baked{image:egui::ColorImage::filled([1,1],Color32::TRANSPARENT),region:crate::static_preview::Region{rect:[0.0,0.0,1.0,1.0],pivot:[0.5;2],ppu:1.0,border:[0.0;4]},approximate:false,gpu:None},model.warnings));}
     if model.triangles.iter().flat_map(|t|&t.points).flatten().any(|v|!v.is_finite()){return Err("模型变换包含无效坐标".into());}
     let mut lo=[f32::INFINITY;2];let mut hi=[f32::NEG_INFINITY;2];for p in model.triangles.iter().flat_map(|t|&t.points){for a in 0..2{lo[a]=lo[a].min(p[a]);hi[a]=hi[a].max(p[a]);}}
     let extent=(hi[0]-lo[0]).max(hi[1]-lo[1]).max(0.001);let ppu=1024.0/extent;
@@ -898,7 +902,7 @@ fn render_raw_colored(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan
 }
 #[allow(clippy::too_many_arguments)]
 fn render_raw_edges(model:&Model,size:[usize;2],yaw:f32,pitch:f32,zoom:f32,pan:egui::Vec2,depth_direction:f32,mode:&str,line_scale:f32,rgb:[u8;3],edges:Option<&[[bool;3]]>,borders:Option<(&[[bool;3]],[u8;3],f32)>,painting_transparency:bool)->egui::ColorImage {
-    let mut image=egui::ColorImage{size,pixels:vec![Color32::TRANSPARENT;size[0]*size[1]]};let mut depth=vec![f32::NEG_INFINITY;image.pixels.len()];
+    let mut image=egui::ColorImage::new(size, vec![Color32::TRANSPARENT;size[0]*size[1]]);let mut depth=vec![f32::NEG_INFINITY;image.pixels.len()];
     let scale=size[0].min(size[1]) as f32*0.75*zoom;
     let sorted_layers = model.materials.iter().any(|material| material.sorting != (0, 0));
     let translucent:Vec<bool>=model.materials.iter().map(|material|painting_transparency && !material.opaque && (material.color[3]<255 || material.pf.is_some() || material.texture.as_ref().is_some_and(|texture|texture.pixels().any(|pixel|pixel[3]<255)))).collect();
@@ -971,7 +975,7 @@ fn downsample_twice(high:&egui::ColorImage)->egui::ColorImage {
         let samples=[high.pixels[y*2*high.size[0]+x*2].to_array(),high.pixels[y*2*high.size[0]+x*2+1].to_array(),high.pixels[(y*2+1)*high.size[0]+x*2].to_array(),high.pixels[(y*2+1)*high.size[0]+x*2+1].to_array()];
         let p:[u8;4]=std::array::from_fn(|a|((samples.iter().map(|p|p[a] as u16).sum::<u16>()+2)/4) as u8);
         pixels.push(Color32::from_rgba_premultiplied(p[0],p[1],p[2],p[3]));
-    }}egui::ColorImage{size,pixels}
+    }}egui::ColorImage::new(size, pixels)
 }
 
 #[cfg(test)]
@@ -1060,7 +1064,7 @@ mod tests {
     }
     #[test]
     fn supersample_resolve_preserves_transparent_edge_color() {
-        let high=egui::ColorImage{size:[2,2],pixels:vec![Color32::RED,Color32::TRANSPARENT,Color32::TRANSPARENT,Color32::TRANSPARENT]};
+        let high=egui::ColorImage::new([2,2], vec![Color32::RED,Color32::TRANSPARENT,Color32::TRANSPARENT,Color32::TRANSPARENT]);
         let result=downsample_twice(&high);
         assert_eq!(result.size,[1,1]);
         assert_eq!(result.pixels[0].to_array(),[64,0,0,64]);

@@ -58,7 +58,7 @@ pub(super) fn show(ui:&mut egui::Ui,hardness:u8,size:bool,opacity:bool,flow:bool
     });
     ui.separator();
     egui::CollapsingHeader::new(tr("常规画笔")).id_salt("tile_general_brushes").default_open(true).open(scroll_target.map(|_|true)).show_unindented(ui,|ui|{
-    let height=(ui.ctx().screen_rect().height()-420.).clamp(90.,260.);
+    let height=(ui.ctx().content_rect().height()-420.).clamp(90.,260.);
     egui::ScrollArea::vertical().id_salt("tile_brush_preset_cards").max_height(height).show(ui,|ui|{
         for (i,preset) in PRESETS.iter().enumerate(){
             let width=ui.available_width().max(245.);

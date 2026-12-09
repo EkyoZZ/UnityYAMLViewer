@@ -174,7 +174,7 @@ fn task_row(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
             name.context_menu(|ui| {
                 if ui.button(tr("打开播放页")).clicked() {
                     playback = Some(url.clone());
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         }
@@ -210,7 +210,7 @@ pub(crate) fn button(ui: &mut egui::Ui) -> Option<String> {
     let response =
         crate::theme::toolbar_icon(ui, crate::icons::Icon::BackgroundTasks, tr("后台任务中心"));
     if response.clicked() {
-        ui.memory_mut(|memory| memory.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
     let mut running = false;
     let mut finished = false;
@@ -244,11 +244,11 @@ pub(crate) fn button(ui: &mut egui::Ui) -> Option<String> {
         ui.painter().circle_filled(center, 3.0, color);
     }
 
-    egui::popup::popup_below_widget(
+    crate::egui_compat::popup_below_widget(
         ui,
         id,
         &response,
-        egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+        egui::PopupCloseBehavior::CloseOnClickOutside,
         |ui| {
             let font = egui::TextStyle::Body.resolve(ui.style());
             let measure = |text: String| ui.painter().layout_no_wrap(text,font.clone(),ui.visuals().text_color()).size().x;
@@ -269,7 +269,7 @@ pub(crate) fn button(ui: &mut egui::Ui) -> Option<String> {
                 measure(format!("[{}]",tr(entry.kind))) + measure(entry.name.clone()) + measure(status) + 18.0
                     + if cancel {measure(tr("取消").into())+ui.spacing().button_padding.x*2.0+6.0}else{0.0}
             }).fold(0.0_f32,f32::max);
-            let maximum = (ui.ctx().screen_rect().width()-24.0).clamp(1.0,620.0);
+            let maximum = (ui.ctx().content_rect().width()-24.0).clamp(1.0,620.0);
             let width = longest.max(header_width+4.0).max(160.0).min(maximum);
             ui.set_width(width);
             ui.horizontal_wrapped(|ui| {
@@ -295,7 +295,7 @@ pub(crate) fn button(ui: &mut egui::Ui) -> Option<String> {
             }
             let mut playback = None;
             egui::ScrollArea::vertical()
-                .max_height((ui.ctx().screen_rect().height() * 0.55).min(410.0))
+                .max_height((ui.ctx().content_rect().height() * 0.55).min(410.0))
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     for entry in rows.iter().rev() {
@@ -306,7 +306,7 @@ pub(crate) fn button(ui: &mut egui::Ui) -> Option<String> {
                     }
                 });
             if playback.is_some() {
-                ui.memory_mut(|memory| memory.close_popup());
+                egui::Popup::close_all(ui.ctx());
             }
             playback
         },

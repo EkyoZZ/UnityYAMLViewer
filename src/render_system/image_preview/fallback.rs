@@ -25,7 +25,7 @@ impl Cache {
         source: &scene::Texture,
     ) {
         let dpi = painter.pixels_per_point();
-        let visible = visible.intersect(painter.ctx().screen_rect());
+        let visible = visible.intersect(painter.ctx().content_rect());
         let start = (visible.min.to_vec2() * dpi).round();
         let size = (visible.max.to_vec2() * dpi).round() - start;
         if size.x < 1. || size.y < 1. {
@@ -130,10 +130,7 @@ fn resample(view: &View, source: &scene::Texture) -> egui::ColorImage {
             pixels.push(egui::Color32::from_rgba_premultiplied(r, g, b, a));
         }
     }
-    egui::ColorImage {
-        size: view.size,
-        pixels,
-    }
+    egui::ColorImage::new(view.size, pixels)
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ pub fn code_block<'t>(
     ui: &mut Ui,
     max_width: f32,
     text: &str,
-    layouter: &'t mut dyn FnMut(&Ui, &str, f32) -> std::sync::Arc<egui::Galley>,
+    layouter: &'t mut dyn FnMut(&Ui, &dyn egui::TextBuffer, f32) -> std::sync::Arc<egui::Galley>,
 ) {
     let mut text = text.strip_suffix('\n').unwrap_or(text);
 
@@ -19,7 +19,7 @@ pub fn code_block<'t>(
     // the how to tell `egui` that the text is not editable.
     let margin = egui::Margin { left:4, right:28, top:4, bottom:4 };
     let output = egui::TextEdit::multiline(&mut text)
-        .frame(false)
+        .frame(egui::Frame::NONE)
         .margin(margin)
         .layouter(layouter)
         .desired_width(max_width)
@@ -28,9 +28,8 @@ pub fn code_block<'t>(
         .show(ui);
 
     // Background color + frame (This is lost when TextEdit it not editable)
-    // egui 0.31 returns the inner text rectangle here, not the allocated outer
-    // rectangle. Restore the margins before drawing the single background frame.
-    let frame_rect = output.response.rect + margin;
+    // egui 0.37 includes margins in the widget response rectangle.
+    let frame_rect = output.response.rect;
     ui.painter().set(
         where_to_put_background,
         epaint::RectShape::new(

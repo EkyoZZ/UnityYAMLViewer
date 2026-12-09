@@ -107,7 +107,7 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> HashMap<String, egui::Pos2> {
         let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400., 900.));
-        let out = ctx.run(
+        let out = crate::egui_compat::run_headless(&ctx,
             egui::RawInput {
                 events,
                 screen_rect: Some(screen),
@@ -115,7 +115,7 @@ mod tests {
             },
             |ctx| workspace.show_editors(ctx),
         );
-        out.shapes
+        out.shapes.clone()
             .into_iter()
             .filter_map(|s| match s.shape {
                 egui::Shape::Text(t) => {
@@ -288,7 +288,14 @@ mod tests {
             assert!(labels[tr(upper)].y < labels[tr(lower)].y);
         }
         let click = |workspace: &mut Workspace, label: &str| {
-            let pos = draw_editors(&ctx, workspace, vec![])[tr(label)];
+            let mut labels=draw_editors(&ctx, workspace, vec![]);
+            // Taller 0.37 widgets may place later controls below the parameter viewport.
+            for _ in 0..5 {
+                if labels.contains_key(tr(label)){break;}
+                let pos=labels.get(&format!("{}: 1",tr("当前数量"))).copied().unwrap_or(egui::pos2(250.,600.));
+                labels=draw_editors(&ctx,workspace,vec![egui::Event::PointerMoved(pos),egui::Event::MouseWheel{unit:egui::MouseWheelUnit::Point,delta:egui::vec2(0.,-180.),phase:egui::TouchPhase::Move,source:egui::MouseWheelSource::Unknown,modifiers:Default::default()}]);
+            }
+            let pos = *labels.get(tr(label)).unwrap_or_else(||panic!("missing control {label}; visible: {:?}",labels.keys()));
             for pressed in [true, false] {
                 draw_editors(&ctx, workspace, vec![
                     egui::Event::PointerMoved(pos),
@@ -366,7 +373,7 @@ mod tests {
         let mut workspace = Workspace::default();
         workspace.tabs.insert(path.clone(), preview);
         let draw = |workspace: &mut Workspace, events| {
-            let out = ctx.run(
+            let out = crate::egui_compat::run_headless(&ctx,
                 egui::RawInput {
                     events,
                     screen_rect: Some(egui::Rect::from_min_size(
@@ -376,11 +383,11 @@ mod tests {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
+                    crate::egui_compat::CentralPanel::default()
                         .show(ctx, |ui| workspace.show_tab(ui, &path, true));
                 },
             );
-            out.shapes
+            out.shapes.clone()
                 .into_iter()
                 .filter_map(|s| match s.shape {
                     egui::Shape::Text(t) => {
@@ -439,6 +446,8 @@ mod tests {
             egui::Event::PointerMoved(start),
             egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
                 delta: egui::vec2(0., 20.),
                 modifiers: Default::default(),
             },

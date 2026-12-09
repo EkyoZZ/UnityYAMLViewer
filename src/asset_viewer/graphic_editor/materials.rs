@@ -35,7 +35,7 @@ impl Editor {
         let mut action = None;
         if ui.button(tr("清空当前格素材")).clicked() {
             action = Some(None);
-            ui.close_menu();
+            ui.close();
         }
         ui.menu_button(tr("导入素材"), |ui| {
             if self.materials.is_empty() {
@@ -44,7 +44,7 @@ impl Editor {
             for (index, material) in self.materials.iter().enumerate() {
                 if ui.button(&material.name).clicked() {
                     action = Some(Some(index));
-                    ui.close_menu();
+                    ui.close();
                 }
             }
         });
@@ -136,7 +136,7 @@ impl Editor {
                         ui.painter().image(self.material_thumbnails[i].id(),image_rect,Rect::from_min_max(Pos2::ZERO,egui::pos2(1.,1.)),Color32::WHITE);
                         if response.clicked() { apply=Some(i); }
                         response.on_hover_text(&self.materials[i].name).context_menu(|ui| {
-                            if ui.button(tr("移除素材库")).on_hover_text(tr("从素材库移除，已填入格子的内容保留。")).clicked() { remove=Some(i); ui.close_menu(); }
+                            if ui.button(tr("移除素材库")).on_hover_text(tr("从素材库移除，已填入格子的内容保留。")).clicked() { remove=Some(i); ui.close(); }
                         });
                         if (i + 1) % columns == 0 { ui.end_row(); }
                     }
@@ -161,7 +161,7 @@ impl Editor {
             let files=ui.input_mut(|i|std::mem::take(&mut i.raw.dropped_files));
             let mut added=0; let mut errors=Vec::new();
             for file in files {
-                if let Some(path)=file.path {
+                if let Some(path)=crate::egui_compat::dropped_path(&file) {
                     let before=self.materials.len();
                     if let Err(error)=self.import_material_path(&path) { errors.push(format!("{}: {error}",path.display())); }
                     if self.materials.len()>before { added+=1; }

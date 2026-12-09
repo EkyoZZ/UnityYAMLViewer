@@ -39,7 +39,7 @@ pub(super) fn install_cleanup(ctx: &egui::Context) {
                 ctx.layer_painter(egui::LayerId::background())
                     .add(egui::PaintCallback {
                         rect: egui::Rect::from_min_size(
-                            ctx.screen_rect().min,
+                            ctx.content_rect().min,
                             egui::Vec2::splat(1.),
                         ),
                         callback: Arc::new(eframe::egui_glow::CallbackFn::new(|_, _| {
@@ -121,10 +121,7 @@ impl CanvasTexture {
                 .chunks_exact(4)
                 .map(|p| egui::Color32::from_gray(p[3]))
                 .collect();
-            Self::new(egui::ColorImage {
-                size: self.size(),
-                pixels,
-            })
+            Self::new(egui::ColorImage::new(self.size(), pixels))
         })
     }
 
@@ -308,10 +305,7 @@ mod tests {
     #[test]
     fn partial_alpha_is_not_multiplied_twice() {
         let color = crate::asset_viewer::preview_color([200, 100, 50, 128]);
-        let image = CanvasTexture::new(egui::ColorImage {
-            size: [1, 1],
-            pixels: vec![color],
-        });
+        let image = CanvasTexture::new(egui::ColorImage::new([1, 1], vec![color]));
         assert_eq!(&*image.0.texture.rgba, &[100, 50, 25, 128]);
     }
     #[test]
@@ -320,10 +314,7 @@ mod tests {
         let pixels = samples
             .map(|a| crate::asset_viewer::preview_color([200, 40, 90, a]))
             .to_vec();
-        let image = CanvasTexture::new(egui::ColorImage {
-            size: [3, 2],
-            pixels,
-        });
+        let image = CanvasTexture::new(egui::ColorImage::new([3, 2], pixels));
         let original = image.0.texture.rgba.clone();
         let alpha = image.alpha_view();
         assert_eq!(alpha.size(), image.size());

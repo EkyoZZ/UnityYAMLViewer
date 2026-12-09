@@ -476,7 +476,7 @@ impl Editor {
                 if let Some(folder)=&self.folder{if ui.button(tr("打开缓存目录")).clicked(){if let Err(e)=std::fs::create_dir_all(folder).and_then(|_|crate::media_tools::command("explorer.exe").arg(folder).spawn().map(|_|())){self.message=e.to_string();}}}
             });
             if action!=0{self.finish_stroke();let current=self.state.as_ref().unwrap();let restored=if action<0{self.history.undo(current)}else{self.history.redo(current)};if let Some(state)=restored{self.restore(state);}}
-            egui::SidePanel::right(ui.id().with("watermark_controls")).default_width(285.).resizable(true).show_inside(ui,|ui|{
+            crate::egui_compat::Panel::right(ui.id().with("watermark_controls")).default_width(285.).resizable(true).show_inside(ui,|ui|{
                 egui::ScrollArea::vertical().show(ui,|ui|{
                 ui.add_enabled_ui(self.pending.is_none(),|ui|{
                     ui.heading(tr("标记水印"));ui.small(tr("左键涂抹水印，右键拖动平移，滚轮缩放；红色为待修补区域。"));
@@ -511,7 +511,7 @@ impl Editor {
             if self.picking&&ui.input(|i|i.key_pressed(egui::Key::Escape)){self.picking=false;}
             if !self.key.enabled{self.picking=false;}
             let image=if self.compare{self.base.as_ref().unwrap().clone()}else{self.state.as_ref().unwrap().image.clone()};
-            if self.dirty || self.texture.is_none(){let thumb=super::bounded_preview(&image,2048);let pixels=thumb.pixels().map(|p|super::preview_color(p.0)).collect();self.texture=Some(super::CanvasTexture::new(egui::ColorImage{size:[thumb.width() as usize,thumb.height() as usize],pixels}));self.dirty=false;}
+            if self.dirty || self.texture.is_none(){let thumb=super::bounded_preview(&image,2048);let pixels=thumb.pixels().map(|p|super::preview_color(p.0)).collect();self.texture=Some(super::CanvasTexture::new(egui::ColorImage::new([thumb.width() as usize,thumb.height() as usize], pixels)));self.dirty=false;}
             let (canvas,response)=ui.allocate_exact_size(ui.available_size().max(egui::vec2(1.,1.)),egui::Sense::click_and_drag());
             if response.dragged_by(egui::PointerButton::Secondary){self.pan+=response.drag_delta();}
             if response.hovered(){let delta=ui.input(|i|i.smooth_scroll_delta.y);if delta!=0.{self.zoom=(self.zoom*(delta*0.002).exp()).clamp(0.1,64.);}}
@@ -528,7 +528,7 @@ impl Editor {
             self.texture.as_ref().unwrap().paint(&painter,rect);
             if self.mask_dirty||self.mask_texture.is_none(){let size=self.texture.as_ref().unwrap().size();let mut colors=vec![egui::Color32::TRANSPARENT;size[0]*size[1]];let mask=&self.state.as_ref().unwrap().mask;let w=image.width() as usize;let h=image.height() as usize;
                 for (byte,&bits) in mask.iter().enumerate(){if bits!=0{for bit in 0..8{let i=byte*8+bit;if i<w*h&&bits&(1<<bit)!=0{let x=(i%w)*size[0]/w;let y=(i/w)*size[1]/h;colors[y*size[0]+x]=egui::Color32::from_rgba_unmultiplied(255,30,30,115);}}}}
-                let pixels=egui::ColorImage{size,pixels:colors};if let Some(t)=&mut self.mask_texture{t.set(pixels,egui::TextureOptions::NEAREST);}else{self.mask_texture=Some(ui.ctx().load_texture("watermark_mask",pixels,egui::TextureOptions::NEAREST));}self.mask_dirty=false;}
+                let pixels=egui::ColorImage::new(size, colors);if let Some(t)=&mut self.mask_texture{t.set(pixels,egui::TextureOptions::NEAREST);}else{self.mask_texture=Some(ui.ctx().load_texture("watermark_mask",pixels,egui::TextureOptions::NEAREST));}self.mask_dirty=false;}
             if self.show_mask&&!self.compare{painter.image(self.mask_texture.as_ref().unwrap().id(),rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.,1.)),egui::Color32::WHITE);}
             if !busy&&!self.compare&&!self.picking{if let Some(pos)=pointer{ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);painter.circle_stroke(pos,self.brush as f32*scale,egui::Stroke::new(1_f32,egui::Color32::WHITE));}}
         });

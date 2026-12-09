@@ -108,10 +108,7 @@ fn brush_tip_coverage(size: i32, x: i32, y: i32, hardness: u8) -> f32 {
 
 // Keep straight RGBA in project/export data; premultiply only for egui display.
 fn tile_preview_image(image: &RgbaImage) -> egui::ColorImage {
-    egui::ColorImage {
-        size: [image.width() as usize, image.height() as usize],
-        pixels: image.pixels().map(|pixel| super::preview_color(pixel.0)).collect(),
-    }
+    egui::ColorImage::new([image.width() as usize, image.height() as usize], image.pixels().map(|pixel| super::preview_color(pixel.0)).collect())
 }
 
 const MAX_SIDE: u32 = 1024;
@@ -1377,7 +1374,7 @@ impl Editor {
                             for(code,label)in[(3,"蒙版转为选区"),(4,"添加蒙版到选区"),(5,"从选区中减去蒙版"),(6,"蒙版与选区交叉")]{if ui.add_enabled(code<5||self.selection.mask.is_some(),egui::Button::new(tr(label))).clicked(){action=Some(code);}}
                             ui.separator();
                             ui.add_enabled_ui(!locked&&!material_layer,|ui|{if ui.button(tr("反相蒙版")).clicked(){action=Some(7);}if ui.button(tr(if self.layers[index].settings.mask_linked{"取消蒙版与内容链接"}else{"链接蒙版与内容"})).clicked(){action=Some(8);}});
-                            if let Some(action)=action{ui.ctx().data_mut(|d|d.insert_temp(egui::Id::new("tile_mask_context_action"),(index,action)));ui.close_menu();}
+                            if let Some(action)=action{ui.ctx().data_mut(|d|d.insert_temp(egui::Id::new("tile_mask_context_action"),(index,action)));ui.close();}
                         });
                     }
                     let width = (ui.available_width() - if self.layers[index].settings.link_id!=0{48.}else{28.} - if self.layers[index].settings.has_effects()||self.layer_detail.as_ref().is_some_and(|(i,fx,_,_)|*i==index&&*fx){24.}else{0.} - if has_detail{20.}else{0.} - ui.spacing().item_spacing.x).max(1.);
@@ -1400,7 +1397,7 @@ impl Editor {
                         if self.layers[index].settings.smart.is_some() &&
                             ui.add_enabled(!locked && !self.ancestor_locked(index), egui::Button::new(tr("栅格化智能对象"))).clicked() {
                             self.pending_smart_rasterize = Some(index);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if row_selected && self.selected_layers.len() > 1 {
                             for (action, label, shortcut) in [
@@ -1409,30 +1406,30 @@ impl Editor {
                             ] {
                                 if ui.button(format!("{}  {}", tr(label), shortcut.label_key())).clicked() {
                                     merge = Some(action);
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         }
                         if ui.button(format!("{}  {}", tr("合并底图以上图层"), Shortcut::MergeAll.label_key())).clicked() {
                             merge = Some(layer_groups::MergeLayers::All);
-                            ui.close_menu();
+                            ui.close();
                         }
-                        if !material_layer&&!locked&&ui.button(tr(if self.layers[index].settings.clipped{"释放剪贴蒙版"}else{"创建剪贴蒙版"})).clicked(){clip_toggle=Some(index);ui.close_menu();}
+                        if !material_layer&&!locked&&ui.button(tr(if self.layers[index].settings.clipped{"释放剪贴蒙版"}else{"创建剪贴蒙版"})).clicked(){clip_toggle=Some(index);ui.close();}
                         if self.layers[index].settings.text.is_some() {
-                            if ui.add_enabled(self.rectangle_text_allowed() && self.text_unlocked(index), egui::Button::new(tr("编辑文字图层"))).clicked(){edit_text=Some((index,name_response.rect));ui.close_menu();}
-                            if ui.add_enabled(self.text_unlocked(index),egui::Button::new(tr("栅格化文字"))).clicked(){rasterize=Some(index);ui.close_menu();}
+                            if ui.add_enabled(self.rectangle_text_allowed() && self.text_unlocked(index), egui::Button::new(tr("编辑文字图层"))).clicked(){edit_text=Some((index,name_response.rect));ui.close();}
+                            if ui.add_enabled(self.text_unlocked(index),egui::Button::new(tr("栅格化文字"))).clicked(){rasterize=Some(index);ui.close();}
                         }
-                        if self.layer_editable()&&index==self.active_layer&&ui.button(tr("清空选中图层")).clicked(){ui.ctx().data_mut(|d|d.insert_temp(egui::Id::new("tile_clear_layer"),true));ui.close_menu();}
+                        if self.layer_editable()&&index==self.active_layer&&ui.button(tr("清空选中图层")).clicked(){ui.ctx().data_mut(|d|d.insert_temp(egui::Id::new("tile_clear_layer"),true));ui.close();}
                         if material_layer {
-                            if ui.button(format!("{}  {}", tr("复制当前选中格为图层"), Shortcut::Duplicate.label_key())).clicked() { duplicate = Some((index, false)); ui.close_menu(); }
-                            if ui.button(tr("复制所有格为图层")).clicked() { duplicate = Some((index, true)); ui.close_menu(); }
+                            if ui.button(format!("{}  {}", tr("复制当前选中格为图层"), Shortcut::Duplicate.label_key())).clicked() { duplicate = Some((index, false)); ui.close(); }
+                            if ui.button(tr("复制所有格为图层")).clicked() { duplicate = Some((index, true)); ui.close(); }
                             ui.separator();
                             material_action = self.material_context_menu(ui);
                             return;
                         }
                         self.style_context_menu(ui,index,false);
-                        if ui.button(format!("{}  {}", tr(if group_layer{"复制组"}else{"复制图层"}), Shortcut::Duplicate.label_key())).clicked() { duplicate = Some((index, true)); ui.close_menu(); }
-                        if !group_layer&&self.layers[index].settings.text.is_none()&&self.layers[index].settings.adjustment.is_none()&&ui.add_enabled(!locked && self.layers[index].visible && self.selection.mask.as_ref().is_some_and(|m|!m.is_empty()),egui::Button::new(format!("{}  {}",tr("通过剪切的图层"), Shortcut::Cut.label_key()))).clicked(){cut_duplicate=Some(index);ui.close_menu();}
+                        if ui.button(format!("{}  {}", tr(if group_layer{"复制组"}else{"复制图层"}), Shortcut::Duplicate.label_key())).clicked() { duplicate = Some((index, true)); ui.close(); }
+                        if !group_layer&&self.layers[index].settings.text.is_none()&&self.layers[index].settings.adjustment.is_none()&&ui.add_enabled(!locked && self.layers[index].visible && self.selection.mask.as_ref().is_some_and(|m|!m.is_empty()),egui::Button::new(format!("{}  {}",tr("通过剪切的图层"), Shortcut::Cut.label_key()))).clicked(){cut_duplicate=Some(index);ui.close();}
                         if ui
                             .add_enabled(
                                 !locked,
@@ -1441,7 +1438,7 @@ impl Editor {
                             .clicked()
                         {
                             delete = Some(index);
-                            ui.close_menu();
+                            ui.close();
                         }
                         let mut text = name.clone();
                         if !locked && !self.layers[index].material {
@@ -1487,7 +1484,7 @@ impl Editor {
         if let Some((index, vector)) = vector_fill_change {
             self.update_vector(index, vector, true);
         }
-        if let Some((index,rect))=edit_text {self.toggle_layer_detail(index,false,rect,ui.ctx().screen_rect());}
+        if let Some((index,rect))=edit_text {self.toggle_layer_detail(index,false,rect,ui.ctx().content_rect());}
         if let Some(index)=rasterize {self.rasterize_text(index);}
         if let Some(index)=clip_toggle{self.toggle_clipping(index);}
         if let Some(index)=toggle_mask_link{if !self.layers[index].locked&&!self.ancestor_locked(index){self.record_layer_change();self.layers[index].settings.mask_linked=!self.layers[index].settings.mask_linked;}}
@@ -1517,7 +1514,7 @@ impl Editor {
         if let Some((from,parent,anchor,above))=reorder{self.drop_layer_objects(from,parent,anchor,above);}
         if let Some(index) = delete { self.request_layer_action(false,index); }
         if ui.ctx().data_mut(|d|d.remove_temp::<bool>(egui::Id::new("tile_clear_layer"))).unwrap_or(false){self.request_layer_action(true,self.active_layer);}
-        if let Some((index,fx,rect))=detail_toggle{self.toggle_layer_detail(index,fx,rect,ui.ctx().screen_rect());}
+        if let Some((index,fx,rect))=detail_toggle{self.toggle_layer_detail(index,fx,rect,ui.ctx().content_rect());}
         if let Some(action) = merge { self.merge_layers(action); }
         self.layer_detail_ui(ui);
         if self.layers[self.active_layer].settings.smart.is_some() {
@@ -3744,7 +3741,7 @@ impl Editor {
         let col=col.rem_euclid(cols);
         let selected=!self.multiple || self.selected_slot == row as usize*8+col as usize;
         let text=(row*cols+col+1).to_string();
-        let selection=painter.ctx().style().visuals.selection;
+        let selection=painter.ctx().global_style().visuals.selection;
         let foreground=if selected {selection.stroke.color}else{Color32::WHITE};
         let galley=painter.layout_no_wrap(text,egui::FontId::proportional(if selected {14.}else{12.}),foreground);
         let label=Rect::from_center_size(rect.center(),galley.size()+egui::vec2(8.,4.));
@@ -3808,7 +3805,7 @@ impl Editor {
                         }
                         drag.context_menu(|ui| {
                             for (value,label) in [(false,"竖向排列"),(true,"横向排列")] {
-                                if ui.selectable_label(self.toolbar.horizontal==value,tr(label)).clicked(){self.toolbar.horizontal=value;ui.close_menu();ctx.request_repaint();}
+                                if ui.selectable_label(self.toolbar.horizontal==value,tr(label)).clicked(){self.toolbar.horizontal=value;ui.close();ctx.request_repaint();}
                             }
                         });
                         drag.on_hover_cursor(egui::CursorIcon::Grab).on_hover_text(tr("拖动工具栏"));
@@ -3897,38 +3894,40 @@ impl Editor {
                             let grouped = matches!(tool, Tool::Select | Tool::Brush | Tool::Rectangle) || !vector_modes.is_empty();
                             if response.clicked() && self.finish_transform(true) {
                                 self.finish_stroke();self.selection.draft.clear();
-                                if selected && grouped {ui.memory_mut(|m|m.toggle_popup(popup));}
+                                if selected && grouped {egui::Popup::toggle_id(ui.ctx(), popup);}
                                 else {self.tool=tool;}
                             }
                             if grouped {
                                 let mut menu_contents=|ui:&mut egui::Ui| {
                                     if tool==Tool::Select {
                                         for mode in selection::Mode::ALL {
-                                            if tool_mode_button(ui,mode.icon(),tr(mode.label()),self.selection.mode==mode).clicked(){self.selection.mode=mode;self.selection.draft.clear();ui.memory_mut(|m|m.close_popup());}
+                                            if tool_mode_button(ui,mode.icon(),tr(mode.label()),self.selection.mode==mode).clicked(){self.selection.mode=mode;self.selection.draft.clear();egui::Popup::close_all(ui.ctx());}
                                         }
-                                        ui.separator();if ui.button(tr("取消选区")).clicked(){self.selection.clear();ui.memory_mut(|m|m.close_popup());}
+                                        ui.separator();if ui.button(tr("取消选区")).clicked(){self.selection.clear();egui::Popup::close_all(ui.ctx());}
                                     }else if tool == Tool::Rectangle {
                                         for (ellipse, label, icon) in FRAME_MODES {
                                             let label = if !ellipse && self.diamond && !self.plain_image { "菱形" } else { label };
                                             if tool_mode_button(ui, icon, tr(label), self.rectangle_ellipse == ellipse).clicked() {
                                                 self.rectangle_ellipse = ellipse;
-                                                ui.memory_mut(|m| m.close_popup());
+                                                egui::Popup::close_all(ui.ctx());
                                             }
                                         }
                                     }else if !vector_modes.is_empty() {
                                         for (index, &(label, icon)) in vector_modes.iter().enumerate() {
                                             if tool_mode_button(ui, icon, tr(label), self.path_tool.mode(tool) == index).clicked() {
                                                 self.path_tool.set_mode(tool, index);
-                                                ui.memory_mut(|m| m.close_popup());
+                                                egui::Popup::close_all(ui.ctx());
                                             }
                                         }
                                     }else{
                                         for (soft,label,icon) in [(false,"铅笔",crate::icons::Icon::Pencil),(true,"画笔",crate::icons::Icon::Brush)] {
-                                            if tool_mode_button(ui,icon,tr(label),self.soft_brush==soft).clicked(){self.soft_brush=soft;ui.memory_mut(|m|m.close_popup());}
+                                            if tool_mode_button(ui,icon,tr(label),self.soft_brush==soft).clicked(){self.soft_brush=soft;egui::Popup::close_all(ui.ctx());}
                                         }
                                     }
                                 };
-                                if ui.memory(|m|m.is_popup_open(popup)) {
+                                if egui::Popup::is_id_open(ui.ctx(), popup) {
+                                    // The constrained custom Area owns this popup instead of Popup::show.
+                                    egui::Popup::open_id(ui.ctx(), popup);
                                     let label_width = |label| ui.painter().layout_no_wrap(
                                         tr(label).to_owned(), egui::FontId::proportional(14.), ui.visuals().text_color()
                                     ).size().x;
@@ -3959,7 +3958,7 @@ impl Editor {
                                     let trigger_clicked=response.clicked();
                                     let menu_contains_pointer=menu.response.contains_pointer();
                                     let close=tool_popup_should_close(ui.ctx(),trigger_clicked,menu_contains_pointer);
-                                    if close {ui.memory_mut(|m|m.close_popup());}
+                                    if close {egui::Popup::close_all(ui.ctx());}
                                 }
                             }
                         }
@@ -4237,7 +4236,7 @@ impl Editor {
                         self.pan = Vec2::ZERO;
                         let size = self.edit_size();
                         self.zoom = ((center.width() - 20.) / size.x)
-                            .min((ui.ctx().screen_rect().height() - 70.) / size.y)
+                            .min((ui.ctx().content_rect().height() - 70.) / size.y)
                             .max(min_zoom)
                             * ui.ctx().pixels_per_point();
                         }
@@ -4284,7 +4283,7 @@ impl Editor {
                     let modal = egui::Modal::new(modal_id)
                         .area(egui::Modal::default_area(modal_id).anchor(
                             egui::Align2::CENTER_CENTER,
-                            area.center() - ui.ctx().screen_rect().center(),
+                            area.center() - ui.ctx().content_rect().center(),
                         ));
                     let decision = editor_confirmation(
                         ui,
@@ -4444,18 +4443,18 @@ mod tests {
             let ctx=egui::Context::default();let mut e=tiny(1,1);
             e.toolbar.loaded=true;e.tool=tool;
             let area=egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.,600.));
-            let mut draw=|events|{let _=ctx.run(egui::RawInput {screen_rect:Some(area),events,..Default::default()},|ctx|{
-                egui::CentralPanel::default().show(ctx,|ui|{e.floating_tools(ui,area);});
+            let mut draw=|events|{let _=crate::egui_compat::run_headless(&ctx, egui::RawInput {screen_rect:Some(area),events,..Default::default()},|ctx|{
+                crate::egui_compat::CentralPanel::default().show(ctx,|ui|{e.floating_tools(ui,area);});
             });};
             draw(vec![]);draw(vec![]);
             let (rect,popup)=ctx.data(|d|d.get_temp::<(egui::Rect,egui::Id)>(egui::Id::new(("tile_group_test",tool as u8)))).unwrap();
             let pos=rect.center();
             draw(vec![egui::Event::PointerMoved(pos),egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed:true,modifiers:egui::Modifiers::NONE}]);
             draw(vec![egui::Event::PointerButton{pos,button:egui::PointerButton::Primary,pressed:false,modifiers:egui::Modifiers::NONE}]);
-            assert!(ctx.memory(|m|m.is_popup_open(popup)));
+            assert!(egui::Popup::is_id_open(&ctx, popup));
             assert!(ctx.data(|d|d.get_temp::<egui::Vec2>(popup.with("last_size"))).unwrap().x<300.);
             draw(vec![]);
-            assert!(ctx.memory(|m|m.is_popup_open(popup)));
+            assert!(egui::Popup::is_id_open(&ctx, popup));
         }
     }
 
@@ -4475,12 +4474,12 @@ mod tests {
     fn m_cycles_only_when_selection_tool_is_active() {
         let ctx=eframe::egui::Context::default();let mut e=tiny(1,1);
         for expected in [super::selection::Mode::Rectangle,super::selection::Mode::Ellipse] {
-            let _=ctx.run(eframe::egui::RawInput {events:vec![eframe::egui::Event::Key{key:eframe::egui::Key::M,physical_key:None,pressed:true,repeat:false,modifiers:eframe::egui::Modifiers::NONE}],..Default::default()},|ctx|e.tool_shortcuts(ctx));
+            let _=crate::egui_compat::run_headless(&ctx, eframe::egui::RawInput {events:vec![eframe::egui::Event::Key{key:eframe::egui::Key::M,physical_key:None,pressed:true,repeat:false,modifiers:eframe::egui::Modifiers::NONE}],..Default::default()},|ctx|e.tool_shortcuts(ctx));
             assert!(e.selection.mode==expected);
-            let _=ctx.run(eframe::egui::RawInput {events:vec![eframe::egui::Event::Key{key:eframe::egui::Key::M,physical_key:None,pressed:false,repeat:false,modifiers:eframe::egui::Modifiers::NONE}],..Default::default()},|_|{});
+            let _=crate::egui_compat::run_headless(&ctx, eframe::egui::RawInput {events:vec![eframe::egui::Event::Key{key:eframe::egui::Key::M,physical_key:None,pressed:false,repeat:false,modifiers:eframe::egui::Modifiers::NONE}],..Default::default()},|_|{});
         }
         e.tool=super::Tool::Brush;
-        let _=ctx.run(eframe::egui::RawInput {events:vec![eframe::egui::Event::Key{key:eframe::egui::Key::M,physical_key:None,pressed:true,repeat:false,modifiers:eframe::egui::Modifiers::NONE}],..Default::default()},|ctx|e.tool_shortcuts(ctx));
+        let _=crate::egui_compat::run_headless(&ctx, eframe::egui::RawInput {events:vec![eframe::egui::Event::Key{key:eframe::egui::Key::M,physical_key:None,pressed:true,repeat:false,modifiers:eframe::egui::Modifiers::NONE}],..Default::default()},|ctx|e.tool_shortcuts(ctx));
         assert!(e.tool==super::Tool::Select && e.selection.mode==super::selection::Mode::Ellipse);
     }
 
@@ -4630,16 +4629,16 @@ mod tests {
         let state=e.snapshot();
         e.pan=egui::vec2(50.,30.); e.zoom=3.;
         for (key,infinite) in [(egui::Key::W,true),(egui::Key::Q,false),(egui::Key::W,true)] {
-            let _=ctx.run(egui::RawInput { focused:true,events:vec![egui::Event::Key {
+            let _=crate::egui_compat::run_headless(&ctx, egui::RawInput { focused:true,events:vec![egui::Event::Key {
                 key,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE,
             }],..Default::default() },|ctx|e.tool_shortcuts(ctx));
             assert_eq!(e.infinite_view,infinite);
             assert_eq!(e.pan,egui::vec2(50.,30.));
-            let _=ctx.run(egui::RawInput { events:vec![egui::Event::Key {
+            let _=crate::egui_compat::run_headless(&ctx, egui::RawInput { events:vec![egui::Event::Key {
                 key,physical_key:None,pressed:false,repeat:false,modifiers:egui::Modifiers::NONE,
             }],..Default::default() },|ctx|e.tool_shortcuts(ctx));
         }
-        let _=ctx.run(egui::RawInput { focused:true,events:vec![egui::Event::Key {
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput { focused:true,events:vec![egui::Event::Key {
             key:egui::Key::H,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE,
         }],..Default::default() },|ctx|e.tool_shortcuts(ctx));
         assert_eq!(e.pan,Vec2::ZERO);
@@ -4741,10 +4740,10 @@ mod tests {
         e.ensure_layers();
         let before = e.snapshot();
         let mut frame = |events| {
-            let _ = ctx.run(egui::RawInput {
+            let _ = crate::egui_compat::run_headless(&ctx, egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(640., 480.))),
                 focused: true, events, ..Default::default()
-            }, |ctx| { egui::CentralPanel::default().show(ctx, |ui| e.preview(ui, true)); });
+            }, |ctx| { crate::egui_compat::CentralPanel::default().show(ctx, |ui| e.preview(ui, true)); });
         };
         frame(vec![]);
         let start = egui::pos2(200., 150.);
@@ -4783,7 +4782,7 @@ mod tests {
     fn layer_eye_click_changes_visible_composite_without_changing_pixels() {
         fn frame(ctx: &egui::Context, e: &mut Editor, events: Vec<egui::Event>) -> egui::Id {
             let mut id = egui::Id::NULL;
-            let _ = ctx.run(
+            let _ = crate::egui_compat::run_headless(&ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(270., 600.))),
                     focused: true,
@@ -4791,7 +4790,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                         id = ui.id().with("tile_layers_owner").with(("visible", 1usize));
                         e.layer_controls(ui);
                     });
@@ -4848,7 +4847,7 @@ mod tests {
         ) -> (egui::Id, Rect) {
             let mut id = egui::Id::NULL;
             let mut clip = Rect::NOTHING;
-            let _ = ctx.run(
+            let _ = crate::egui_compat::run_headless(&ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(270., 600.))),
                     focused: true,
@@ -4856,7 +4855,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                         id = ui.id().with("tile_layers_owner").with(("lock", 0usize));
                         clip = ui.clip_rect();
                         e.layer_controls(ui);
@@ -5236,8 +5235,8 @@ mod tests {
         let mut e = tiny(1, 1);
         e.plane_stroke((2, 0), (2, 0), false);
         let ctx = egui::Context::default();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| e.preview(ui, false));
+        let _ = crate::egui_compat::run_headless(&ctx, egui::RawInput::default(), |ctx| {
+            crate::egui_compat::CentralPanel::default().show(ctx, |ui| e.preview(ui, false));
         });
         assert!(e.before.is_some());
         assert!(e.undo.is_empty());
@@ -5323,7 +5322,7 @@ mod tests {
             (egui::Key::G, Tool::Fill),
             (egui::Key::B, Tool::Brush),
         ] {
-            let _ = ctx.run(
+            let _ = crate::egui_compat::run_headless(&ctx,
                 egui::RawInput {
                     focused: true,
                     events: vec![event(key, egui::Modifiers::NONE)],
@@ -5336,11 +5335,10 @@ mod tests {
         e.plane_stroke((0, 0), (0, 0), false);
         e.finish_stroke();
         for (key, painted) in [(egui::Key::Z, false), (egui::Key::Y, true)] {
-            let _ = ctx.run(
+            let _ = crate::egui_compat::run_headless(&ctx,
                 egui::RawInput {
                     focused: true,
-                    modifiers: egui::Modifiers::CTRL,
-                    events: vec![event(key, egui::Modifiers::CTRL)],
+                    events: vec![egui::Event::ModifiersChanged(egui::Modifiers::CTRL), event(key, egui::Modifiers::CTRL)],
                     ..Default::default()
                 },
                 |ctx| e.tool_shortcuts(ctx),
@@ -5348,13 +5346,13 @@ mod tests {
             assert_eq!(!e.undo.is_empty(), painted);
         }
         let mut text = String::new();
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = crate::egui_compat::run_headless(&ctx, egui::RawInput::default(), |ctx| {
+            crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                 ui.add(egui::TextEdit::singleline(&mut text))
                     .request_focus();
             });
         });
-        let _ = ctx.run(
+        let _ = crate::egui_compat::run_headless(&ctx,
             egui::RawInput {
                 focused: true,
                 events: vec![event(egui::Key::I, egui::Modifiers::NONE)],

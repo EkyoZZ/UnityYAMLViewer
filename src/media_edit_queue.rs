@@ -92,7 +92,7 @@ impl Panel {
                 .raw
                 .dropped_files
                 .iter()
-                .filter_map(|file| file.path.clone())
+                .filter_map(|file| crate::egui_compat::dropped_path(&file))
                 .collect::<Vec<_>>()
         });
         if !dropped.is_empty() {
@@ -107,7 +107,7 @@ impl Panel {
         // The native editor already supplies the outer left margin.
         frame.inner_margin.left = 0;
         frame.inner_margin.top = 0;
-        egui::SidePanel::left(panel_id)
+        crate::egui_compat::Panel::left(panel_id)
             .default_width(190.0)
             .width_range(150.0..=300.0)
             .resizable(true)
@@ -294,7 +294,7 @@ impl Panel {
                             }); }
                             row.context_menu(|ui| {
                                 if ui.add_enabled(removable,egui::Button::new(tr("移除"))).clicked() {
-                                    self.remove=Some(index);ui.close_menu();
+                                    self.remove=Some(index);ui.close();
                                 }
                             });
                             if row.clicked()

@@ -533,14 +533,14 @@ impl Editor {
     pub(super) fn style_context_menu(&mut self, ui: &mut egui::Ui, index: usize, fx: bool) {
         let eligible=!self.layers[index].material && self.layers[index].settings.adjustment.is_none();
         let editable=eligible && self.layers[index].settings.smart.is_none() && !self.layers[index].locked && !self.ancestor_locked(index);
-        if fx && ui.button(tr("复制图层样式")).clicked() { self.style_clipboard=Some(self.layers[index].settings.effects.clone()); ui.close_menu(); }
+        if fx && ui.button(tr("复制图层样式")).clicked() { self.style_clipboard=Some(self.layers[index].settings.effects.clone()); ui.close(); }
         if ui.add_enabled(editable && self.style_clipboard.is_some(),egui::Button::new(tr("粘贴图层样式"))).clicked() {
             let source=self.style_clipboard.clone().unwrap();
             if source != self.layers[index].settings.effects { self.record_layer_change(); self.layers[index].settings.effects=source; }
-            ui.close_menu();
+            ui.close();
         }
         if fx && ui.add_enabled(editable && self.layers[index].settings.has_effects(),egui::Button::new(tr("清除图层样式"))).clicked() {
-            self.record_layer_change(); self.layers[index].settings.effects = Default::default(); ui.close_menu();
+            self.record_layer_change(); self.layers[index].settings.effects = Default::default(); ui.close();
         }
     }
 
@@ -765,8 +765,8 @@ impl Editor {
                             ui.ctx().data_mut(|d| {
                                 d.insert_temp(egui::Id::new("tile_pending_adjustment"), kind)
                             });
-                            ui.memory_mut(|m| m.close_popup());
-                            ui.close_menu();
+                            egui::Popup::close_all(ui.ctx());
+                            ui.close();
                         }
                     }
                 });
@@ -776,7 +776,7 @@ impl Editor {
                 folder.context_menu(|ui| {
                     if ui.button(tr("编组")).clicked() {
                         queue_panel(ui, 3, 0);
-                        ui.close_menu();
+                        ui.close();
                     }
                     if p.group_id != 0
                         && ui
@@ -785,12 +785,12 @@ impl Editor {
                             .clicked()
                     {
                         queue_panel(ui, 4, 0);
-                        ui.close_menu();
+                        ui.close();
                     }
                     ui.add_enabled_ui(!locked, |ui| { ui.menu_button(tr("移动到组"), |ui| {
                         if ui.button(tr("无分组")).clicked() {
                             queue_panel(ui, 5, 0);
-                            ui.close_menu();
+                            ui.close();
                         }
                         for (i, l) in self.layers.iter().enumerate() {
                             if l.settings.group_id != 0
@@ -804,7 +804,7 @@ impl Editor {
                             {
                                 if ui.button(&l.name).clicked() {
                                     queue_panel(ui, 5, l.settings.group_id);
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         }
@@ -946,7 +946,7 @@ impl Editor {
             self.add_adjustment(kind);
         }
         if let Some(rect) = open_fx {
-            self.toggle_layer_detail(index, true, rect, ui.ctx().screen_rect());
+            self.toggle_layer_detail(index, true, rect, ui.ctx().content_rect());
         }
         self.group_controls(ui);
     }
@@ -1060,16 +1060,13 @@ pub(super) fn mask_button(
     index: usize,
 ) -> egui::Response {
     let response = ui.add_sized([26., 26.], egui::Button::new("").selected(selected));
-    let thumb = egui::ColorImage {
-        size: [20, 20],
-        pixels: (0..400)
+    let thumb = egui::ColorImage::new([20, 20], (0..400)
             .map(|i| {
                 let x = (i % 20) as u32 * width / 20;
                 let y = (i / 20) as u32 * height / 20;
                 Color32::from_gray(values[(y * width + x) as usize])
             })
-            .collect(),
-    };
+            .collect());
     let id = ui.id().with(("mask_thumbnail", index));
     let mut texture = ui
         .ctx()
@@ -1409,13 +1406,13 @@ fn panel_menu(
     let response = panel_button(ui, icon, false, label);
     let id = ui.make_persistent_id(format!("layer-panel-{icon:?}"));
     if response.clicked() {
-        ui.memory_mut(|m| m.toggle_popup(id));
+        egui::Popup::toggle_id(ui.ctx(), id);
     }
-    egui::popup::popup_below_widget(
+    crate::egui_compat::popup_below_widget(
         ui,
         id,
         &response,
-        egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+        egui::PopupCloseBehavior::CloseOnClickOutside,
         |ui| {
             ui.set_min_width(150.);
             content(ui);
@@ -1423,7 +1420,7 @@ fn panel_menu(
     );
 }
 fn queue_panel(ui: &egui::Ui, action: u8, target: u64) {
-    ui.memory_mut(|m| m.close_popup());
+    egui::Popup::close_all(ui.ctx());
     ui.ctx()
         .data_mut(|d| d.insert_temp(egui::Id::new("tile_layer_panel_action"), (action, target)));
 }
@@ -1737,7 +1734,7 @@ impl Editor {
             .show(ctx, |ui| {
                 effects::detail_ui(ui,&mut effects,&mut self.fx_page,&mut light,editable,self.plain_image || self.layers[index].settings.text.is_some());
                 pointer_down = ui.input(|i| i.pointer.primary_down());
-                if !ui.ctx().wants_keyboard_input() && !pointer_down {
+                if !ui.ctx().egui_wants_keyboard_input() && !pointer_down {
                     if Shortcut::Undo.take(ui.ctx(), true) {history=Some(false);}
                     else if Shortcut::Redo.take(ui.ctx(), true) {history=Some(true);}
                 }
@@ -1841,11 +1838,11 @@ impl Editor {
             .auto_sized()
             .fixed_pos(position)
             .show(ui.ctx(), |ui| {
-                ui.set_width(DETAIL_WIDTH.min((ui.ctx().screen_rect().width() - 28.).max(120.)));
+                ui.set_width(DETAIL_WIDTH.min((ui.ctx().content_rect().width() - 28.).max(120.)));
                 if let Some(adjust) = adjustment.as_mut() {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, true])
-                        .max_height((ui.ctx().screen_rect().height() - 80.).max(100.))
+                        .max_height((ui.ctx().content_rect().height() - 80.).max(100.))
                         .show(ui, |ui| {
                             ui.add_enabled_ui(enabled, |ui| adjustment_ui(ui, adjust, histogram.as_ref()));
                         });

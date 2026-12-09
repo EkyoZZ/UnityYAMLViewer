@@ -82,7 +82,7 @@ impl Paragraph {
                     .on_hover_text(label);
                 button.widget_info(|| {
                     egui::WidgetInfo::selected(
-                        egui::WidgetType::SelectableLabel,
+                        egui::Role::Button,
                         button.enabled(),
                         self.align == align,
                         label,

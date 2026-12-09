@@ -6454,3 +6454,73 @@ TvBox 新增跨站并发搜索、当前来源优先、左侧来源筛选、带�
 - 附件ID850579275，42467328字节，GitHub digest sha256:702434c3a90b94698f052e297438acd20c8b7e5b6c20f10d9c54d9f3841af8da，远程状态uploaded，与本地固定EXE和发布副本一致。先上传核验草稿附件再正式发布，发布后复核标签、正文、Latest和附件通过。
 - PS插件发布元数据前后未变；公开正文只有用户更新，附件只有EXE，未上传SHA256SUMS。本地target/v1.4.5-release-published.json保留核验结果，正式标签已同步到本地。
 - 本次回写版本记录、索引、CHANGELOG、发布说明和本交接文件，仅文档修改，尚未另行提交；不移动已发布标签。框架升级分支尚未创建，可从已验证v1.4.5基线继续。
+
+
+## egui_upgrade：egui 0.37 与彩色 emoji 交接
+
+- 目标已实现并完成主程序默认 Rust 回归和定向 Computer Use 检查，仍待用户最终验收；所有改动在 egui_upgrade 工作区，未提交、未合并或发布。当前测试版本保持 1.4.5。
+- eframe/egui/egui_extras 为 0.37.0，Markdown 组件为本地 0.26.0；保持 Glow 后端与现有 glutin-winit 透明窗口补丁。小型 egui_compat 模块集中适配面板／弹出菜单及无窗口测试输出生命周期。
+- 新版紧凑按钮不再意外换行；字幕设置子菜单保留独立开关点击区域，但按整个父菜单边界定位，并给滚动条预留宽度，左右边缘回归通过。
+- 917 项 Rust 默认用例通过、33 忽略、0 失败，执行 57.61 秒。测试程序最近编译报告 25.25 秒；最终 Release 编译 102.38 秒。未重跑 Python、Node 或 PS 插件，未声称跨平台或全部 GUI 入口验证通过。完整范围见 docs/versions/1.4.5.md 的“本分支最终验证与测试产物”。
+- Computer Use 已验证 emoji 文件名／正文／查找输入、Unity Inspector、Markdown 及 Unicode 复制、CSV、GPU 图片、深浅主题、设置排序、关于历史展开与重开收起、本地 GPU 视频、圆角透明悬窗及菜单、全屏恢复、字幕子菜单。深色主题已恢复，程序保留打开的本地验证页签。
+- 限制：系统字体决定覆盖，当前 Windows 旗帜显示为字母，部分符号仍单色。原生对话框／网页／文档栅格化与导出使用各自渲染器；屏幕阅读器和所有组合字符编辑行为未完整认证。
+- 固定产物 target/release/unity_yaml_viewer.exe：1.4.5，AMD64，48,166,400 字节；SHA-256 BAFEFCE61DB0D4E88BC2378BC6128F065215B3FF5E3FA562845BD620081DA1E3。target/release/unity_yaml_viewer.exe.sha256 与 target/egui-upgrade-build-verification.json 已更新。未复制版本号 EXE。
+- 回归日志：target/egui-upgrade-tests-final.log；编译日志：target/egui-upgrade-test-build.log、target/egui-upgrade-release-final.log。本地素材：target/egui-emoji-fixtures。
+
+### emoji 偏高修正追加
+
+- 用户指出 Markdown 列表、链接和代码块的 emoji 偏高；现在仅将 Segoe UI Emoji 可见字形按字号的 20% 下移，不改变字宽、行高及换行。12／16／24／32 字号、比例／等宽字体的底部差缩至 -0.81～+0.41 逻辑像素。
+- 本轮 2 项字体及 8 项 Markdown 定向回归通过，执行合计 1.33 秒；测试程序编译 21.94 秒，Release 编译 104.75 秒。未重复上一轮 917 项默认回归。Computer Use 已重新检查修正后表格／列表／下划线链接／代码块，主程序保留在示例页供用户确认。
+- 最新固定 EXE：1.4.5、AMD64、48,167,424 字节；SHA-256 B6BD48ABA56972B68BBCD2046FB3C44E3E8FFE1B177178FC3313A20E46E3893A。本地 SHA 文件及 target/egui-upgrade-build-verification.json 已刷新，前一段哈希仅为修正前历史。工作区仍未提交、合并或发布。
+
+
+## 2026-12-09 悬窗与 emoji 下划线跟进
+
+- Windows 悬窗使用 DWM 系统圆角及阴影，视频占满客户区，移除旧阴影留白；上下控件统一 6 点边距，设置菜单保持打开。整窗不透明度仍为 20%～100%，用户接受菜单随整窗透明。字体不再调整。
+- Markdown 混合 emoji 链接按可视行连续绘制下划线，保留 2 物理像素留白。CatPaw 源名原样保留；Android JSON 装饰名不同，不跨格式同步。剧集列表由用户截图确认正常。
+- 88 项定向回归通过；用例执行合计 1.10 秒，测试进程等待 8.22 秒，测试程序编译 25.80 秒，最终 Release 报告 1 分 40 秒。运行验证覆盖窗口贴边、上下控件、菜单及透明度、全屏返回和 Markdown 留白；原悬窗设置已恢复。没有重跑全量、没有发布或合并。
+- 固定 EXE target/release/unity_yaml_viewer.exe，1.4.5，48,138,240 字节，SHA-256 B3F1B6E847645648C65702E8183A6B622E3A230693F61BC42BA3A2A93D0821D9；本地 SHA 与 target/egui-upgrade-build-verification.json 已更新。详见 docs/versions/1.4.5.md 最新节。
+
+
+## 2026-12-09 线路／分段滚动及渲染二次对比
+
+- 悬窗各一排，左右箭头只滚动；用户已截图确认可接受。普通播放侧栏线路和分段各最多三行，分别垂直滚动，详情页行内布局保留。Computer Use 已验证两区到末尾且暂停的第82集不变。
+- 用户否定了首轮仅覆盖率曲线／图标目标坐标的观感，不计优化通过。现改为不 hint 字形、Gamma 0.55、关闭亚像素分箱，emoji 0.20 em 加0.6点墨迹偏移；小齿轮走实际 resvg 0.37及旧alpha链路，字体文件与字号不变。旧版保留EXE使用独立配置 target/font-comparison/old-profile 已打开作实物对比；当前新版停在目录设置弹窗，渲染仍待用户确认。
+- 47项定向回归通过，1项手动样本生成器忽略；执行1.29秒，进程等待6.90秒，测试程序编译33.09秒，Release报告1分35秒。未重复全量或构建PS插件。
+- 当前固定EXE：target/release/unity_yaml_viewer.exe，1.4.5，48,330,240字节，SHA-256 E2A8D3C79B71F1183A775C121669BEC871601146B764D6BDEFDD1B6F63FB1006。已更新SHA及target/egui-upgrade-build-verification.json；仍在egui_upgrade未合并／未发布。真实悬窗设置与验证前一致。
+- 本地回归材料 target/egui-emoji-fixtures/单行选集测试.utv、selector-sites.json；本次Node REPL中的本地HTTP测试服务监听127.0.0.1:61993，提供20条线路、每条520个本地视频入口。该测试项目重开需要测试服务，真实订阅不依赖它。
+
+
+## 2026-12-09 目录设置齿轮最终跟进
+
+- 用户已确认小字明显改善，本轮保留文字参数。目录齿轮的旧 SVG 恢复仍被反馈不清楚，改为在既有按钮区域内扩大可见轮廓，直接绘制 DPI 对齐的六齿与中心孔；其他设置图标及点击范围不变。
+- cargo check 17.59秒通过；Release报告1分35秒。局部可逆绘制调整未重复测试程序编译或单元回归。Computer Use已查看图标并点击打开原目录设置弹窗，当前留在此处供用户对比；图标最终观感待用户确认。
+- 固定 EXE target/release/unity_yaml_viewer.exe，1.4.5，48,333,312字节，SHA-256 C41272ED988F2E83B58BB50A867816EC10D84E79B237731B22EE4CDD491143F6；本地SHA与构建JSON已同步。此前本地选集HTTP服务已停止。egui_upgrade分支未合并、未发布。
+
+
+## 2026-12-09 粒子悬浮控制与暂停时间回放
+
+- 右下角共用图标面板，暂停后可修改时间，后台固定种子重模拟；停止清空归零。
+- 针对性测试58通过、3忽略，执行0.67秒；测试编译53.11秒，Release编译91秒。2D实测暂停、1/3秒输入回放、停止、重播；拖动手势、3D/UI入口实际交互仍待确认。桌面工具最大化窗口坐标异常经系统菜单还原恢复。
+- 固定EXE 48,250,880字节，SHA-256 4DD295FB5CE254D5398D8E6DF07A011AFF95488D0B122E3DBFDAEE24F66B1C5F。仍为1.4.5，egui_upgrade未合并未发布。
+
+
+## 2026-12-09 粒子网格序列帧
+
+- 生命周期 Grid 整张／单行序列帧与暂停时间回放同步；其他模式保留未支持提示。粒子测试9通过2忽略（0.07秒），测试编译38.62秒，Release95秒；真实火焰1.0/1.2/1.0秒回放实测。拖动手势与3D/UI入口尚未GUI确认。
+- EXE 48,310,784字节，SHA-256 138D7840604296A633F04EF8BD3E69796584CA60F92407031033BBD636163CD2，版本1.4.5未合并发布。
+
+
+## 2026-12-09 UIParticle 3D 与当前激活数量
+
+- 无真实 Canvas 自身／祖先时，UIParticle/CanvasRenderer 不再阻止 3D；仅内存副本恢复 UIParticle 禁用的渲染器，不写 Prefab。真实 Canvas 路径保留。控制面板新增时间标签，仅显示当前激活数量。
+- 29针对性测试通过、2忽略；粒子0.06秒、静态预览最终0.86秒；最终测试编译27.23秒，Release94秒。实际 vip_popup_idle_effect1 切3D可见粒子，激活数量5，暂停回放0.1秒为4，停止0，重播5。未执行全量测试或全语言GUI。
+- 固定EXE 48,244,224字节，SHA-256 87B5792762921371E01E6EF8ABFB4C57A51C80A863007CD62752CFB9F5C1CDF3。版本1.4.5、egui_upgrade，未合并未发布。应用留在该特效3D播放供用户检查。
+
+
+## 2026-12-09 视角与GPU绘制解耦
+
+- 模型/粒子2D与3D复用GPU场景及播放状态，修复无Canvas UIParticle二维空白；Shader时间与播放时间同步。普通精灵专用拾取路径保留。Canvas两视角复用GPU图片/文字/轮廓/粒子绘制，3D旋转其平面布局，不恢复逐控件Z。CPU仍做布局、字体及资源准备，现有自定义材质、遮罩兼容限制保留。
+- 49针对性测试通过、2忽略；静态21项0.04秒、模型18项最终0.24秒、粒子9项0.07秒、真实UI粒子Prefab1项23.67秒。最终测试编译27.78秒，Release93秒。
+- Computer Use确认独立UIParticle的2D显示、0.1秒暂停/激活数4在2D→3D→2D保持；UI两视角图片文字正常，用户确认UI平面可正常旋转。未执行全量和完整材质/遮罩/七语言GUI回归。
+- 固定EXE 48,363,520字节，SHA-256 6A39ABCDA7BB2C3E94862FBE2450244B77F1EC03A285679EC6801ACF3BDA7F33；1.4.5 egui_upgrade未合并未发布。程序留在UI测试页。

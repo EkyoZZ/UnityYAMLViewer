@@ -48,9 +48,9 @@ impl TextReading {
     fn apply(&self,job:&mut egui::text::LayoutJob){
         let mut sections=Vec::new();
         for section in &job.sections {
-            let mut start=section.byte_range.start;
-            for part in job.text[section.byte_range.clone()].split_inclusive('\n') {
-                let end=start+part.len();let mut section=section.clone();section.byte_range=start..end;
+            let mut start=section.byte_range.start.0;
+            for part in job.text[section.byte_range.start.0..section.byte_range.end.0].split_inclusive('\n') {
+                let end=start+part.len();let mut section=section.clone();section.byte_range=start.into()..end.into();
                 section.format.font_id.size=self.size;
                 section.format.line_height=Some(self.size*self.line+if part.ends_with('\n'){self.paragraph}else{0.0});
                 sections.push(section);start=end;
@@ -72,9 +72,9 @@ pub(crate) fn file_context_menu(response:&egui::Response,path:&Path){
         if ui.add_enabled(path.is_file(),egui::Button::new(crate::localization::tr("打开文件所在目录"))).clicked(){
             let result=reveal_file(path);
             if let Err(error)=result{ui.ctx().data_mut(|data|data.insert_temp(response.id.with("file_location_error"),error.to_string()));}
-            else{ui.close_menu();}
+            else{ui.close();}
         }
-        if ui.button(crate::localization::tr("复制文件地址")).clicked(){ui.ctx().copy_text(path.to_string_lossy().into_owned());ui.close_menu();}
+        if ui.button(crate::localization::tr("复制文件地址")).clicked(){ui.ctx().copy_text(path.to_string_lossy().into_owned());ui.close();}
         if let Some(error)=ui.ctx().data(|data|data.get_temp::<String>(response.id.with("file_location_error"))){ui.colored_label(ui.visuals().error_fg_color,error);}
     });
 }
@@ -201,10 +201,7 @@ impl Channel {
         output
     }
     fn image(self, source: &image::RgbaImage, apply_alpha: bool) -> egui::ColorImage {
-        egui::ColorImage {
-            size: [source.width() as usize, source.height() as usize],
-            pixels: source.pixels().map(|p| preview_color(self.preview_pixel(p.0, apply_alpha))).collect(),
-        }
+        egui::ColorImage::new([source.width() as usize, source.height() as usize], source.pixels().map(|p| preview_color(self.preview_pixel(p.0, apply_alpha))).collect())
     }
     fn pixel(self, pixel: [u8; 4]) -> [u8; 4] {
         let [r,g,b,a] = pixel;
@@ -516,7 +513,7 @@ impl Assets {
                 if u64::from(width)*u64::from(height)*16>remaining as u64{return Err(String::new());}
                 let original=Arc::new(load_preview_pixels(&next)?);
                 let pixels=original.pixels().map(|pixel|preview_color(channel.preview_pixel(pixel.0,apply_alpha))).collect();
-                let display=egui::ColorImage{size:[original.width() as usize,original.height() as usize],pixels};
+                let display=egui::ColorImage::new([original.width() as usize,original.height() as usize], pixels);
                 Ok((original,display))
             })();
             let _=send.send(result);ctx.request_repaint();

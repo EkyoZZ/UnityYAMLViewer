@@ -105,7 +105,7 @@ impl Editor {
             if ui.add_enabled(self.model.is_some(),egui::Button::new(tr("添加UV层"))).clicked() {self.add_uv_layer();}
             if let Some(model) = &mut self.model {
                 let response = ui.add_sized([24., 22.], egui::Button::new("").selected(model.split));
-                response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, ui.is_enabled(), model.split, tr("分屏显示")));
+                response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), model.split, tr("分屏显示")));
                 let visuals = ui.style().interact_selectable(&response, model.split);
                 let rect = egui::Rect::from_center_size(response.rect.center(), egui::vec2(16., 14.));
                 let stroke = egui::Stroke::new(1_f32, visuals.text_color());

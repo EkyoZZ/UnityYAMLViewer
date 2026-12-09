@@ -117,15 +117,15 @@ impl Node {
             if button.hovered() || button.is_pointer_button_down_on() {
                 ui.painter().rect_filled(rect, 2.0, visuals.bg_fill);
             }
-            let glyph_rect = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(icon_size * 0.72));
-            crate::icons::paint(ui, crate::icons::Icon::Gear, glyph_rect, visuals.fg_stroke.color);
+            let glyph_rect = rect.shrink(1.0 / ui.pixels_per_point());
+            crate::icons::paint_small_gear(ui, glyph_rect, visuals.fg_stroke.color);
             ui.expand_to_include_rect(rect);
             let popup_id = id.with("popup");
-            if button.clicked() { ui.memory_mut(|memory| memory.toggle_popup(popup_id)); }
-            egui::popup_below_widget(ui, popup_id, &button, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+            if button.clicked() { egui::Popup::toggle_id(ui.ctx(), popup_id); }
+            crate::egui_compat::popup_below_widget(ui, popup_id, &button, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
                 if self.settings_ui(ui) {
                     remove = true;
-                    ui.memory_mut(|memory| memory.close_popup());
+                    egui::Popup::close_all(ui.ctx());
                 }
             });
         }
@@ -142,7 +142,7 @@ impl Node {
                 ui.add(egui::Label::new(egui::RichText::new(tr("支持 * 和 ?，多个规则用分号分隔。应用于该根目录及其所有子目录，不影响其他根目录；仅隐藏文件，不删除文件。自动保存，重启后恢复。")).small()).wrap());
                 ui.separator();
                 let remove = ui.button(tr("从目录浏览中移除该目录")).clicked();
-                if remove { ui.close_menu(); }
+                if remove { ui.close(); }
                 remove
     }
 }
@@ -251,19 +251,21 @@ impl FolderBrowser {
         path
     }
 
-    pub fn show(&mut self, ctx: &egui::Context, active: Option<&Path>, saved_width: &mut Option<f32>) -> Option<(PathBuf, PathBuf)> {
+    pub fn show(&mut self, root_ui: &mut egui::Ui, active: Option<&Path>, saved_width: &mut Option<f32>) -> Option<(PathBuf, PathBuf)> {
+        let context = root_ui.ctx().clone();
+        let ctx = &context;
         if self.roots.is_empty() { return None; }
         let locate_root = self.locate_root.take();
         let mut open = None;
         let mut remove = None;
-        let width_limit = (ctx.screen_rect().width() * 0.8).max(48.0);
+        let width_limit = (ctx.content_rect().width() * 0.8).max(48.0);
         // Keep the scrollbar outside the panel divider's resize hit area.
-        let divider_gap = (ctx.style().interaction.resize_grab_radius_side.ceil() + 1.0).clamp(1.0, 16.0) as i8;
-        let frame = egui::Frame::side_top_panel(&ctx.style())
+        let divider_gap = (ctx.global_style().interaction.resize_grab_radius_side.ceil() + 1.0).clamp(1.0, 16.0) as i8;
+        let frame = egui::Frame::side_top_panel(&ctx.global_style())
             .inner_margin(egui::Margin { left: 8, right: divider_gap, top: 2, bottom: 0 });
-        let panel=egui::SidePanel::left("folder_browser_manual_width").default_width(saved_width.unwrap_or(230.0))
+        let panel=crate::egui_compat::Panel::left("folder_browser_manual_width").default_width(saved_width.unwrap_or(230.0))
             .frame(frame)
-            .min_width(48.0).max_width(width_limit).resizable(true).show(ctx, |ui| {
+            .min_width(48.0).max_width(width_limit).resizable(true).show(root_ui, |ui| {
             ui.horizontal(|ui| {
                 ui.set_min_height(24.0);
                 let text_width = |text: &str, strong: bool| {

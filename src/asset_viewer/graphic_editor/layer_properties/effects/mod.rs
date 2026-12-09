@@ -766,7 +766,7 @@ impl EntryMut<'_> {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Kind {
     Bevel,
     #[default]
@@ -797,7 +797,7 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Page {
     kind: Kind,
     index: usize,

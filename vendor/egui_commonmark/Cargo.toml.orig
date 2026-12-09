@@ -27,12 +27,10 @@ document-features = { workspace = true, optional = true }
 pulldown-cmark = { workspace = true }
 
 [features]
-default = ["load-images", "pulldown_cmark"]
+default = ["load-images", "pulldown_cmark", "regex"]
 
 ## Enable proc macros for compile time generation of egui widgets from markdown
-macros = [
-    "dep:egui_commonmark_macros",
-] # For simplicity it only supports pulldown-cmark
+macros = ["dep:egui_commonmark_macros"]
 
 ## Builds upon the `macros` feature. Enables tracking of markdown files to recompile
 ## when their content changes. Uses nightly features
@@ -43,6 +41,10 @@ dump-macro = ["egui_commonmark_macros/dump-macro"]
 
 ## No-op feature
 pulldown_cmark = []
+
+## Enable regex-powered search (case-sensitive, whole-word, and regex modes).
+## Omit this feature for WASM or other size-sensitive targets.
+regex = ["egui_commonmark_backend/regex"]
 
 ## Syntax highlighting for code blocks using syntect
 better_syntax_highlighting = [
@@ -63,21 +65,23 @@ fetch = ["egui_extras/http"]
 ## Note that this is really space inefficient. No size limit is in place for the maximum allowed
 ## data in the url.
 ##
-## This enables the data urls for your entire app as it installs an egui bytes loader in
+## This enables the data urls for your entire app as it installs an egui bytes loader
 ## in the background.
 ##
 ## Currently this does not support wasm.
 embedded_image = ["egui_commonmark_backend/embedded_image"]
 
 [dev-dependencies]
-eframe = { version = "0.31", default-features = false, features = [
+eframe = { version = "0.37.0", default-features = false, features = [
     "default_fonts",
     "glow",
-    "wayland",
+#    "wayland", Pulls in petgraph?
     "x11",
+    "links"
 ] }
+
 image = { version = "0.25", default-features = false, features = ["png"] }
-egui_commonmark_macros = { workspace = true } # Tests won't build otherswise
+egui_commonmark_macros = { workspace = true }                              # Tests won't build otherswise
 
 [package.metadata.docs.rs]
 features = ["better_syntax_highlighting", "document-features", "macros"]

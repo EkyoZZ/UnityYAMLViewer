@@ -180,14 +180,14 @@ impl Countdown {
                 .with_visible(false)
                 .with_window_level(egui::WindowLevel::AlwaysOnTop),
             |child, class| {
-                if class == egui::ViewportClass::Embedded {
+                if class == egui::ViewportClass::EmbeddedWindow {
                     embedded = true;
                     return;
                 }
                 scale = child.pixels_per_point();
-                egui::CentralPanel::default()
+                crate::egui_compat::CentralPanel::default()
                     .frame(egui::Frame::NONE)
-                    .show(child, |ui| {
+                    .show(&mut *child, |ui| {
                         let center = ui.max_rect().center();
                         ui.painter().circle_filled(
                             center,

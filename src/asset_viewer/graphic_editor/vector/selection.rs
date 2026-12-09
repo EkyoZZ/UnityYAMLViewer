@@ -613,13 +613,13 @@ mod tests {
                 modifiers: egui::Modifiers::NONE,
             });
         }
-        let _ = ctx.run(
+        let _ = crate::egui_compat::run_headless(&ctx,
             egui::RawInput {
                 events,
                 ..Default::default()
             },
             |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+                crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                     let rect = Rect::from_min_max(Pos2::ZERO, egui::pos2(128., 96.));
                     let response =
                         ui.interact(rect, ui.id().with("canvas"), egui::Sense::click_and_drag());

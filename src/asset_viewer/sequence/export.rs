@@ -123,7 +123,7 @@ impl State {
             return;
         };
         let modal = egui::Modal::new(id.with("export_complete")).show(ctx, |ui| {
-            ui.set_width(420.0_f32.min((ctx.screen_rect().width() - 32.0).max(1.0)));
+            ui.set_width(420.0_f32.min((ctx.content_rect().width() - 32.0).max(1.0)));
             ui.vertical_centered(|ui| {
                 ui.heading(tr(if *mode == Mode::Atlas {
                     "图集导出完成"
@@ -132,7 +132,7 @@ impl State {
                 }));
             });
             egui::ScrollArea::vertical()
-                .max_height(ctx.screen_rect().height() * 0.5)
+                .max_height(ctx.content_rect().height() * 0.5)
                 .show(ui, |ui| {
                     ui.add(egui::Label::new(message.as_str()).wrap().selectable(true));
                 });

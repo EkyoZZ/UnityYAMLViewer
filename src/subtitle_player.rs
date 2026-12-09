@@ -638,8 +638,8 @@ impl Subtitles {
     }
     fn source_choice(&mut self,ui:&mut egui::Ui,source:Source){
         let selected=self.selected.as_ref().is_some_and(|s|s.path==source.path&&s.ordinal==source.ordinal);
-        if ui.add_enabled(source.text,egui::SelectableLabel::new(selected,&source.label)).on_hover_text(&source.label).clicked(){
-            self.manual_override=true;self.manual_required=false;self.load(source,ui.ctx());ui.close_menu();
+        if ui.add_enabled(source.text,egui::Button::selectable(selected,&source.label)).on_hover_text(&source.label).clicked(){
+            self.manual_override=true;self.manual_required=false;self.load(source,ui.ctx());ui.close();
         }
     }
     pub(crate) fn generated(&mut self,video:&Path,path:PathBuf,language:Option<&str>,current_track:bool,ctx:&egui::Context){
@@ -691,12 +691,12 @@ impl Subtitles {
     }
     fn menu_contents(&mut self,ui:&mut egui::Ui,sources:&[Source]){
         self.poll_export(ui.ctx());
-        ui.set_width((ui.ctx().screen_rect().width()-32.0).clamp(0.0,280.0));
+        ui.set_width((ui.ctx().content_rect().width()-32.0).clamp(0.0,280.0));
         ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Truncate);
         if ui.checkbox(&mut self.manual_override,tr("手动选择字幕（关闭语言跟随）")).changed(){self.manual_required=false;self.needs_follow=!self.manual_override;}
-        if ui.selectable_label(self.selected.is_none(),tr("关闭字幕")).clicked(){self.manual_override=true;self.manual_required=false;self.selected=None;self.asset=None;self.job=None;self.revision+=1;ui.close_menu();}
-        if ui.button(tr("字幕样式")).clicked(){self.open_style(ui.ctx());ui.close_menu();}
-        if let Some(path)=self.local_editable(){if ui.button(tr("字幕编辑")).clicked(){self.editor_request=Some(path);ui.close_menu();}}
+        if ui.selectable_label(self.selected.is_none(),tr("关闭字幕")).clicked(){self.manual_override=true;self.manual_required=false;self.selected=None;self.asset=None;self.job=None;self.revision+=1;ui.close();}
+        if ui.button(tr("字幕样式")).clicked(){self.open_style(ui.ctx());ui.close();}
+        if let Some(path)=self.local_editable(){if ui.button(tr("字幕编辑")).clicked(){self.editor_request=Some(path);ui.close();}}
         if let Some(source)=self.selected.clone().filter(|source|source.text&&sources.contains(source)){
             if ui.add_enabled(self.export_job.is_none(),egui::Button::new(tr("提取字幕（ASS）"))).clicked(){
                 let name=format!("{}.track{}.ass",source.path.file_stem().unwrap_or_default().to_string_lossy(),source.ordinal+1);
@@ -704,7 +704,7 @@ impl Subtitles {
                     self.extracting=true;self.error=None;self.export_result=None;
                     let source=source.clone();
                     crate::auto_subtitle::run(&mut self.export_job,ui.ctx(),move||extract_original_ass(&source,&path));
-                }ui.close_menu();
+                }ui.close();
             }
             let native=original_track_format(&source.codec);
             if ui.add_enabled(self.export_job.is_none()&&native.is_some(),egui::Button::new(tr("按原格式提取字幕"))).on_hover_text(tr("按原字幕编码复制；当前不支持无独立文字格式的字幕轨。字体附件不随字幕提取。" )).clicked(){
@@ -713,7 +713,7 @@ impl Subtitles {
                     if let Some(path)=rfd::FileDialog::new().add_filter(extension,&[extension]).set_directory(source.path.parent().unwrap_or(Path::new("."))).set_file_name(name).save_file(){
                         self.extracting=true;self.error=None;self.export_result=None;
                         crate::auto_subtitle::run(&mut self.export_job,ui.ctx(),move||extract_original_track(&source,&path));
-                    }ui.close_menu();
+                    }ui.close();
                 }
             }
         }
@@ -738,7 +738,7 @@ impl Subtitles {
                                 crate::auto_subtitle::save_new(destination,&text)
                             });
                         }
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
             });
@@ -754,7 +754,7 @@ impl Subtitles {
         if ui.button(tr("加载外挂字幕")).clicked(){
             if let Some(path)=rfd::FileDialog::new().add_filter(tr("字幕"),&["srt","ass","ssa","vtt","webvtt"]).add_filter("All files",&["*"]).pick_file(){
                 self.load_external(path,ui.ctx());
-            }ui.close_menu();
+            }ui.close();
         }
         if self.job.is_some(){ui.spinner();}
         if let Some(error)=&self.error{ui.colored_label(ui.visuals().error_fg_color,error);}

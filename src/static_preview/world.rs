@@ -60,6 +60,7 @@ impl Drop for Job {
 #[derive(Default)]
 pub(super) struct World {
     particle_playing:bool,
+    particle_seek:Option<crate::particle_preview::SeekJob>,
     particle_last:Option<Instant>,
     particle_elapsed:f32,
     particle_scene:Option<(usize,Arc<crate::render_system::scene::Scene>)>,
@@ -79,7 +80,7 @@ pub(super) struct World {
 }
 impl World {
     pub(super) fn release(&mut self) {
-        self.particle_scene=None;self.particle_last=None;self.particle_elapsed=0.0;
+        self.particle_seek=None;self.particle_scene=None;self.particle_last=None;self.particle_elapsed=0.0;
         self.job=None;
         if let Some(textures)=self.textures.take() {std::thread::spawn(move || drop(textures));}
         self.texture=None;self.frame_key=None;self.errors.clear();
@@ -99,7 +100,7 @@ impl World {
         catalog.as_ref().map(|c|Arc::as_ptr(c) as usize).hash(&mut hash);
         let key=hash.finish();
         if self.job.as_ref().is_none_or(|job|job.key!=key) {
-            self.particle_playing=true;self.particle_elapsed=0.0;self.particle_last=Some(Instant::now());self.particle_scene=None;
+            self.particle_seek=None;self.particle_playing=true;self.particle_elapsed=0.0;self.particle_last=Some(Instant::now());self.particle_scene=None;
             // Cancel the old worker while retaining the displayed frame and camera.
             self.job=None;self.status_stage=0;self.status_text=tr("正在准备预览…").into();
             *self.gpu_error.lock().unwrap()=None;
@@ -112,12 +113,9 @@ impl World {
         let shared=self.job.as_ref().unwrap().shared.clone();
         let has_particles=!shared.particles.lock().unwrap().is_empty();
         let mut particle_controls_changed=false;
-        if has_particles {ui.horizontal(|ui|{
-            ui.label(tr("粒子播放"));
-            if ui.button(tr(if self.particle_playing {"暂停"}else{"播放"})).clicked(){self.particle_playing=!self.particle_playing;particle_controls_changed=true;}
-            if ui.button(tr("重播")).clicked(){for emitter in shared.particles.lock().unwrap().iter_mut(){emitter.restart();}self.particle_elapsed=0.0;self.particle_playing=true;particle_controls_changed=true;}
-            ui.label(format!("{:.2} s",self.particle_elapsed));
-        });}
+        if let Some((time,emitters))=self.particle_seek.as_ref().and_then(|job|job.poll(ui.ctx())){
+            *shared.particles.lock().unwrap()=emitters;self.particle_elapsed=time;self.particle_seek=None;particle_controls_changed=true;
+        }
         if let Ok(status)=shared.status.try_lock() {
             self.status_stage=status.stage;
             self.status_text=match status.stage {
@@ -133,9 +131,9 @@ impl World {
         }
         let complete=!expanding && self.status_stage==3 && self.frame_key==Some(key) && self.frame.as_ref().is_some_and(|frame|frame.revision==shared.revision.load(Ordering::Relaxed));
         let ready=shared.gpu_scene.lock().unwrap().is_some() && crate::render_system::available() && self.gpu_error.lock().unwrap().is_none();
-        super::preview_path_row(ui,tr(if ready {"GPU Shader 预览"} else {"普通贴图预览（GPU Shader 未启用）"}));
+        if !has_particles {super::preview_path_row(ui,tr(if ready {"GPU Shader 预览"} else {"普通贴图预览（GPU Shader 未启用）"}));}
         let status=if expanding {tr("正在展开 Prefab…")} else if complete {tr("合成预览已完成")} else if self.status_stage==3 {tr("正在合成预览…")} else {&self.status_text};
-        if super::preview_status_row(ui,status,complete,&shared.paused,Some(&self.resource_details)) {*open=false;return None;}
+        if super::preview_status_row(ui,status,complete,&shared.paused,Some(&self.resource_details)) {self.particle_seek=None;*open=false;return None;}
         let gpu_warnings=crate::render_system::warnings();
         if !self.errors.is_empty() || !gpu_warnings.is_empty() {
             ui.colored_label(ui.visuals().warn_fg_color,format!("{}: {}",tr("部分资源缺失或暂不支持"),self.errors.len()+gpu_warnings.len()));
@@ -150,19 +148,32 @@ impl World {
         if let Some(error)=self.errors.iter().find(|e|e.starts_with("Shader GPU:")){ui.colored_label(ui.visuals().warn_fg_color,error);}
         ui.small(tr("XY 正交视图 · 滚轮缩放 · 拖动平移"));
         let (rect,response)=ui.allocate_exact_size(ui.available_size().max(Vec2::splat(1.0)),egui::Sense::click_and_drag());
+        let stats={let emitters=shared.particles.lock().unwrap();crate::particle_controls::statistics(emitters.iter().map(|e|e.particle_count()).sum())};
+        let overlay=has_particles.then(||crate::particle_controls::show(ui,rect,"world_particle_controls",self.particle_playing,self.particle_elapsed,self.particle_seek.is_some(),continuous,Some(tr(if ready{"GPU Shader 预览"}else{"普通贴图预览（GPU Shader 未启用）"})),Some(stats)));
+        let overlay_hovered=overlay.as_ref().is_some_and(|output|output.hovered);
+        if let Some(action)=overlay.and_then(|output|output.action){
+            use crate::particle_controls::Action;
+            match action{
+                Action::Toggle=>{self.particle_playing=!self.particle_playing;if self.particle_playing{for emitter in shared.particles.lock().unwrap().iter_mut(){if !emitter.is_playing(){emitter.restart();}}}},
+                Action::Restart=>{self.particle_seek=None;for emitter in shared.particles.lock().unwrap().iter_mut(){emitter.restart();}self.particle_elapsed=0.;self.particle_playing=true;},
+                Action::Stop=>{self.particle_seek=None;for emitter in shared.particles.lock().unwrap().iter_mut(){emitter.stop();}self.particle_elapsed=0.;self.particle_playing=false;},
+                Action::Seek(target)=>{self.particle_seek=None;self.particle_playing=false;self.particle_elapsed=target;self.particle_seek=Some(crate::particle_preview::SeekJob::start(shared.particles.lock().unwrap().clone(),target,ui.ctx().clone()));},
+            }
+            self.particle_last=Some(Instant::now());particle_controls_changed=true;ui.ctx().request_repaint();
+        }
         let previous_view=self.view.clone();
         let factor=(MAX_CANVAS/rect.width().max(rect.height())).min(1.0);
         self.view.size=[(rect.width()*factor).round().max(1.0) as usize,(rect.height()*factor).round().max(1.0) as usize];
-        if response.dragged() {let delta=response.drag_delta();self.view.pan[0]+=delta.x as f64/rect.width() as f64;self.view.pan[1]+=delta.y as f64/rect.height() as f64;}
-        let scroll=if response.hovered() {ui.input(|i|i.smooth_scroll_delta.y)} else {0.0};
+        if !overlay_hovered && response.dragged() {let delta=response.drag_delta();self.view.pan[0]+=delta.x as f64/rect.width() as f64;self.view.pan[1]+=delta.y as f64/rect.height() as f64;}
+        let scroll=if !overlay_hovered && response.hovered() {ui.input(|i|i.smooth_scroll_delta.y)} else {0.0};
         if scroll!=0.0 {
             let pointer=ui.input(|i|i.pointer.hover_pos()).unwrap_or(rect.center());
             zoom_at_pointer(&mut self.view,rect,pointer,scroll);
         }
         if let Some((ids,_))=focus.take() {self.view.focus=ids.into_iter().collect();self.view.pan=[0.0;2];}
         // Every input restarts the full quiet period, even at the zoom limit.
-        if response.dragged() || scroll!=0.0 || self.view!=previous_view {self.last_view_change=Some(Instant::now());}
-        let idle=!response.dragged() && self.last_view_change.is_none_or(|last|last.elapsed()>=VIEW_IDLE);
+        if (!overlay_hovered && response.dragged()) || scroll!=0.0 || self.view!=previous_view {self.last_view_change=Some(Instant::now());}
+        let idle=!(!overlay_hovered && response.dragged()) && self.last_view_change.is_none_or(|last|last.elapsed()>=VIEW_IDLE);
         let needs_refresh=self.frame.as_ref().is_none_or(|frame|needs_view_refresh(rect,&self.view,&frame.view));
         {
             let mut view=shared.view.lock().unwrap();
@@ -177,7 +188,7 @@ impl World {
             let incoming=shared.frame.try_lock().ok().and_then(|mut latest|latest.take());
             if let Some(mut frame)=incoming {
                 if frame.revision==shared.revision.load(Ordering::Relaxed) {
-                    let image=std::mem::replace(&mut frame.image,egui::ColorImage::new([0,0],Color32::TRANSPARENT));
+                    let image=std::mem::replace(&mut frame.image,egui::ColorImage::filled([0,0],Color32::TRANSPARENT));
                     if let Some(texture)=&mut self.texture {texture.set(image,egui::TextureOptions::LINEAR);} else {self.texture=Some(ui.ctx().load_texture("scene_composite",image,egui::TextureOptions::LINEAR));}
                     self.frame_key=Some(key);
                     composed_frame_changed=true;
@@ -189,7 +200,7 @@ impl World {
         let preview_active=continuous && !shared.paused.load(Ordering::Relaxed);
         let particle_now=Instant::now();let particle_dt=self.particle_last.replace(particle_now).map_or(0.0,|last|particle_now.duration_since(last).as_secs_f64().min(0.25));
         let particle_running=has_particles && self.particle_playing && preview_active && self.status_stage==3;
-        let particle_step = if has_particles && self.particle_elapsed == 0.0 && self.status_stage == 3 {
+        let particle_step = if has_particles && self.particle_playing && self.particle_elapsed == 0.0 && self.status_stage == 3 {
             1.0 / 60.0
         } else if particle_running {
             particle_dt
@@ -209,7 +220,7 @@ impl World {
         if let (Some(texture),Some(frame))=(&self.texture,&self.frame) {
             let image_rect=cached_image_rect(rect,&self.view,&frame.view);
             let size=texture.size();
-            if response.clicked() && self.frame_key==Some(key) && frame.revision==shared.revision.load(Ordering::Relaxed) {
+            if !overlay_hovered && response.clicked() && self.frame_key==Some(key) && frame.revision==shared.revision.load(Ordering::Relaxed) {
                 if let Some(pointer)=response.interact_pointer_pos().filter(|point|image_rect.contains(*point)) {
                     let uv=(pointer-image_rect.min)/image_rect.size();let x=(uv.x*size[0] as f32) as usize;let y=(uv.y*size[1] as f32) as usize;
                     if x<size[0] && y<size[1] {picked=frame.hits.get(y*size[0]+x).and_then(|id|frame.components.get(*id as usize)).cloned();}
@@ -739,7 +750,7 @@ fn gpu_scene(sprites:&[Sprite],instances:&[Instance],textures:&[Option<Arc<CpuTe
 }
 pub(crate) fn spine_preview_resources(parts:Vec<crate::spine_preview::GpuPart>,materials:&str,catalog:&HashMap<String,PathBuf>)->Result<Arc<crate::render_system::scene::Scene>,String> {
     let docs=crate::parse_unity_yaml(&format!("--- !u!114 &1\nMonoBehaviour:\n  m_GameObject: {{fileID: 3}}\n  skeletonDataAsset: {{fileID: 1}}\n--- !u!23 &2\nMeshRenderer:\n  m_GameObject: {{fileID: 3}}\n  m_Materials:\n{materials}\n"));
-    let baked=Arc::new(crate::spine_preview::Baked{image:egui::ColorImage::new([1,1],Color32::TRANSPARENT),region:Region{rect:[0.0,0.0,1.0,1.0],pivot:[0.5;2],ppu:1.0,border:[0.0;4]},approximate:false,gpu:Some(Arc::new(parts))});
+    let baked=Arc::new(crate::spine_preview::Baked{image:egui::ColorImage::filled([1,1],Color32::TRANSPARENT),region:Region{rect:[0.0,0.0,1.0,1.0],pivot:[0.5;2],ppu:1.0,border:[0.0;4]},approximate:false,gpu:Some(Arc::new(parts))});
     let path=PathBuf::from("__spine_gpu_preview");
     let sprite=Sprite{baked:Some(baked),ui:None,component:"1".into(),selectable:true,name:String::new(),path:path.clone(),id:"spine".into(),spatial:Matrix::identity(),matrix:Matrix::identity().into(),tint:Color32::WHITE,flip:[false;2],order:(0,0,0)};
     let instance=Instance{points:[[0.0,0.0];4],uv:[[0.0,0.0];4],tint:Color32::WHITE,texture:0,component:0,selectable:true};
@@ -779,7 +790,7 @@ fn compose(instances:&[Instance],textures:&[Option<Arc<CpuTexture>>],view:&View,
     for id in &view.focus {if let Some(b)=boxes.get(id) {include(&mut focused,[[b[0],b[1]],[b[2],b[3]],[b[0],b[3]],[b[2],b[1]]]);}}
     if focused.iter().all(|v|v.is_finite()) {center=[(focused[0]+focused[2])*0.5,(focused[1]+focused[3])*0.5];}
     let screen=|p:[f64;2]|[width as f64*0.5+view.pan[0]*width as f64+(p[0]-center[0])*scale,height as f64*0.5+view.pan[1]*height as f64-(p[1]-center[1])*scale];
-    let mut image=egui::ColorImage::new([width,height],Color32::TRANSPARENT);let mut hits=vec![u32::MAX;width*height];
+    let mut image=egui::ColorImage::filled([width,height],Color32::TRANSPARENT);let mut hits=vec![u32::MAX;width*height];
     for (index,instance) in instances.iter().enumerate() {
         if index%128==0 && (!shared.checkpoint() || revision!=shared.revision.load(Ordering::Relaxed)) {return None;}
         if instance.tint.a()==0 {continue;}

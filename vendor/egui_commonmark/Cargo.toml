@@ -10,10 +10,10 @@
 # See Cargo.toml.orig for the original contents.
 
 [package]
-edition = "2021"
-rust-version = "1.81"
+edition = "2024"
+rust-version = "1.95"
 name = "egui_commonmark"
-version = "0.20.0"
+version = "0.26.0"
 authors = ["Erlend Walstad"]
 build = false
 include = [
@@ -22,6 +22,7 @@ include = [
     "LICENSE-APACHE",
     "Cargo.toml",
 ]
+autolib = false
 autobins = false
 autoexamples = false
 autotests = false
@@ -44,59 +45,12 @@ features = [
     "macros",
 ]
 
-[lib]
-name = "egui_commonmark"
-path = "src/lib.rs"
-
-[dependencies.document-features]
-version = "0.2"
-optional = true
-
-[dependencies.egui]
-version = "0.31"
-default-features = false
-
-[dependencies.egui_commonmark_backend]
-version = "0.20.0"
-default-features = false
-
-[dependencies.egui_commonmark_macros]
-version = "0.20.0"
-optional = true
-default-features = false
-
-[dependencies.egui_extras]
-version = "0.31"
-default-features = false
-
-[dependencies.pulldown-cmark]
-version = "0.12"
-default-features = false
-
-[dev-dependencies.eframe]
-version = "0.31"
-features = [
-    "default_fonts",
-    "glow",
-    "wayland",
-    "x11",
-]
-default-features = false
-
-[dev-dependencies.egui_commonmark_macros]
-version = "0.20.0"
-default-features = false
-
-[dev-dependencies.image]
-version = "0.25"
-features = ["png"]
-default-features = false
-
 [features]
 better_syntax_highlighting = ["egui_commonmark_backend/better_syntax_highlighting"]
 default = [
     "load-images",
     "pulldown_cmark",
+    "regex",
 ]
 dump-macro = ["egui_commonmark_macros/dump-macro"]
 embedded_image = ["egui_commonmark_backend/embedded_image"]
@@ -111,4 +65,53 @@ nightly = [
     "egui_commonmark_macros/nightly",
 ]
 pulldown_cmark = []
+regex = ["egui_commonmark_backend/regex"]
 svg = ["egui_extras/svg"]
+
+[lib]
+name = "egui_commonmark"
+path = "src/lib.rs"
+
+[dependencies.document-features]
+version = "0.2"
+optional = true
+
+[dependencies.egui]
+version = "0.37.0"
+default-features = false
+
+[dependencies.egui_commonmark_backend]
+version = "0.26.0"
+default-features = false
+
+[dependencies.egui_commonmark_macros]
+version = "0.26.0"
+optional = true
+default-features = false
+
+[dependencies.egui_extras]
+version = "0.37.0"
+default-features = false
+
+[dependencies.pulldown-cmark]
+version = "0.13"
+default-features = false
+
+[dev-dependencies.eframe]
+version = "0.37.0"
+features = [
+    "default_fonts",
+    "glow",
+    "x11",
+    "links",
+]
+default-features = false
+
+[dev-dependencies.egui_commonmark_macros]
+version = "0.26.0"
+default-features = false
+
+[dev-dependencies.image]
+version = "0.25"
+features = ["png"]
+default-features = false

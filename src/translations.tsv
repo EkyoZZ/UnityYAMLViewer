@@ -2991,3 +2991,8 @@ Node.js 已就绪	Node.js 已就緒	Node.js is ready	Node.js は使用可能で�
 次元播放需要登录或登录授权已失效	次元播放需要登入或登入授權已失效	Ciyuan playback requires sign-in or its authorization has expired	次元の再生にはログインが必要か、認証の有効期限が切れています	Ciyuan 재생에는 로그인이 필요하거나 인증이 만료되었습니다	Ciyuan erfordert eine Anmeldung oder die Autorisierung ist abgelaufen	La lecture Ciyuan nécessite une connexion ou son autorisation a expiré
 次元播放请求被拒绝	次元播放請求被拒絕	Ciyuan rejected the playback request	次元が再生リクエストを拒否しました	Ciyuan이 재생 요청을 거부했습니다	Ciyuan hat die Wiedergabeanfrage abgelehnt	Ciyuan a refusé la demande de lecture
 共{0}集	共{0}集	{0} episodes	全{0}話	총 {0}화	{0} Folgen	{0} épisodes
+
+当前激活数量	目前啟用數量	Active particles	アクティブ粒子数	활성 파티클 수	Aktive Partikel	Particules actives
+
+UI Canvas GPU 视图 · 左键旋转 · 右键平移 · 滚轮缩放	UI Canvas GPU 視圖 · 左鍵旋轉 · 右鍵平移 · 滾輪縮放	UI Canvas GPU view · Left drag orbit · Right drag pan · Wheel zoom	UI Canvas GPU · 左ドラッグ回転 · 右ドラッグ移動 · ホイール拡縮	UI Canvas GPU · 왼쪽 회전 · 오른쪽 이동 · 휠 확대	UI Canvas GPU · Links drehen · Rechts verschieben · Mausrad zoomen	Canvas GPU · Glisser à gauche pour tourner · À droite pour déplacer · Molette pour zoomer
+UI Canvas GPU 视图 · 固定正交视角 · 拖动平移 · 滚轮缩放	UI Canvas GPU 視圖 · 固定正交視角 · 拖動平移 · 滾輪縮放	UI Canvas GPU view · Fixed orthographic · Drag pan · Wheel zoom	UI Canvas GPU · 固定正投影 · ドラッグ移動 · ホイール拡縮	UI Canvas GPU · 고정 직교 · 드래그 이동 · 휠 확대	UI Canvas GPU · Feste Orthogonalansicht · Ziehen zum Verschieben · Mausrad zoomen	Canvas GPU · Vue orthogonale fixe · Glisser pour déplacer · Molette pour zoomer

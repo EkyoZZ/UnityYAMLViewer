@@ -363,10 +363,7 @@ impl Inspector {
                             .pixels()
                             .map(|p| super::super::preview_color(p.0))
                             .collect();
-                        super::super::CanvasTexture::new(egui::ColorImage {
-                            size: [img.width() as usize, img.height() as usize],
-                            pixels,
-                        })
+                        super::super::CanvasTexture::new(egui::ColorImage::new([img.width() as usize, img.height() as usize], pixels))
                     }));
                 }
             }

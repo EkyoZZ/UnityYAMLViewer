@@ -88,7 +88,7 @@ pub(crate) fn bake(component: &str, catalog: &HashMap<String,PathBuf>, cancelled
     let width=(bounds[2]-bounds[0]).max(0.001);let height=(bounds[3]-bounds[1]).max(0.001);
     let ppu=(1024.0/width.max(height)).min(100.0/scale);
     let size=[(width*ppu).ceil().max(1.0) as usize,(height*ppu).ceil().max(1.0) as usize];
-    let mut image=egui::ColorImage{size,pixels:vec![Color32::TRANSPARENT;size[0]*size[1]]};
+    let mut image=egui::ColorImage::new(size, vec![Color32::TRANSPARENT;size[0]*size[1]]);
     let mut approximate=false;let mut gpu=Vec::new();let mut gpu_valid=true;let mut gpu_vertices=0usize;
     for mesh in meshes {
         approximate |= mesh.blend_mode!=spine38::BlendMode::Normal || mesh.dark_color.r!=0.0 || mesh.dark_color.g!=0.0 || mesh.dark_color.b!=0.0;
@@ -161,7 +161,7 @@ pub fn component_button(ui: &mut egui::Ui, text: &str,documents:&[crate::Documen
                 let skin=crate::static_preview::field(text,"initialSkinName").unwrap_or("").trim_matches('"').trim_matches('\'').to_owned();
                 ui.ctx().data_mut(|data|{data.insert_temp(egui::Id::new(("spine_skin",&path)),skin);data.insert_temp(egui::Id::new(("spine_materials",&path)),materials);data.insert_temp(egui::Id::new("spine_refresh"),path.clone());data.insert_temp(egui::Id::new("spine_window_request"),path);});
             },
-            Err(error)=>ui.ctx().data_mut(|data|data.insert_temp(egui::Id::new(("spine_reference_error",text)),error)),
+            Err(error)=>{ui.ctx().data_mut(|data|data.insert_temp(egui::Id::new(("spine_reference_error",text)),error));},
         }
         ui.ctx().request_repaint();
     }
@@ -321,7 +321,7 @@ impl Preview {
             if total > 256*1024*1024 { return Err("Spine 贴图超过 256 MiB 缓存限制".into()); }
             let image = image::open(&texture_path).map_err(|e|e.to_string())?.into_rgba8();
             let pixels = image.pixels().map(|p|texture_preview_color(p.0, true)).collect();
-            textures.insert(texture_path.clone(),ctx.load_texture(texture_path.display().to_string(),egui::ColorImage{size:[w as usize,h as usize],pixels},egui::TextureOptions::LINEAR));
+            textures.insert(texture_path.clone(),ctx.load_texture(texture_path.display().to_string(),egui::ColorImage::new([w as usize,h as usize], pixels),egui::TextureOptions::LINEAR));
             texture_pixels.insert(texture_path, image);
         }
         let data = Arc::new(if json { SkeletonJson::new(atlas).read_skeleton_data(&bytes) } else { SkeletonBinary::new(atlas).read_skeleton_data(&bytes) }.map_err(|e|e.to_string())?);
@@ -394,10 +394,7 @@ impl Preview {
                 if crate::theme::compact_toggle_switch(ui,crate::localization::tr("预乘 Alpha"),&mut self.premultiplied_alpha).changed() {
                     for (path, image) in &self.texture_pixels {
                         if let Some(texture) = self.textures.get_mut(path) {
-                            texture.set(egui::ColorImage {
-                                size: [image.width() as usize, image.height() as usize],
-                                pixels: image.pixels().map(|pixel| texture_preview_color(pixel.0, self.premultiplied_alpha)).collect(),
-                            }, egui::TextureOptions::LINEAR);
+                            texture.set(egui::ColorImage::new([image.width() as usize, image.height() as usize], image.pixels().map(|pixel| texture_preview_color(pixel.0, self.premultiplied_alpha)).collect()), egui::TextureOptions::LINEAR);
                         }
                     }
                 }

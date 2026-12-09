@@ -198,8 +198,8 @@ mod tests {
                 Some(Channel::R),
                 Some(Channel::Rgb),
             ] {
-                let frame = ctx.run(Default::default(), |ctx| {
-                    egui::CentralPanel::default()
+                let frame = crate::egui_compat::run_headless(&ctx, Default::default(), |ctx| {
+                    crate::egui_compat::CentralPanel::default()
                         .show(ctx, |ui| state.show(ui, path, channel, true));
                 });
                 let shown = frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.job.text == "Alpha Bleed"));
@@ -308,8 +308,8 @@ mod tests {
                 let mut refresh = false;
                 while state.pending.is_some() {
                     assert!(std::time::Instant::now() < deadline);
-                    let _ = ctx.run(Default::default(), |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                    let _ = crate::egui_compat::run_headless(&ctx, Default::default(), |ctx| {
+                        crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                             refresh |= state.show(ui, &path, Some(Channel::Rgb), true)
                         });
                     });

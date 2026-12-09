@@ -286,9 +286,11 @@ fn settings(ctx:&egui::Context)->WindowSettings {
     value
 }
 
-// Paint the settings after the final video opacity/rounding pass so it stays opaque.
+// Keep settings above the media and overlays. On Windows, native opacity affects the whole window.
 fn settings_popup(ui:&egui::Ui,id:egui::Id,button:&egui::Response,contents:impl FnOnce(&mut egui::Ui)){
-    if !ui.memory(|memory|memory.is_popup_open(id)){return;}
+    if !egui::Popup::is_id_open(ui.ctx(), id){return;}
+    // This custom tooltip layer owns popup painting, so renew its memory state.
+    egui::Popup::open_id(ui.ctx(), id);
     let response=egui::Area::new(id).kind(egui::UiKind::Popup).order(egui::Order::Tooltip)
         .fixed_pos(button.rect.left_bottom()).default_width(120.0).constrain(true)
         .show(ui.ctx(),|ui|{
@@ -297,7 +299,7 @@ fn settings_popup(ui:&egui::Ui,id:egui::Id,button:&egui::Response,contents:impl 
             });
         });
     if ui.input(|input|input.key_pressed(egui::Key::Escape)) || (button.clicked_elsewhere()&&response.response.clicked_elsewhere()) {
-        ui.memory_mut(|memory|memory.close_popup());
+        egui::Popup::close_all(ui.ctx());
     }
 }
 
@@ -361,7 +363,8 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                 ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
             }
             }
-            if !visible {
+            let popup=ui.id().with("settings_popup");
+            if !visible && !egui::Popup::is_id_open(ui.ctx(),popup) {
                 return false;
             }
             if !passthrough {
@@ -374,8 +377,7 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
             for y in [r.center().y-4.0,r.center().y,r.center().y+4.0] {
                 ui.painter().line_segment([egui::pos2(r.left(),y),egui::pos2(r.right(),y)],egui::Stroke::new(1.5_f32,egui::Color32::WHITE));
             }
-            let popup=ui.id().with("settings_popup");
-            if menu.clicked(){ui.memory_mut(|memory|memory.toggle_popup(popup));set_capture(ctx,false);}
+            if menu.clicked(){egui::Popup::toggle_id(ui.ctx(), popup);set_capture(ctx,false);}
             ctx.data_mut(|data|{data.remove::<egui::Rect>(scoped("floating_media_settings_rect"));});
             settings_popup(ui,popup,&menu,|ui|{
                 let mut value=settings(ctx);
@@ -403,7 +405,7 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                 });
                 if let Some(binding)=capture_binding(ctx){value.boss_hotkey=binding;}
                 let passthrough_changed=old.passthrough!=value.passthrough;
-                if passthrough_changed {ui.memory_mut(|memory|memory.close_popup());set_capture(ctx,false);}
+                if passthrough_changed {egui::Popup::close_all(ui.ctx());set_capture(ctx,false);}
                 if old!=value {
                     let error=WindowSettings::path().and_then(|path|value.save_to(&path)).err();
                     if let Some(error)=&error{crate::error_log::error("video/settings/save",error);}
@@ -418,7 +420,7 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                 }
                 ctx.data_mut(|data|{if passthrough_changed{data.remove::<egui::Rect>(scoped("floating_media_settings_rect"));}else{data.insert_temp(scoped("floating_media_settings_rect"),ui.min_rect().expand(8.0));}});
             });
-            if !ui.memory(|memory|memory.is_popup_open(popup)) && capture_active(ctx) { set_capture(ctx,false); }
+            if !egui::Popup::is_id_open(ui.ctx(), popup) && capture_active(ctx) { set_capture(ctx,false); }
             if !passthrough {
             let galley = egui::WidgetText::from(title).into_galley(
                 ui,
@@ -470,7 +472,7 @@ fn initial_size(video: Option<egui::Vec2>, monitor: egui::Vec2) -> egui::Vec2 {
     let scale = (maximum.x / preferred.x)
         .min(maximum.y / preferred.y)
         .min(1.0);
-    (preferred * scale + egui::Vec2::splat(24.0)).round()
+    (preferred * scale + egui::Vec2::splat(if cfg!(windows) { 0.0 } else { 24.0 })).round()
 }
 
 pub(crate) fn show(
@@ -509,19 +511,21 @@ pub(crate) fn show(
     let mut builder = egui::ViewportBuilder::default()
         .with_title(&native_title)
         .with_decorations(false)
-        .with_transparent(true)
+        .with_transparent(!cfg!(windows))
         .with_resizable(true)
         .with_window_level(if settings(ctx).topmost {egui::WindowLevel::AlwaysOnTop}else{egui::WindowLevel::Normal})
         .with_inner_size(placement.size)
         .with_min_inner_size(placement.size.min(egui::vec2(300.0, 200.0)));
     if let Some(position)=placement.position {builder=builder.with_position(position);}
-    ctx.show_viewport_immediate(viewport(), builder, |child, class| {
+    ctx.show_viewport_immediate(viewport(), builder, |viewport_ui, class| {
+            let viewport_context=viewport_ui.ctx().clone();
+            let child=&viewport_context;
         if child.input(|input|input.focused){child.data_mut(|data|data.insert_temp(owner_id(),path.to_owned()));}
         #[cfg(not(windows))]
         if hotkey::poll(child,settings(child).boss_hotkey,capture_active(child)) {toggle_boss(child);}
-        if class == egui::ViewportClass::Embedded {
+        if class == egui::ViewportClass::EmbeddedWindow {
             // The desktop backend supports native viewports. Retain an escape route on other backends.
-            egui::Window::new(crate::localization::tr("独立窗口播放")).show(child, |ui| {
+            egui::Window::new(crate::localization::tr("独立窗口播放")).show(&mut *viewport_ui, |ui| {
                 return_button(ui);
                 render(ui);
             });
@@ -554,7 +558,7 @@ pub(crate) fn show(
                 child.data_mut(|data|data.insert_temp(scoped("floating_media_geometry"),geometry));
             }
         }
-        let frame = if is_fullscreen(child) {
+        let frame = if is_fullscreen(child) || cfg!(windows) {
             egui::Frame::NONE.fill(egui::Color32::BLACK)
         } else {
             egui::Frame::NONE
@@ -563,9 +567,9 @@ pub(crate) fn show(
                 .inner_margin(0.0)
                 .corner_radius(12.0)
         };
-        egui::CentralPanel::default()
+        crate::egui_compat::CentralPanel::default()
             .frame(frame)
-            .show(child, |ui| {
+            .show(&mut *viewport_ui, |ui| {
                 ui.visuals_mut().clone_from(&egui::Visuals::dark());
                 if !is_fullscreen(child) {
                     ui.painter()
@@ -573,10 +577,10 @@ pub(crate) fn show(
                 }
                 ui.push_id(viewport(),|ui|{set_source(child,path);render(ui);});
             });
-        let bounds = if is_fullscreen(child) {
-            child.screen_rect()
+        let bounds = if is_fullscreen(child) || cfg!(windows) {
+            child.content_rect()
         } else {
-            child.screen_rect().shrink(12.0)
+            child.content_rect().shrink(12.0)
         };
         if !is_fullscreen(child)
             && title_bar(child, bounds, title, settings(child).passthrough_active() || fullscreen_controls_visible(child))
@@ -587,6 +591,8 @@ pub(crate) fn show(
         if !is_fullscreen(child) {
             // Keep resize hit regions above transport controls, including both bottom corners.
             resize_edges(child, bounds);
+            #[cfg(not(windows))]
+            {
             let layer=egui::LayerId::new(
                 egui::Order::Foreground,
                 scoped("floating_media_rounding"),
@@ -596,6 +602,7 @@ pub(crate) fn show(
             painter.add(crate::render_system::video::rounded_clip_callback(
                 bounds, 12.0, settings(child).opacity / 100.0,
             ));
+            }
         }
     });
     // Consume the transition once, after the native player has been created.
@@ -631,7 +638,7 @@ fn update_mouse_passthrough(ctx:&egui::Context,bounds:egui::Rect,title:&str){
         // Native cursor polling still works while winit no longer receives pointer events.
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
     }
-    maintain_layered_alpha(title);
+    maintain_layered_alpha(title, settings(ctx).opacity, is_fullscreen(ctx));
 }
 
 #[cfg(windows)]
@@ -648,12 +655,18 @@ fn native_cursor(ctx:&egui::Context)->Option<egui::Pos2>{ctx.input(|input|input.
 
 // Windows requires layered alpha initialization when winit enables passthrough.
 #[cfg(windows)]
-fn maintain_layered_alpha(title:&str){
+fn maintain_layered_alpha(title:&str,opacity:f32,fullscreen:bool){
+    #[repr(C)] struct Margins { left:i32,right:i32,top:i32,bottom:i32 }
+    #[link(name="dwmapi")] unsafe extern "system" {
+        fn DwmSetWindowAttribute(window:*mut std::ffi::c_void,attribute:u32,value:*const i32,size:u32)->i32;
+        fn DwmExtendFrameIntoClientArea(window:*mut std::ffi::c_void,margins:*const Margins)->i32;
+    }
     use std::ffi::c_void;
     #[link(name="user32")] unsafe extern "system" {
         fn FindWindowW(class:*const u16,title:*const u16)->*mut c_void;
         fn GetWindowThreadProcessId(window:*mut c_void,pid:*mut u32)->u32;
         fn GetWindowLongPtrW(window:*mut c_void,index:i32)->isize;
+        fn SetWindowLongPtrW(window:*mut c_void,index:i32,value:isize)->isize;
         fn GetLayeredWindowAttributes(window:*mut c_void,key:*mut u32,alpha:*mut u8,flags:*mut u32)->i32;
         fn SetLayeredWindowAttributes(window:*mut c_void,key:u32,alpha:u8,flags:u32)->i32;
     }
@@ -662,15 +675,24 @@ fn maintain_layered_alpha(title:&str){
         let window=FindWindowW(std::ptr::null(),title.as_ptr());
         if window.is_null(){return;}
         let mut pid=0;GetWindowThreadProcessId(window,&mut pid);
-        if pid!=std::process::id()||GetWindowLongPtrW(window,-20)&0x80000==0{return;}
+        if pid!=std::process::id(){return;}
+        // Let DWM clip the full rectangular client surface and draw its outer shadow.
+        let corner=if fullscreen {1} else {2};
+        DwmSetWindowAttribute(window,33,&corner,4);
+        let edge=if fullscreen {0} else {1};
+        DwmExtendFrameIntoClientArea(window,&Margins{left:edge,right:edge,top:edge,bottom:edge});
+        let target=if fullscreen {255} else {(opacity.clamp(20.0,100.0)*2.55).round() as u8};
+        let style=GetWindowLongPtrW(window,-20);
+        if target<255 && style&0x80000==0 {SetWindowLongPtrW(window,-20,style|0x80000);}
+        if target==255 && style&0x80000==0{return;}
         let(mut key,mut alpha,mut flags)=(0,0,0);
-        if GetLayeredWindowAttributes(window,&mut key,&mut alpha,&mut flags)==0||alpha!=255||flags!=2{
-            SetLayeredWindowAttributes(window,0,255,2);
+        if GetLayeredWindowAttributes(window,&mut key,&mut alpha,&mut flags)==0||alpha!=target||flags!=2{
+            SetLayeredWindowAttributes(window,0,target,2);
         }
     }
 }
 #[cfg(not(windows))]
-fn maintain_layered_alpha(_title:&str){}
+fn maintain_layered_alpha(_title:&str,_opacity:f32,_fullscreen:bool){}
 
 fn resize_edges(ctx: &egui::Context, r: egui::Rect) {
     use egui::ResizeDirection::*;
@@ -757,22 +779,22 @@ mod tests {
         let ctx=egui::Context::default();let _view=ViewScope::new(egui::ViewportId::ROOT);
         ctx.data_mut(|data|data.insert_temp(scoped("floating_media_settings"),WindowSettings{topmost:true,passthrough:true,..Default::default()}));
         for pos in [egui::pos2(25.0,25.0),egui::pos2(475.0,25.0)] {
-            let _=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(500.0,300.0))),events:vec![egui::Event::PointerMoved(pos)],..Default::default()},|ctx|{
+            let _=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(500.0,300.0))),events:vec![egui::Event::PointerMoved(pos)],..Default::default()},|ctx|{
                 keep_controls_visible(ctx);assert!(controls_locked(ctx));assert!(!fullscreen_controls_visible(ctx));
             });
         }
         ctx.data_mut(|data|data.insert_temp(scoped("floating_media_settings"),WindowSettings{topmost:true,passthrough:false,..Default::default()}));
-        let _=ctx.run(egui::RawInput{events:vec![egui::Event::PointerMoved(egui::pos2(25.0,25.0))],..Default::default()},|ctx|{assert!(!controls_locked(ctx));assert!(fullscreen_controls_visible(ctx));});
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput{events:vec![egui::Event::PointerMoved(egui::pos2(25.0,25.0))],..Default::default()},|ctx|{assert!(!controls_locked(ctx));assert!(fullscreen_controls_visible(ctx));});
     }
     #[test]
     fn shared_boss_hides_all_windows_and_restores_individual_resume_states(){
         let ctx=egui::Context::default();let a=PathBuf::from("a.mp4");let b=PathBuf::from("b.mp4");
         attach(&ctx,a.clone());attach(&ctx,b.clone());
-        let _=ctx.run(egui::RawInput::default(),|ctx|{set_fullscreen_for(ctx,viewport_for(&a),true);toggle_boss(ctx);});
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput::default(),|ctx|{set_fullscreen_for(ctx,viewport_for(&a),true);toggle_boss(ctx);});
         let mut hidden=Vec::new();while let Some(event)=take_boss_action(&ctx){assert!(event.1);hidden.push(event.0);}
         assert_eq!(hidden.len(),2);assert!(hidden.contains(&a)&&hidden.contains(&b));
         boss_resume_state(&ctx,&a,true);boss_resume_state(&ctx,&b,false);
-        let _=ctx.run(egui::RawInput::default(),toggle_boss);
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput::default(),toggle_boss);
         let mut restored=Vec::new();while let Some(event)=take_boss_action(&ctx){assert!(!event.1);restored.push(event);}
         assert!(restored.contains(&(a.clone(),false,true)));assert!(restored.contains(&(b.clone(),false,false)));
         assert!(ctx.data(|data|data.get_temp::<bool>(egui::Id::new(("media_fullscreen",viewport_for(&a))))).unwrap());
@@ -792,7 +814,7 @@ mod tests {
         assert!(!contains(&ctx,&path));
         assert_eq!(take_return(&ctx),Some(path.clone()));
         attach(&ctx,path.clone());
-        let _=ctx.run(egui::RawInput::default(),|ctx|show(ctx,&path,"Remember window",Some(egui::vec2(1920.0,1080.0)),|_|{}));
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput::default(),|ctx|show(ctx,&path,"Remember window",Some(egui::vec2(1920.0,1080.0)),|_|{}));
         let _scope=ViewScope::new(id);
         let placement=ctx.data(|data|data.get_temp::<Placement>(scoped("floating_media_placement"))).unwrap();
         assert_eq!(placement.position,Some(egui::pos2(140.0,220.0)));
@@ -807,7 +829,7 @@ mod tests {
         let geometry=Geometry{position:egui::pos2(100.0,200.0),size:egui::vec2(640.0,360.0)};
         ctx.data_mut(|data|data.insert_temp(egui::Id::new(("floating_media_geometry",av)),geometry));
         ctx.set_embed_viewports(false);
-        let output=ctx.run(egui::RawInput::default(),|ctx| {
+        let output=crate::egui_compat::run_headless(&ctx, egui::RawInput::default(),|ctx| {
             ctx.show_viewport_deferred(av,egui::ViewportBuilder::default(),|_,_|{});
             ctx.show_viewport_deferred(bv,egui::ViewportBuilder::default(),|_,_|{});
             set_fullscreen_for(ctx,av,true);
@@ -872,7 +894,7 @@ mod tests {
         let ctx=egui::Context::default();
         ctx.data_mut(|data|data.insert_temp(scoped("floating_media_settings"),WindowSettings{topmost:true,passthrough:true,..Default::default()}));
         let bounds=egui::Rect::from_min_size(egui::pos2(12.0,12.0),egui::vec2(616.0,336.0));
-        let frame=|events|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(640.0,360.0))),events,..Default::default()},|ctx|{assert!(!title_bar(ctx,bounds,"Sample video.mp4",true));});
+        let frame=|events|crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(640.0,360.0))),events,..Default::default()},|ctx|{assert!(!title_bar(ctx,bounds,"Sample video.mp4",true));});
         frame(vec![]);
         let output=frame(vec![]);
         assert_eq!(output.shapes.iter().filter(|shape|matches!(shape.shape,egui::Shape::LineSegment{..})).count(),5);
@@ -883,15 +905,15 @@ mod tests {
         frame(vec![egui::Event::PointerMoved(start)]);
         frame(vec![button(start,true)]);
         frame(vec![button(start,false)]);
-        assert!(ctx.memory(|memory|memory.any_popup_open()),"Click opens settings");
-        ctx.memory_mut(|memory|memory.close_popup());
+        assert!(egui::Popup::is_any_open(&ctx),"Click opens settings");
+        egui::Popup::close_all(&ctx);
         frame(vec![]);
         frame(vec![button(start,true)]);
         let end=start+egui::vec2(40.0,0.0);
         let moved=frame(vec![egui::Event::PointerMoved(end)]);
         assert!(moved.viewport_output.values().any(|viewport|viewport.commands.iter().any(|command|matches!(command,egui::ViewportCommand::StartDrag))),"Dragging the menu initiates native movement");
         frame(vec![button(end,false)]);
-        assert!(!ctx.memory(|memory|memory.any_popup_open()),"Drag must not open settings");
+        assert!(!egui::Popup::is_any_open(&ctx),"Drag must not open settings");
     }
 
     #[test]
@@ -918,7 +940,7 @@ mod tests {
         let bounds=egui::Rect::from_min_size(egui::pos2(12.0,12.0),egui::vec2(616.0,336.0));
         let frame=|events|{
             let mut closed=false;
-            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(640.0,360.0))),events,..Default::default()},|ctx|{ctx.set_cursor_icon(egui::CursorIcon::None);closed=title_bar(ctx,bounds,"Sample video.mp4",true);});
+            let output=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(640.0,360.0))),events,..Default::default()},|ctx|{ctx.set_cursor_icon(egui::CursorIcon::None);closed=title_bar(ctx,bounds,"Sample video.mp4",true);});
             (closed,output)
         };
         frame(vec![]); frame(vec![]);
@@ -938,7 +960,7 @@ mod tests {
         assert_eq!(WindowSettings::default().boss_hotkey.label(),"Ctrl+Q");
         let frame=|key,modifiers|{
             let mut binding=None;
-            let _ = ctx.run(egui::RawInput{modifiers,events:vec![egui::Event::Key{key,physical_key:None,pressed:true,repeat:false,modifiers}],..Default::default()},|ctx|{binding=capture_binding(ctx);}); binding
+            let _ = crate::egui_compat::run_headless(&ctx, egui::RawInput{events:vec![egui::Event::ModifiersChanged(modifiers),egui::Event::Key{key,physical_key:None,pressed:true,repeat:false,modifiers}],..Default::default()},|ctx|{binding=capture_binding(ctx);}); binding
         };
         set_capture(&ctx,true);
         assert!(frame(egui::Key::Q,egui::Modifiers::NONE).is_none()); assert!(capture_active(&ctx));
@@ -952,10 +974,10 @@ mod tests {
     fn boss_toggle_retains_owner_and_geometry_and_does_not_close(){
         let ctx=egui::Context::default();let path=PathBuf::from("movie.mp4");let _scope=ViewScope::new(viewport_for(&path));attach(&ctx,path.clone());
         ctx.data_mut(|data|{data.insert_temp(owner_id(),path.clone());data.insert_temp(scoped("floating_media_geometry"),Geometry{position:egui::pos2(100.0,200.0),size:egui::vec2(640.0,360.0)});});
-        let _=ctx.run(egui::RawInput::default(),|ctx|toggle_boss(ctx));
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput::default(),|ctx|toggle_boss(ctx));
         assert!(boss_hidden(&ctx));assert_eq!(owner(&ctx),Some(path.clone()));assert_eq!(take_boss_action(&ctx),Some((path.clone(),true,false)));assert!(take_pause(&ctx).is_none());
         boss_resume_state(&ctx,&path,true);
-        let _=ctx.run(egui::RawInput::default(),|ctx|toggle_boss(ctx));
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput::default(),|ctx|toggle_boss(ctx));
         assert!(!boss_hidden(&ctx));assert_eq!(owner(&ctx),Some(path.clone()));assert_eq!(take_boss_action(&ctx),Some((path,false,true)));
         let geometry=ctx.data(|data|data.get_temp::<Geometry>(scoped("floating_media_geometry"))).unwrap();assert_eq!(geometry.position,egui::pos2(100.0,200.0));assert_eq!(geometry.size,egui::vec2(640.0,360.0));
     }
@@ -972,7 +994,7 @@ mod tests {
         let landscape = initial_size(Some(egui::vec2(1920.0, 1080.0)), monitor);
         let portrait = initial_size(Some(egui::vec2(1080.0, 1920.0)), monitor);
         for (size, ratio) in [(landscape, 16.0 / 9.0), (portrait, 9.0 / 16.0)] {
-            let body = size - egui::Vec2::splat(24.0);
+            let body = size - egui::Vec2::splat(if cfg!(windows) {0.0} else {24.0});
             assert!((body.x / body.y - ratio).abs() < 0.01);
             assert!(size.x >= 250.0 && size.y >= 250.0 && size.x <= 664.0 && size.y <= 624.0);
         }
@@ -987,10 +1009,12 @@ mod tests {
     #[test]
     fn close_stays_clickable_after_title_drag_without_starting_another_drag() {
         let ctx = egui::Context::default();
+        // Isolate drag behavior from the saved user passthrough setting.
+        ctx.data_mut(|data|data.insert_temp(scoped("floating_media_settings"),WindowSettings::default()));
         let bounds = egui::Rect::from_min_size(egui::pos2(12.0, 12.0), egui::vec2(616.0, 336.0));
         let frame = |events: Vec<egui::Event>| {
             let mut closed = false;
-            let output = ctx.run(
+            let output = crate::egui_compat::run_headless(&ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,

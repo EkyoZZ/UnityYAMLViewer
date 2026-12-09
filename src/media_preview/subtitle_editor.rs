@@ -490,7 +490,7 @@ impl Editor {
             ui.add_enabled_ui(!busy,|ui|{
                 self.toolbar(ui,reserved);
                 if !busy&&(self.save_job.is_some()||self.confirm||self.conversion.is_some()){return;}
-                if !busy&&ui.input(|i|i.focused)&&!ui.memory(|m|m.any_popup_open()){
+                if !busy&&ui.input(|i|i.focused)&&!egui::Popup::is_any_open(ui.ctx()){
                     if ui.input_mut(|i|i.consume_key(egui::Modifiers::CTRL,egui::Key::S)){self.save(self.path.clone(),reserved);}
                     if !super::text_input_active(ui.ctx()){
                         if ui.input_mut(|i|i.consume_key(egui::Modifiers::CTRL,egui::Key::Z)){self.undo(false);}
@@ -572,7 +572,7 @@ impl Editor {
             let preferred = ((ui.available_height() - 35.0).max(1.0) * w as f32 / h.max(1) as f32
                 + 2.0)
                 .clamp(minimum, maximum);
-            egui::SidePanel::left("subtitle_portrait_video")
+            crate::egui_compat::Panel::left("subtitle_portrait_video")
                 .frame(egui::Frame::NONE.inner_margin(egui::Margin {
                     left: 0,
                     right: 2,
@@ -599,12 +599,12 @@ impl Editor {
             },
             |ui| {
                 let lower = (ui.available_height() * 0.40).clamp(160.0, 320.0);
-                egui::TopBottomPanel::bottom("subtitle_rows")
+                crate::egui_compat::Panel::bottom("subtitle_rows")
                     .resizable(true)
                     .default_height(lower)
                     .height_range(120.0..=500.0)
                     .show_inside(ui, |ui| self.list(ui));
-                egui::TopBottomPanel::bottom("subtitle_timeline")
+                crate::egui_compat::Panel::bottom("subtitle_timeline")
                     .resizable(true)
                     .default_height(165.0)
                     .height_range(110.0..=320.0)
@@ -612,13 +612,13 @@ impl Editor {
                 if portrait {
                     // Clip properties to the space left by the bottom panels;
                     // a ScrollArea alone permits painting beyond its viewport margin.
-                    egui::CentralPanel::default()
+                    crate::egui_compat::CentralPanel::default()
                         .frame(egui::Frame::side_top_panel(ui.style()))
                         .show_inside(ui, |ui| {
                             self.properties_panel(ui);
                         });
                 } else {
-                    egui::SidePanel::right("subtitle_properties")
+                    crate::egui_compat::Panel::right("subtitle_properties")
                         .frame(egui::Frame::side_top_panel(ui.style()))
                         .resizable(true)
                         .default_width(340.0)
@@ -636,13 +636,13 @@ impl Editor {
             .active
             .and_then(|i| self.doc.cue(i))
             .map(|record| (record.start(), record.end()));
-        egui::TopBottomPanel::bottom("subtitle_playback_controls")
+        crate::egui_compat::Panel::bottom("subtitle_playback_controls")
             .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 2)))
             .exact_height(35.0)
             .show_inside(ui, |ui| {
                 self.player.subtitle_playback_controls(ui, &self.video, cue);
             });
-        egui::CentralPanel::default()
+        crate::egui_compat::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show_inside(ui, |ui| {
                 egui::ScrollArea::vertical()
@@ -1484,7 +1484,7 @@ impl Editor {
         if ui.is_enabled()
             && ui.input(|i| i.focused)
             && !super::text_input_active(ui.ctx())
-            && !ui.memory(|m| m.any_popup_open())
+            && !egui::Popup::is_any_open(ui.ctx())
         {
             let steps = ui.input_mut(|i| {
                 i.count_and_consume_key(egui::Modifiers::CTRL, egui::Key::ArrowRight) as isize
@@ -1898,7 +1898,7 @@ fn timeline_navigation(
     let maximum = duration - span;
     *offset = offset.clamp(0.0, maximum);
     Some(
-        egui::TopBottomPanel::bottom("subtitle_timeline_navigation")
+        crate::egui_compat::Panel::bottom("subtitle_timeline_navigation")
             .exact_height(26.0)
             .resizable(false)
             .show_separator_line(false)
@@ -2226,7 +2226,7 @@ impl Preview {
         }
         let mut toggle = false;
         let mut step = 0isize;
-        egui::TopBottomPanel::bottom("subtitle_transport")
+        crate::egui_compat::Panel::bottom("subtitle_transport")
             .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 2)))
             .exact_height(35.0)
             .show_inside(ui, |ui| {
@@ -2266,7 +2266,7 @@ impl Preview {
                                 .clicked()
                             {
                                 self.selected_audio = Some(track.index);
-                                ui.close_menu();
+                                ui.close();
                             }
                         }
                     });
@@ -2317,7 +2317,7 @@ impl Preview {
         }
         if ui.is_enabled()
             && !super::text_input_active(ui.ctx())
-            && !ui.memory(|m| m.any_popup_open())
+            && !egui::Popup::is_any_open(ui.ctx())
             && ui.input(|i| i.focused)
         {
             toggle |= ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space));
@@ -2372,7 +2372,7 @@ mod tests {
         for height in [85.0, 110.0, 165.0] {
             let ctx = egui::Context::default();
             let mut geometry = None;
-            let _ = ctx.run(
+            let _ = crate::egui_compat::run_headless(&ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -2381,7 +2381,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default()
+                    crate::egui_compat::CentralPanel::default()
                         .frame(egui::Frame::NONE)
                         .show(ctx, |ui| {
                             ui.label("Timeline");

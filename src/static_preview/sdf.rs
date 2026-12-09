@@ -28,31 +28,21 @@ impl Atlas {
             }
         }
     }
-    pub(super) fn paint(&mut self,ctx:&egui::Context,painter:&egui::Painter,galley:&egui::Galley,origin:Pos2,angle:f32,width:f32,offset:Vec2,color:Color32) {
+    pub(super) fn paint(&mut self,ctx:&egui::Context,painter:&egui::Painter,galley:&egui::Galley,origin:Pos2,angle:f32,width:f32,offset:Vec2,color:Color32,project:&impl Fn(Pos2)->Pos2) {
         if color.a()==0 || width<=0.0 {return;}
         if self.sender.is_none() {let (sender,receiver)=mpsc::channel();self.sender=Some(sender);self.receiver=Some(receiver);}
-        // Rasterize used characters at a stable reference size, independent of preview zoom.
-        let mut reference_uv=HashMap::new();
-        for row in &galley.rows {for glyph in &row.glyphs {
-            let family=galley.job.sections[glyph.section_index as usize].format.font_id.family.clone();
-            reference_uv.entry((glyph.chr,family.clone())).or_insert_with(|| {
-                ctx.fonts(|fonts|fonts.layout_no_wrap(glyph.chr.to_string(),egui::FontId::new(64.0,family),Color32::WHITE))
-                    .rows.first().and_then(|row|row.glyphs.first()).map(|g|g.uv_rect).unwrap_or_default()
-            });
-        }}
-        let source=ctx.fonts(|fonts|fonts.texture_atlas());
-        let atlas=source.lock();let image=atlas.image();
+        // Read coverage from the public color atlas; glyphs may be shaped clusters.
+        let image=ctx.fonts(|fonts|fonts.image());
         let mut requests=Vec::new();let mut meshes:HashMap<usize,egui::Mesh>=HashMap::new();
         let rotate=|v:Vec2|egui::vec2(v.x*angle.cos()-v.y*angle.sin(),v.x*angle.sin()+v.y*angle.cos());
         for row in &galley.rows {for glyph in &row.glyphs {
             let uv=glyph.uv_rect;if uv.is_nothing() {continue;}
-            let family=galley.job.sections[glyph.section_index as usize].format.font_id.family.clone();
-            let source_uv=reference_uv[&(glyph.chr,family)];if source_uv.is_nothing() {continue;}
+            let source_uv=uv;if source_uv.is_nothing() {continue;}
             let w=(source_uv.max[0]-source_uv.min[0]) as usize;let h=(source_uv.max[1]-source_uv.min[1]) as usize;
             if w+2*PAD>SIDE || h+2*PAD>SIDE {continue;}
             let mut coverage=Vec::with_capacity(w*h);
             for y in source_uv.min[1] as usize..source_uv.max[1] as usize {
-                for x in source_uv.min[0] as usize..source_uv.max[0] as usize {coverage.push((image.pixels[y*image.size[0]+x].clamp(0.0,1.0)*255.0).round() as u8);}
+                for x in source_uv.min[0] as usize..source_uv.max[0] as usize {coverage.push(image.pixels[y*image.size[0]+x].a());}
             }
             let mut hash=std::collections::hash_map::DefaultHasher::new();w.hash(&mut hash);h.hash(&mut hash);coverage.hash(&mut hash);let key=hash.finish();
             if !self.fields.contains_key(&key) {
@@ -72,7 +62,7 @@ impl Atlas {
                     let alpha=((radius as f32/4.0-distance+0.5).clamp(0.0,1.0)*255.0).round() as u8;
                     Color32::from_rgba_premultiplied(alpha,alpha,alpha,alpha)
                 }).collect();
-                if let Some(tile)=self.insert(ctx,egui::ColorImage{size,pixels}) {self.tiles.insert(tile_key,tile);} else {continue;}
+                if let Some(tile)=self.insert(ctx,egui::ColorImage::new(size, pixels)) {self.tiles.insert(tile_key,tile);} else {continue;}
             }
             let tile=&self.tiles[&tile_key];
             let padding=egui::vec2(PAD as f32*uv.size.x/w as f32,PAD as f32*uv.size.y/h as f32);
@@ -82,10 +72,9 @@ impl Atlas {
             let tex=[tile.rect.left_top(),tile.rect.right_top(),tile.rect.right_bottom(),tile.rect.left_bottom()];
             let mesh=meshes.entry(tile.page).or_insert_with(||egui::Mesh::with_texture(self.pages[tile.page].texture.id()));
             let base=mesh.vertices.len() as u32;
-            for i in 0..4 {mesh.vertices.push(egui::epaint::Vertex{pos:origin+rotate(corners[i].to_vec2())+offset,uv:tex[i],color});}
+            for i in 0..4 {mesh.vertices.push(egui::epaint::Vertex{pos:project(origin+rotate(corners[i].to_vec2())+offset),uv:tex[i],color});}
             mesh.indices.extend([base,base+1,base+2,base,base+2,base+3]);
         }}
-        drop(atlas);
         if !requests.is_empty() {
             let sender=self.sender.as_ref().unwrap().clone();let ctx=ctx.clone();
             std::thread::spawn(move || {for (key,size,coverage) in requests {
@@ -100,7 +89,7 @@ impl Atlas {
         for index in 0..=self.pages.len() {
             if index==self.pages.len() {
                 if self.pages.len()>=MAX_PAGES {return None;}
-                let texture=ctx.load_texture("preview_sdf_outline_atlas",egui::ColorImage::new([SIDE,SIDE],Color32::TRANSPARENT),egui::TextureOptions::LINEAR);
+                let texture=ctx.load_texture("preview_sdf_outline_atlas",egui::ColorImage::filled([SIDE,SIDE],Color32::TRANSPARENT),egui::TextureOptions::LINEAR);
                 self.pages.push(Page{texture,x:0,y:0,row:0});
             }
             let page=&mut self.pages[index];

@@ -1219,7 +1219,7 @@ impl Setup {
                         }
                         response.context_menu(|ui| {
                             if ui.button(tr("替换")).clicked() {
-                                ui.close_menu();
+                                ui.close();
                                 if let Some(next) = self.dialog("FBX", &["fbx"]).pick_file() {
                                     self.add_action(next, Some(&path));
                                 }

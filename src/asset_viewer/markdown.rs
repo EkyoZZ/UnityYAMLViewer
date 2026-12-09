@@ -140,6 +140,33 @@ fn powershell_layout(ui:&egui::Ui,text:&str)->egui::text::LayoutJob{
     }
     job.append(&text[end..],0.0,egui::TextFormat::simple(font,ui.visuals().text_color()));job
 }
+// Draw one underline per visual row, below all glyph ink. Per-glyph TextFormat
+// underlining uses each fallback face's logical bottom, which steps at emoji.
+fn inline_link(ui:&mut egui::Ui,label:String,href:String)->egui::Response {
+    let color=crate::theme::BLUE;
+    let (position,galley,response)=egui::Label::new(egui::RichText::new(label).color(color))
+        .sense(egui::Sense::click()).layout_in_ui(ui);
+    response.widget_info(||egui::WidgetInfo::labeled(egui::Role::Link,ui.is_enabled(),galley.text()));
+    if ui.is_rect_visible(response.rect) {
+        let stroke=egui::Stroke::new(1.0/ui.pixels_per_point(),color);
+        let lines=galley.rows.iter().filter(|row|row.visuals.mesh_bounds.is_positive()).map(|row| {
+            let rect=row.rect_without_leading_space().translate(position.to_vec2());
+            let bottom=position.y+row.pos.y+row.visuals.mesh_bounds.bottom();
+            let y=bottom+2.0/ui.pixels_per_point()+stroke.width*0.5;
+            [egui::pos2(rect.left(),y),egui::pos2(rect.right(),y)]
+        }).collect::<Vec<_>>();
+        if ui.style().interaction.selectable_labels {
+            egui::text_selection::LabelSelectionState::label_text_selection(ui,&response,position,galley,color,egui::Stroke::NONE);
+        } else {
+            ui.painter().galley(position,galley,color);
+        }
+        for line in lines {ui.painter().line_segment(line,stroke);}
+        if response.hovered(){ui.set_cursor_icon(egui::CursorIcon::PointingHand);}
+    }
+    if response.clicked_with_open_in_background(){ui.open_url(egui::OpenUrl{url:href.clone(),new_tab:true});}
+    else if response.clicked(){ui.open_url(egui::OpenUrl{url:href.clone(),new_tab:false});}
+    if ui.style().url_in_tooltip {response.on_hover_text(href)}else{response}
+}
 fn inline_image(ui:&mut egui::Ui,value:&str){
     let tags=regex::Regex::new(r"(?s)<uyv-(image|link|code)\b[^>]*>").unwrap();
     for (index,captures) in tags.captures_iter(value).enumerate(){
@@ -154,13 +181,14 @@ fn inline_image(ui:&mut egui::Ui,value:&str){
                 }
             },
             "link"=>if let (Some(label),Some(href))=(attribute(tag,"label"),attribute(tag,"href")){
-                ui.hyperlink_to(egui::RichText::new(label).color(crate::theme::BLUE).underline(),href);
+                inline_link(ui,label,href);
             },
             "code"=>if let Some(code)=attribute(tag,"text"){
                 let language=attribute(tag,"language").unwrap_or_default();
                 let color=if ui.visuals().dark_mode{egui::Color32::from_rgb(120,205,255)}else{egui::Color32::from_rgb(0,85,150)};
                 ui.push_id(("markdown_code",index,format!("{:x}",Sha256::digest(code.as_bytes()))),|ui|{
-                    let mut layouter=|ui:&egui::Ui,string:&str,wrap_width:f32|{
+                    let mut layouter=|ui:&egui::Ui,buffer: &dyn egui::TextBuffer,wrap_width:f32|{
+                        let string=buffer.as_str();
                         let mut job=if matches!(language.to_ascii_lowercase().as_str(),"powershell"|"ps1"|"pwsh"|"psm1"|"psd1"){powershell_layout(ui,string)}else if language.is_empty(){egui::text::LayoutJob::simple(string.to_owned(),egui::TextStyle::Monospace.resolve(ui.style()),color,wrap_width)}else{
                             let theme=egui_extras::syntax_highlighting::CodeTheme::from_memory(ui.ctx(),ui.style());
                             let mut job=egui_extras::syntax_highlighting::highlight(ui.ctx(),ui.style(),&theme,string,&language);
@@ -168,7 +196,7 @@ fn inline_image(ui:&mut egui::Ui,value:&str){
                                 for section in &mut job.sections{section.format.color=color;}
                             }job
                         };
-                        job.wrap.max_width=wrap_width;ui.fonts(|fonts|fonts.layout_job(job))
+                        job.wrap.max_width=wrap_width;ui.fonts_mut(|fonts|fonts.layout_job(job))
                     };
                     egui_commonmark::code_block(ui,ui.available_width(),&code,&mut layouter);
                 });
@@ -312,6 +340,41 @@ impl Preview {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mixed_emoji_links_have_one_separate_underline_per_wrapped_row(){
+        for width in [600.,125.] {
+            let ctx=egui::Context::default();
+            crate::configure_system_fonts(&ctx);
+            let output=crate::egui_compat::run_headless(&ctx,Default::default(),|ctx|{
+                crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
+                    let rect=egui::Rect::from_min_size(ui.cursor().min,egui::vec2(width,400.));
+                    let mut child=ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
+                    child.style_mut().wrap_mode=Some(egui::TextWrapMode::Wrap);
+                    inline_link(&mut child,"本地 emoji 文本 😀 中文链接 🎉".into(),"https://example.com".into());
+                });
+            });
+            let mut rows=Vec::new();let mut lines=Vec::new();
+            for shape in &output.shapes {
+                match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.text().contains("本地 emoji")=>{
+                        assert!(text.galley.job.sections.iter().all(|section|section.format.underline==egui::Stroke::NONE),"no fallback-font underline fragments");
+                        rows.extend(text.galley.rows.iter().filter(|row|row.visuals.mesh_bounds.is_positive()).map(|row|(
+                            row.rect_without_leading_space().translate(text.pos.to_vec2()),
+                            text.pos.y+row.pos.y+row.visuals.mesh_bounds.bottom())));
+                    },
+                    egui::Shape::LineSegment{points,stroke} if stroke.color==crate::theme::BLUE=>lines.push(*points),
+                    _=>{}
+                }
+            }
+            assert_eq!(lines.len(),rows.len());assert!(!lines.is_empty());
+            if width<200. {assert!(rows.len()>1,"exercise wrapped links");}
+            for ((rect,bottom),line) in rows.iter().zip(&lines) {
+                assert_eq!(line[0].y,line[1].y,"one continuous baseline through emoji");
+                assert!(line[0].y-bottom>=2.,"underline must leave clear space below emoji ink");
+                assert!((line[0].x-rect.left()).abs()<0.1 && (line[1].x-rect.right()).abs()<0.1,"underline covers the entire visual row");
+            }
+        }
+    }
     #[test] fn html_images_and_comments(){
         let source="<h1 align=\"center\">Scoop</h1>\n\n<!-- <img src=\"hidden.png\"> -->\n<img src='badge.svg' alt='badge'>";
         let result=normalized(source);assert!(result.contains("# Scoop"));assert!(result.contains("![badge](<badge.svg>)"));assert!(!result.contains("hidden.png"));
@@ -342,7 +405,7 @@ mod tests {
         let calls=std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let recorded=calls.clone();
         let html=move |ui:&mut egui::Ui,text:&str|{if text.contains("<uyv-link "){recorded.fetch_add(1,std::sync::atomic::Ordering::Relaxed);}inline_image(ui,text);};
-        let _=ctx.run(Default::default(),|ctx|{egui::CentralPanel::default().show(ctx,|ui|{egui_commonmark::CommonMarkViewer::new().render_html_fn(Some(&html)).show(ui,&mut cache,&source);});});
+        let _=crate::egui_compat::run_headless(&ctx, Default::default(),|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{egui_commonmark::CommonMarkViewer::new().render_html_fn(Some(&html)).show(ui,&mut cache,&source);});});
         assert!(calls.load(std::sync::atomic::Ordering::Relaxed)>0,"inline list links must reach the HTML renderer");
     }
     #[test] fn code_is_not_html(){let source="```html\n<img src='code.png'>\n```\n\n`<img src='inline.png'>`";assert_eq!(normalized(source),source);}

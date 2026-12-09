@@ -269,7 +269,7 @@ impl Translator {
                     } else {
                         crate::third_party::request_open(ui.ctx());
                     }
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         });

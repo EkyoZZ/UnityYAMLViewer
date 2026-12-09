@@ -733,7 +733,7 @@ mod tests {
         let(tx,rx)=mpsc::sync_channel(1);tx.send(open_image(&replacement,MAX_IMAGE_SIDE)).unwrap();
         workspace.loading=Some(rx);
         let ctx=egui::Context::default();ctx.set_embed_viewports(true);
-        let _=ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(900.,600.))),..Default::default()},|ctx|workspace.show(ctx,&first,None));
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(900.,600.))),..Default::default()},|ctx|workspace.show(ctx,&first,None));
         assert!(workspace.loaded_image);
         let document=workspace.image.model.as_ref().unwrap();
         assert_eq!(document.surface.slot,0);
@@ -747,7 +747,7 @@ mod tests {
     #[ignore = "Set UYAV_MODEL_SWITCH_FBX to a local FBX model"]
     fn model_zoom_drag_presets_and_fit_use_the_camera_without_changing_image_zoom() {
         fn frame(ctx:&egui::Context,w:&mut Workspace,events:Vec<egui::Event>)->Vec<(String,Pos2)> {
-            let out=ctx.run(egui::RawInput {
+            let out=crate::egui_compat::run_headless(&ctx, egui::RawInput {
                 screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(1200.,850.))),
                 focused:true,events,..Default::default()
             },|ctx|w.show(ctx,Path::new("zoom-draft.psd"),None));
@@ -799,7 +799,7 @@ mod tests {
     #[test]
     fn material_slots_keep_independent_documents_and_confirm_before_switching() {
         fn frame(ctx:&egui::Context,w:&mut Workspace,path:&Path,events:Vec<egui::Event>)->Vec<(String,Pos2)> {
-            let out=ctx.run(egui::RawInput {
+            let out=crate::egui_compat::run_headless(&ctx, egui::RawInput {
                 screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(1200.,850.))),
                 focused:true,events,..Default::default()
             },|ctx|w.show(ctx,path,None));
@@ -928,7 +928,7 @@ Connections: {
     #[ignore = "Set UYAV_MODEL_SWITCH_FBX to a local FBX model"]
     fn image_model_tabs_share_layers_undo_and_reopened_psd() {
         fn frame(ctx: &egui::Context, workspace: &mut Workspace, path: &Path, events: Vec<egui::Event>) -> Vec<(String, Pos2)> {
-            let output=ctx.run(egui::RawInput {
+            let output=crate::egui_compat::run_headless(&ctx, egui::RawInput {
                 screen_rect:Some(Rect::from_min_size(Pos2::ZERO,egui::vec2(1200.,850.))),
                 focused:true,events,..Default::default()
             },|ctx|workspace.show(ctx,path,None));

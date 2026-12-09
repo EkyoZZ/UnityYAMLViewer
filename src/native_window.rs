@@ -368,11 +368,13 @@ impl<'a> Window<'a> {
                 builder = builder.with_position(position);
             }
         }
-        ctx.show_viewport_immediate(viewport_id, builder, |child_ctx, class| {
+        ctx.show_viewport_immediate(viewport_id, builder, |viewport_ui, class| {
+            let viewport_context=viewport_ui.ctx().clone();
+            let child_ctx=&viewport_context;
             let Some(contents) = contents.take() else {
                 return;
             };
-            if class == egui::ViewportClass::Embedded {
+            if class == egui::ViewportClass::EmbeddedWindow {
                 let mut window = egui::Window::new(&self.title)
                     .id(self.id)
                     .default_width(self.width - 16.0)
@@ -382,14 +384,14 @@ impl<'a> Window<'a> {
                 }
                 if fresh {
                     window = window.current_pos(
-                        child_ctx.screen_rect().center()
+                        child_ctx.content_rect().center()
                             - egui::vec2(self.width, self.height) * 0.5,
                     );
                 }
                 if self.open.is_some() {
-                    window.open(&mut open).show(child_ctx, contents);
+                    window.open(&mut open).show(&mut *viewport_ui, contents);
                 } else {
-                    window.show(child_ctx, contents);
+                    window.show(&mut *viewport_ui, contents);
                 }
             } else {
                 if fresh {
@@ -405,7 +407,7 @@ impl<'a> Window<'a> {
                         open = false;
                     }
                 }
-                let mut target_inner = child_ctx.input(|input| input.screen_rect().size());
+                let mut target_inner = child_ctx.input(|input| input.content_rect().size());
                 let mut resizing = false;
                 let decoration = child_ctx.input(|input| {
                     input
@@ -422,7 +424,7 @@ impl<'a> Window<'a> {
                         - decoration.unwrap_or(estimated_decoration))
                     .max(egui::vec2(1., 1.))
                 });
-                egui::CentralPanel::default().show(child_ctx, |ui| {
+                crate::egui_compat::CentralPanel::default().show(&mut *viewport_ui, |ui| {
                     if self.solid_scroll {
                         ui.style_mut().spacing.scroll = egui::style::ScrollStyle::solid();
                     }
@@ -446,11 +448,11 @@ impl<'a> Window<'a> {
                             .unwrap_or(800.0);
                         let minimum_height = self.minimum_height.unwrap_or(80.0).min(maximum_height);
                         let height = (content_size.y + 16.0).clamp(minimum_height, maximum_height);
-                        let current_height = child_ctx.input(|input| input.screen_rect().height());
+                        let current_height = child_ctx.input(|input| input.content_rect().height());
                         if (current_height - height).abs() > 1.0 {
                             target_inner = egui::vec2(
                                 if self.resizable {
-                                    child_ctx.input(|input| input.screen_rect().width())
+                                    child_ctx.input(|input| input.content_rect().width())
                                 } else {
                                     self.width
                                         .min(maximum_inner.map_or(f32::INFINITY, |size| size.x))

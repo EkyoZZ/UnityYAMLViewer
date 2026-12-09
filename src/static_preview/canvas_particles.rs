@@ -7,6 +7,9 @@ pub(super) struct Playback {
     source: Option<Arc<Prepared>>,
     emitters: Vec<Emitter>,
     last: Option<Instant>,
+    seek:Option<crate::particle_preview::SeekJob>,
+    seek_time:Option<f32>,
+    seek_ids:HashSet<String>,
     controlled: HashSet<String>,
     paused: HashSet<String>,
     active_emitters: HashSet<String>,
@@ -30,15 +33,16 @@ impl Item {
         }).then(|| self.draw.component.to_string())
     }
 
-    pub fn paint(&self, painter: &egui::Painter, rect: egui::Rect, scale: f32,
+    pub fn paint(&self, painter: &egui::Painter, rect: egui::Rect, _scale: f32,
                  screen: impl Fn([f64; 2]) -> Pos2, error: Arc<Mutex<Option<String>>>) {
         if self.draw.indices.is_empty() || !rect.is_positive() { return; }
         let clip = self.masks.iter().fold(rect, |clip, mask| clip.intersect(egui::Rect::from_points(&mask.map(&screen))));
         if !clip.is_positive() { return; }
         let origin = screen([0.0; 2]) - rect.center();
+        let x=screen([1.,0.])-screen([0.;2]);let y=screen([0.,1.])-screen([0.;2]);
         let projection = [
-            [2.0*scale/rect.width(), 0.0, 0.0, 2.0*origin.x/rect.width()],
-            [0.0, 2.0*scale/rect.height(), 0.0, -2.0*origin.y/rect.height()],
+            [2.0*x.x/rect.width(), 2.0*y.x/rect.width(), 0.0, 2.0*origin.x/rect.width()],
+            [-2.0*x.y/rect.height(), -2.0*y.y/rect.height(), 0.0, -2.0*origin.y/rect.height()],
             [0.0; 4], [0.0, 0.0, 0.0, 1.0],
         ];
         let scene = Scene { draws: Arc::from([self.draw.clone()]), revision: 1 };
@@ -144,45 +148,34 @@ impl Playback {
         items
     }
 
-    pub fn controls(&mut self, ui: &mut egui::Ui, rect: egui::Rect, continuous: bool) {
-        if self.controlled.is_empty() { return; }
-        let count: usize = self.emitters.iter().filter(|emitter| self.controlled.contains(&emitter.id)).map(Emitter::particle_count).sum();
-        let playing = self.controlled.iter().any(|id| !self.paused.contains(id));
-        let pos = rect.right_bottom() - egui::vec2(12.0, 12.0);
-        egui::Area::new(ui.id().with("canvas_particle_controls")).fixed_pos(pos)
-            .pivot(egui::Align2::RIGHT_BOTTOM).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.label(tr("粒子播放"));
-                    ui.horizontal(|ui| {
-                        if ui.add_enabled(continuous, egui::Button::new(tr(if playing {"暂停"} else {"播放"}))).clicked() {
-                            for emitter in self.emitters.iter_mut().filter(|emitter| self.controlled.contains(&emitter.id)) {
-                                if playing {
-                                    self.paused.insert(emitter.id.clone());
-                                } else {
-                                    if !emitter.is_playing() { emitter.restart(); }
-                                    self.paused.remove(&emitter.id);
-                                }
-                            }
-                        }
-                        if ui.button(tr("重播")).clicked() {
-                            for emitter in self.emitters.iter_mut().filter(|emitter| self.controlled.contains(&emitter.id)) {
-                                emitter.restart();
-                                self.paused.remove(&emitter.id);
-                            }
-                            ui.ctx().request_repaint();
-                        }
-                        if ui.button(tr("停止")).clicked() {
-                            for emitter in self.emitters.iter_mut().filter(|emitter| self.controlled.contains(&emitter.id)) {
-                                emitter.stop();
-                                self.paused.insert(emitter.id.clone());
-                            }
-                            ui.ctx().request_repaint();
-                        }
-                    });
-                    let time = self.emitters.iter().filter(|emitter| self.controlled.contains(&emitter.id)).map(Emitter::elapsed).fold(0.0, f32::max);
-                    ui.label(format!("{time:.2} s  ·  {} {count}", tr("粒子")));
-                });
-            });
+    pub fn controls(&mut self,ui:&mut egui::Ui,rect:egui::Rect,continuous:bool){
+        if self.controlled.is_empty()||self.seek.is_some()&&self.seek_ids!=self.controlled{self.seek=None;self.seek_time=None;}
+        if self.controlled.is_empty(){return;}
+        if let Some((_,emitters))=self.seek.as_ref().and_then(|job|job.poll(ui.ctx())){
+            for mut emitter in emitters{if let Some(current)=self.emitters.iter_mut().find(|current|current.id==emitter.id){emitter.update_transform(current);*current=emitter;}}
+            self.seek=None;self.seek_time=None;self.last=Some(Instant::now());ui.ctx().request_repaint();
+        }
+        let count:usize=self.emitters.iter().filter(|e|self.controlled.contains(&e.id)).map(Emitter::particle_count).sum();
+        let playing=self.controlled.iter().any(|id|!self.paused.contains(id));
+        let time=self.seek_time.unwrap_or_else(||self.emitters.iter().filter(|e|self.controlled.contains(&e.id)).map(Emitter::playback_elapsed).fold(0.,f32::max));
+        let output=crate::particle_controls::show(ui,rect,"canvas_particle_controls",playing,time,self.seek.is_some(),continuous,None,Some(crate::particle_controls::statistics(count)));
+        if let Some(action)=output.action{
+            use crate::particle_controls::Action;
+            match action{
+                Action::Toggle=>{for e in self.emitters.iter_mut().filter(|e|self.controlled.contains(&e.id)){if playing{self.paused.insert(e.id.clone());}else{if !e.is_playing(){e.restart();}self.paused.remove(&e.id);}}},
+                Action::Restart|Action::Stop=>{
+                    self.seek=None;self.seek_time=None;
+                    for e in self.emitters.iter_mut().filter(|e|self.controlled.contains(&e.id)){
+                        if matches!(action,Action::Restart){e.restart();self.paused.remove(&e.id);}else{e.stop();self.paused.insert(e.id.clone());}
+                    }
+                },
+                Action::Seek(target)=>{
+                    self.seek=None;self.seek_time=Some(target);self.seek_ids=self.controlled.clone();self.paused.extend(self.controlled.iter().cloned());
+                    self.seek=Some(crate::particle_preview::SeekJob::start(self.emitters.iter().filter(|e|self.controlled.contains(&e.id)).cloned().collect(),target,ui.ctx().clone()));
+                },
+            }
+            self.last=Some(Instant::now());ui.ctx().request_repaint();
+        }
     }
 }
 #[cfg(test)]

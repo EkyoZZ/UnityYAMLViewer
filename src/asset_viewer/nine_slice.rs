@@ -21,7 +21,7 @@ fn replace_button(label:&str)->egui::Button<'_> {
 #[derive(Default)]
 enum MaskColor {#[default] Auto,Red}
 fn color_image(pixels:&image::RgbaImage) -> egui::ColorImage {
-    egui::ColorImage {size:[pixels.width() as usize,pixels.height() as usize],pixels:pixels.pixels().map(|p|super::preview_color(p.0)).collect()}
+    egui::ColorImage::new([pixels.width() as usize,pixels.height() as usize], pixels.pixels().map(|p|super::preview_color(p.0)).collect())
 }
 #[derive(Default)]
 pub(super) struct Editor {

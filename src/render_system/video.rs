@@ -247,7 +247,7 @@ mod tests {
     }
     #[test]
     fn cached_premultiplied_pixels_keep_alpha_without_reapplying_it(){
-        let image=egui::ColorImage{size:[2,1],pixels:vec![egui::Color32::from_rgba_premultiplied(64,32,16,128),egui::Color32::TRANSPARENT]};
+        let image=egui::ColorImage::new([2,1], vec![egui::Color32::from_rgba_premultiplied(64,32,16,128),egui::Color32::TRANSPARENT]);
         let frame=Frame::from_image(image);
         assert!(frame.format==Format::RgbaPremultiplied);assert_eq!(frame.bytes,vec![64,32,16,128,0,0,0,0]);
     }

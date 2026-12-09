@@ -464,7 +464,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        let _ = egui::Context::default().run(input, |ctx| e.nudge_layers(ctx));
+        let _ = egui::Context::default().run_pass(input, |ctx| e.nudge_layers(ctx));
         assert_eq!(e.layers[1].settings.smart_offset, [1, 0]);
         e.layers[1].settings.blend = Blend::Multiply;
         e.layers[1].visible = false;

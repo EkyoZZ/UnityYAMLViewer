@@ -89,11 +89,11 @@ mod tests {
             (egui::TouchPhase::Move, Some(0.75), Some(0.75)),
             (egui::TouchPhase::End, None, None),
         ] {
-            let _ = ctx.run(egui::RawInput { events: vec![egui::Event::Touch {
+            let _ = crate::egui_compat::run_headless(&ctx, egui::RawInput { events: vec![egui::Event::Touch {
                 device_id: egui::TouchDeviceId(1), id: egui::TouchId(1), phase,
                 pos: Pos2::new(20., 20.), force,
             }], ..Default::default() }, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| pen.read(ui));
+                crate::egui_compat::CentralPanel::default().show(ctx, |ui| pen.read(ui));
             });
             assert_eq!(pen.current, expected);
         }

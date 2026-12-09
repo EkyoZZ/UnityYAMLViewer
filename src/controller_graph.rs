@@ -130,7 +130,7 @@ pub fn show(ui: &mut egui::Ui, documents: &[Document], selected: &mut Option<usi
     });
     if fill_height {
         let maximum = (ui.available_width() - 165.0).max(100.0);
-        egui::SidePanel::left(id.with("controller_parameters"))
+        crate::egui_compat::Panel::left(id.with("controller_parameters"))
             .default_width(180.0_f32.min(maximum))
             .width_range(100.0..=maximum)
             .resizable(true)
@@ -198,7 +198,7 @@ pub fn show(ui: &mut egui::Ui, documents: &[Document], selected: &mut Option<usi
                         ui.ctx().data_mut(|data| data.insert_temp(egui::Id::new("created_controller_state"), file_id));
                         ui.ctx().request_repaint();
                     } else { crate::editing::warning(ui, crate::localization::tr("未能创建状态，请确认 ChildStates 结构有效，且已确认正在编辑的输入。")); }
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         });
@@ -266,7 +266,7 @@ pub fn show(ui: &mut egui::Ui, documents: &[Document], selected: &mut Option<usi
                 crate::theme::menu_no_wrap(ui);
                 if ui.add_enabled(editable, egui::Button::new(crate::localization::tr("设为默认状态"))).clicked() {
                     crate::editing::set_controller_default(ui, &machine.file_id, &node.id);
-                    ui.close_menu();
+                    ui.close();
                 }
             });
         }

@@ -28,7 +28,7 @@ pub(crate) fn keep_controls_visible(ctx:&egui::Context){
 }
 pub fn fullscreen_controls_visible(ctx:&egui::Context)->bool {
     if floating::controls_locked(ctx){let id=egui::Id::new(("media_last_motion",ctx.viewport_id()));ctx.data_mut(|data|data.remove::<f64>(id));return false;}
-    let screen=ctx.screen_rect();
+    let screen=ctx.content_rect();
     if floating::is_window(ctx) && !ctx.input(|input| input.pointer.hover_pos().is_some_and(|pos|screen.contains(pos))) { return false; }
     let (now, active) = ctx.input(|input| {
         let active = input.pointer.any_down() || input.events.iter().any(|event| match event {
@@ -40,7 +40,7 @@ pub fn fullscreen_controls_visible(ctx:&egui::Context)->bool {
         });
         (input.time, active)
     });
-    let editing=text_input_active(ctx) || ctx.memory(|memory|memory.any_popup_open());
+    let editing=text_input_active(ctx) || egui::Popup::is_any_open(ctx);
     let id=egui::Id::new(("media_last_motion",ctx.viewport_id()));
     let last=ctx.data_mut(|data|{let last=if active||editing{now}else{data.get_temp::<f64>(id).unwrap_or(now)};data.insert_temp(id,last);last});
     let visible=now-last<1.0;
@@ -655,7 +655,7 @@ fn start(info:&Info,path:&Path,position:f64,speed:f64,stream_buffer:Arc<stream_b
                     let image=if gpu {
                         PlaybackFrame::Yuv(Arc::new(crate::render_system::video::Frame{size,format:if yuv{crate::render_system::video::Format::Yuv420}else{crate::render_system::video::Format::RgbaStraight},bytes:std::mem::replace(&mut bytes,vec![0;byte_len])}))
                     }else{
-                        let image=egui::ColorImage{size,pixels:bytes.chunks_exact(4).map(|p|crate::asset_viewer::preview_color([p[0],p[1],p[2],p[3]])).collect()};
+                        let image=egui::ColorImage::new(size, bytes.chunks_exact(4).map(|p|crate::asset_viewer::preview_color([p[0],p[1],p[2],p[3]])).collect());
                         if cache_frames {cache.lock().unwrap().insert(index,image.clone());}
                         PlaybackFrame::Rgba(image)
                     };
@@ -758,7 +758,7 @@ fn preview_poster(frame:&egui::ColorImage)->egui::ColorImage {
     if size==frame.size{return frame.clone();}
     let mut pixels=Vec::with_capacity(size[0]*size[1]);
     for y in 0..size[1]{for x in 0..size[0]{pixels.push(frame.pixels[(y*height/size[1])*width+x*width/size[0]]);}}
-    egui::ColorImage {size,pixels}
+    egui::ColorImage::new(size, pixels)
 }
 const FRAME_CACHE_LIMIT:usize=128*1024*1024;
 #[derive(Default)]
@@ -823,7 +823,7 @@ impl SequenceSource {
     fn read_frame(&self,index:usize)->Result<egui::ColorImage,String>{
         let path=self.frame_path(index);let image=image::ImageReader::open(&path).map_err(|e|format!("{}: {e}",path.display()))?.decode().map_err(|e|e.to_string())?.to_rgba8();
         if let Some(size)=self.info.as_ref().and_then(|i|i.video){if image.dimensions()!=(size[0] as u32,size[1] as u32){return Err("Sequence frame dimensions changed".into())}}
-        Ok(egui::ColorImage{size:[image.width() as usize,image.height() as usize],pixels:image.pixels().map(|p|crate::asset_viewer::preview_color(p.0)).collect()})
+        Ok(egui::ColorImage::new([image.width() as usize,image.height() as usize], image.pixels().map(|p|crate::asset_viewer::preview_color(p.0)).collect()))
     }
     fn times(&self)->Vec<f64>{(0..self.frame_count).map(|i|i as f64/self.fps() as f64).collect()}
     pub fn finish(mut self,fps:u32)->Result<Arc<Self>,String>{
@@ -908,7 +908,7 @@ impl TrimEditor {
         if self.queue.items[active].thumbnail.is_none() {
             self.queue.items[active].thumbnail = player.poster.as_ref().map(|poster|ctx.load_texture(format!("editor-thumbnail:{}",path.display()),preview_poster(poster),egui::TextureOptions::LINEAR)).or_else(||player.texture.clone());
         }
-        let mut host=egui::Ui::new(ctx.clone(),egui::Id::new(("trim_host",root)),egui::UiBuilder::new().max_rect(ctx.screen_rect()));
+        let mut host=egui::Ui::new(ctx.clone(),egui::Id::new(("trim_host",root)),egui::UiBuilder::new().max_rect(ctx.content_rect()));
         player.show_trim_editor(&mut host, path, root, &mut self.queue);
         if !player.trim.is_open() {
             player.trim.keep_open();
@@ -1155,7 +1155,7 @@ impl Preview {
     pub(crate) fn set_playlist_sources(&mut self,sources:Option<(usize,Vec<(usize,String)>)>){self.playlist_sources=sources;}
     pub(crate) fn take_playlist_source(&mut self)->Option<usize>{self.playlist_source_pick.take()}
     fn television_keyboard(&mut self,ui:&egui::Ui)->bool{
-        if self.playlist_sources.is_none() || text_input_active(ui.ctx()) || ui.ctx().memory(|memory|memory.any_popup_open()) || !ui.input(|input|input.focused){return false;}
+        if self.playlist_sources.is_none() || text_input_active(ui.ctx()) || egui::Popup::is_any_open(ui.ctx()) || !ui.input(|input|input.focused){return false;}
         let mut channel=0;let mut source=0;let mut volume=0;
         ui.input_mut(|input|input.events.retain(|event|{
             let egui::Event::Key{key,pressed:true,modifiers,repeat,..}=event else{return true;};
@@ -1199,10 +1199,10 @@ impl Preview {
             let ordinal=sources.iter().position(|(index,_)|index==selected).unwrap_or(0)+1;
             let label=crate::localization::tr("源{0}").replace("{0}",&ordinal.to_string());
             ui.allocate_ui_with_layout(egui::vec2(56.0,28.0),egui::Layout::centered_and_justified(egui::Direction::LeftToRight),|ui|{
-                egui::menu::menu_custom_button(ui,egui::Button::new(label).min_size(egui::vec2(56.0,28.0)).truncate(),|ui|{
+                egui::menu::MenuButton::from_button(egui::Button::new(label).min_size(egui::vec2(56.0,28.0)).truncate()).config(egui::menu::MenuConfig::default().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, |ui|{
                 crate::theme::menu_no_wrap(ui);
                 for (ordinal,(index,address)) in sources.iter().enumerate(){
-                    if ui.selectable_label(index==selected,crate::localization::tr("源{0}").replace("{0}",&(ordinal+1).to_string())).on_hover_text(address).clicked(){self.playlist_source_pick=Some(*index);ui.close_menu();}
+                    if ui.selectable_label(index==selected,crate::localization::tr("源{0}").replace("{0}",&(ordinal+1).to_string())).on_hover_text(address).clicked(){self.playlist_source_pick=Some(*index);ui.close();}
                 }
                 });
             });
@@ -1356,27 +1356,27 @@ impl Preview {
     pub(crate) fn error_controls(&mut self,ui:&mut egui::Ui,path:&Path) {
         let popup=egui::Id::new(("playback_error_details",ui.ctx().viewport_id(),path));
         let Some(error)=self.error.clone() else {
-            if ui.memory(|memory|memory.is_popup_open(popup)){ui.memory_mut(|memory|memory.close_popup());}
+            if egui::Popup::is_id_open(ui.ctx(), popup){egui::Popup::close_all(ui.ctx());}
             return;
         };
         let red=egui::Color32::from_rgb(235,65,65);
         let response=ui.add(egui::Button::new(egui::RichText::new(crate::localization::tr("发生错误")).color(red))
             .wrap_mode(egui::TextWrapMode::Extend).stroke(egui::Stroke::new(1.0_f32,red)));
-        if response.clicked(){ui.memory_mut(|memory|memory.toggle_popup(popup));}
-        egui::popup::popup_below_widget(ui,popup,&response,egui::popup::PopupCloseBehavior::CloseOnClickOutside,|ui|{
-            let width=(ui.ctx().screen_rect().width()-32.0).clamp(100.0,640.0);
+        if response.clicked(){egui::Popup::toggle_id(ui.ctx(), popup);}
+        crate::egui_compat::popup_below_widget(ui,popup,&response,egui::PopupCloseBehavior::CloseOnClickOutside,|ui|{
+            let width=(ui.ctx().content_rect().width()-32.0).clamp(100.0,640.0);
             ui.set_max_width(width);
             egui::ScrollArea::vertical().max_height(240.0).show(ui,|ui|{
                 let mut text=egui::text::LayoutJob::simple(compact_error(&error),egui::TextStyle::Body.resolve(ui.style()),ui.visuals().warn_fg_color,ui.available_width().min(width));
                 text.halign=egui::Align::Min;text.justify=false;
                 // Label rewrites LayoutJob alignment from the parent layout. A galley
                 // preserves the left-aligned, non-justified layout for long URLs.
-                let galley=ui.fonts(|fonts|fonts.layout_job(text));
+                let galley=ui.fonts_mut(|fonts|fonts.layout_job(text));
                 ui.add(egui::Label::new(galley));
             });
             ui.horizontal(|ui|{
-                if ui.button(crate::localization::tr("重试")).clicked(){self.retry_error(path);ui.close_menu();}
-                if ui.button(crate::localization::tr("前往第三方支持")).clicked(){crate::third_party::request_open(ui.ctx());ui.close_menu();}
+                if ui.button(crate::localization::tr("重试")).clicked(){self.retry_error(path);ui.close();}
+                if ui.button(crate::localization::tr("前往第三方支持")).clicked(){crate::third_party::request_open(ui.ctx());ui.close();}
             });
         });
     }
@@ -1856,7 +1856,7 @@ impl Preview {
         if failed && !self.retry_without_stream_buffer(ui.ctx(),path) {self.stop_playback();}
         if self.error.is_none() {
             let popup=egui::Id::new(("playback_error_details",ui.ctx().viewport_id(),path));
-            if ui.memory(|memory|memory.is_popup_open(popup)){ui.memory_mut(|memory|memory.close_popup());}
+            if egui::Popup::is_id_open(ui.ctx(), popup){egui::Popup::close_all(ui.ctx());}
         }
         if !self.network_tab && !fullscreen {self.error_controls(ui,path);}
         if self.info.is_none(){
@@ -1974,7 +1974,7 @@ impl Preview {
         if self.info.as_ref().is_some_and(|i|i.video.is_some()) {
             let mut step=0i32;
             let enabled=!self.is_playing() && self.frame_times.is_some() && self.frame_job.is_none();
-            if enabled && !ui.ctx().wants_keyboard_input() {ui.input_mut(|input|{
+            if enabled && !ui.ctx().egui_wants_keyboard_input() {ui.input_mut(|input|{
                     let modifiers = if self.info.as_ref().is_some_and(|info| info.gif.is_some()) { egui::Modifiers::NONE } else { egui::Modifiers::SHIFT };
                     if input.consume_key(modifiers,egui::Key::ArrowLeft){step=-1;}
                     if input.consume_key(modifiers,egui::Key::ArrowRight){step=1;}
@@ -2036,7 +2036,7 @@ impl Preview {
                 }
             } else {self.video_gesture=None;}
             if free && response.hovered() {
-                let scroll=ui.input_mut(|input|{let scroll=input.smooth_scroll_delta.y;input.smooth_scroll_delta=egui::Vec2::ZERO;input.raw_scroll_delta=egui::Vec2::ZERO;scroll});
+                let scroll=ui.input_mut(|input|{let scroll=input.smooth_scroll_delta.y;input.smooth_scroll_delta=egui::Vec2::ZERO;input.smooth_scroll_delta=egui::Vec2::ZERO;scroll});
                 if scroll!=0.0 {
                     let next=(zoom*(scroll*0.002).exp()).clamp(0.01,64.0);
                     if let Some(pointer)=response.hover_pos(){let relative=pointer-canvas.center();self.pan=relative-(relative-self.pan)*(next/zoom);}
@@ -2115,16 +2115,16 @@ impl Preview {
         if previous_audio!=self.selected_audio {if let Some(info)=&self.info{let language=info.audio_tracks.iter().find(|track|Some(track.index)==self.selected_audio).and_then(|track|track.language_name);self.subtitles.follow_audio(language,&info.subtitles,ui.ctx());}let playing=self.is_playing();let position=self.position_now();self.stop_playback();self.position=position;if playing{self.play(ui.ctx(),path);}}
         // Keep transport controls below the preview, with a full-width timeline.
         if !fullscreen {let spare=(ui.available_height()-28.0-ui.spacing().item_spacing.y).max(0.0);ui.add_space(spare);}
-        let space_toggle=!ui.ctx().wants_keyboard_input() && ui.input_mut(|input|{
+        let space_toggle=!ui.ctx().egui_wants_keyboard_input() && ui.input_mut(|input|{
             let pressed=input.events.iter().any(|event|matches!(event,egui::Event::Key {key:egui::Key::Space,pressed:true,repeat:false,modifiers,..} if *modifiers==egui::Modifiers::NONE));
             let consumed=input.consume_key(egui::Modifiers::NONE,egui::Key::Space);
             pressed && consumed
         });
         let mut keyboard_target = None;
         let mut keyboard_volume_changed = television_volume_changed;
-        let keyboard_editing=if self.playlist_sources.is_some(){text_input_active(ui.ctx())}else{ui.ctx().wants_keyboard_input()};
+        let keyboard_editing=if self.playlist_sources.is_some(){text_input_active(ui.ctx())}else{ui.ctx().egui_wants_keyboard_input()};
         if !keyboard_editing && ui.input(|input| input.focused)
-            && !(self.playlist_sources.is_some() && ui.ctx().memory(|memory|memory.any_popup_open()))
+            && !(self.playlist_sources.is_some() && egui::Popup::is_any_open(ui.ctx()))
             && self.info.as_ref().is_some_and(|info| info.gif.is_none())
         {
             let (seek_steps, volume_steps, seeking, adjusting_volume) = ui.input_mut(|input| {
@@ -2180,7 +2180,7 @@ impl Preview {
         let mut toggle=video_clicked || space_toggle;let mut stop=false;let mut previous=false;let mut next=false;let mut seek=wave_seek.as_ref().is_some_and(|gesture|gesture.finished);
         let screen=ui.clip_rect();
         if fullscreen && controls_visible && !floating_fit {
-            egui::Area::new(egui::Id::new(("fullscreen_video_scale",ui.ctx().viewport_id()))).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_TOP,egui::vec2(screen.center().x-ui.ctx().screen_rect().center().x,screen.top()+if floating && !is_fullscreen(ui.ctx()){44.0}else{12.0})).show(ui.ctx(),|ui|{
+            egui::Area::new(egui::Id::new(("fullscreen_video_scale",ui.ctx().viewport_id()))).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_TOP,egui::vec2(screen.center().x-ui.ctx().content_rect().center().x,screen.top()+if floating && !is_fullscreen(ui.ctx()){44.0}else{12.0})).show(ui.ctx(),|ui|{
                 floating::style_controls(ui);
                 egui::Frame::NONE.inner_margin(8.0).corner_radius(6.0).show(ui,|ui|{ui.horizontal(|ui|{self.scale_controls(ui);});});
             });
@@ -2203,13 +2203,13 @@ impl Preview {
                     let popup=ui.id().with("playback_speed_menu");
                     let response=ui.button(format!("{}x", self.playback_speed))
                         .on_hover_text(crate::localization::tr("播放速率"));
-                    if response.clicked(){ui.memory_mut(|memory|memory.toggle_popup(popup));}
-                    egui::popup::popup_above_or_below_widget(ui,popup,&response,egui::AboveOrBelow::Above,
-                        egui::popup::PopupCloseBehavior::CloseOnClickOutside,|ui| {
+                    if response.clicked(){egui::Popup::toggle_id(ui.ctx(), popup);}
+                    crate::egui_compat::popup_above_or_below_widget(ui,popup,&response,crate::egui_compat::AboveOrBelow::Above,
+                        egui::PopupCloseBehavior::CloseOnClickOutside,|ui| {
                         ui.set_min_width(52.0);
                         for speed in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0] {
                             if ui.selectable_value(&mut self.playback_speed, speed, format!("{speed}x")).clicked() {
-                                ui.memory_mut(|memory|memory.close_popup());
+                                egui::Popup::close_all(ui.ctx());
                             }
                         }
                     });
@@ -2280,8 +2280,8 @@ impl Preview {
             }
         }));};
         if fullscreen {
-            if controls_visible {egui::Area::new(egui::Id::new(("fullscreen_video_transport",ui.ctx().viewport_id()))).order(egui::Order::Foreground).fixed_pos(egui::pos2(screen.left()+12.0,screen.bottom()-56.0)).show(ui.ctx(),|ui|{
-                egui::Frame::NONE.inner_margin(8.0).corner_radius(6.0).show(ui,|ui|{ui.set_width((screen.width()-40.0).max(100.0));transport(ui);});
+            if controls_visible {egui::Area::new(egui::Id::new(("fullscreen_video_transport",ui.ctx().viewport_id()))).order(egui::Order::Foreground).fixed_pos(egui::pos2(screen.left()+6.0,screen.bottom()-34.0)).show(ui.ctx(),|ui|{
+                egui::Frame::NONE.inner_margin(0.0).corner_radius(6.0).show(ui,|ui|{ui.set_width((screen.width()-12.0).max(100.0));transport(ui);});
             });}
         }else{transport(ui);}
         if self.playback_speed != previous_speed {
@@ -2420,14 +2420,14 @@ fn display_menu(ui:&mut egui::Ui,aspect:&mut u8,flip_x:&mut bool,flip_y:&mut boo
     ui.menu_button(crate::localization::tr("比例"),|ui|{
         crate::theme::menu_no_wrap(ui);
         for (value,label) in [(0,crate::localization::tr("原始")),(1,"16:9"),(2,"4:3")] {
-            if ui.selectable_value(aspect,value,label).clicked(){ui.close_menu();}
+            if ui.selectable_value(aspect,value,label).clicked(){ui.close();}
         }
     });
     ui.menu_button(crate::localization::tr("镜像"),|ui| {
         crate::theme::menu_no_wrap(ui);
         ui.checkbox(flip_x,crate::localization::tr("左右镜像"));
         ui.checkbox(flip_y,crate::localization::tr("上下镜像"));
-        if ui.button(crate::localization::tr("无镜像")).clicked(){*flip_x=false;*flip_y=false;ui.close_menu();}
+        if ui.button(crate::localization::tr("无镜像")).clicked(){*flip_x=false;*flip_y=false;ui.close();}
     });
 }
 fn color_information(ui:&mut egui::Ui,info:&Info) {
@@ -2456,7 +2456,7 @@ fn details_menu(ui:&mut egui::Ui,info:&Info) {
         });
         if info.video.is_some() {ui.menu_button(tr("视频信息"),|ui| {
             crate::theme::menu_no_wrap(ui);
-            egui::ScrollArea::vertical().id_salt("media_video_details").max_height((ui.ctx().screen_rect().height()-80.0).max(40.0)).show(ui,|ui| {
+            egui::ScrollArea::vertical().id_salt("media_video_details").max_height((ui.ctx().content_rect().height()-80.0).max(40.0)).show(ui,|ui| {
             ui.label(format!("{}: {}",tr("视频编码"),info.video_codec));
             for (label,value) in &info.video_details {ui.label(format!("{}: {}",tr(label),tr(value)));}
             ui.label(format!("{}: {}",tr("平均帧率"),info.reported_fps.map_or_else(||unknown.to_owned(),|fps|format!("{fps:.3} fps"))));
@@ -2472,7 +2472,7 @@ fn details_menu(ui:&mut egui::Ui,info:&Info) {
         ui.menu_button(tr("音频信息"),|ui| {
             crate::theme::menu_no_wrap(ui);
             if info.audio_tracks.is_empty() {ui.label(tr("没有音轨"));}
-            egui::ScrollArea::vertical().id_salt("media_audio_details").max_height((ui.ctx().screen_rect().height()-80.0).max(40.0)).show(ui,|ui| {
+            egui::ScrollArea::vertical().id_salt("media_audio_details").max_height((ui.ctx().content_rect().height()-80.0).max(40.0)).show(ui,|ui| {
                 for track in &info.audio_tracks {
                     ui.label(&track.label);
                     ui.label(format!("{}: {}",tr("音频编码"),track.codec));
@@ -2490,7 +2490,7 @@ fn details_menu(ui:&mut egui::Ui,info:&Info) {
         ui.menu_button(tr("字幕"),|ui| {
             crate::theme::menu_no_wrap(ui);
             if info.subtitles.is_empty() {ui.label(tr("没有内嵌字幕"));}
-            egui::ScrollArea::vertical().id_salt("media_subtitle_details").max_height((ui.ctx().screen_rect().height()-80.0).max(40.0)).show(ui,|ui| {
+            egui::ScrollArea::vertical().id_salt("media_subtitle_details").max_height((ui.ctx().content_rect().height()-80.0).max(40.0)).show(ui,|ui| {
                 for source in &info.subtitles {
                     ui.label(&source.label);
                     ui.label(tr(if source.text {"文字字幕"}else{"当前不支持显示此字幕编码"}));
@@ -2507,7 +2507,7 @@ fn audio_menu(ui:&mut egui::Ui,info:&Info,selected:&mut Option<u64>,network_tab:
     if network_tab && tracks.len() <= 1 { return; }
     ui.menu_button(crate::localization::tr("音轨 / 语言"),|ui| {
         crate::theme::menu_no_wrap(ui);
-        for track in tracks {if ui.selectable_label(*selected==Some(track.index),track.display_label()).on_hover_text(&track.label).clicked(){*selected=Some(track.index);ui.close_menu();}}
+        for track in tracks {if ui.selectable_label(*selected==Some(track.index),track.display_label()).on_hover_text(&track.label).clicked(){*selected=Some(track.index);ui.close();}}
         if info.audio_tracks.is_empty(){ui.label(crate::localization::tr("没有音轨"));}
     });
 }
@@ -2533,25 +2533,21 @@ pub(crate) fn volume_control(ui:&mut egui::Ui,path:&Path,volume:&mut f32,remembe
             if volume_response.clicked(){if (*volume)>0.0 {(*remembered)=*volume;(*volume)=0.0;}else{(*volume)=(*remembered).max(0.01);}}
             let pointer_moved = ui.input(|input| input.pointer.delta() != egui::Vec2::ZERO);
             if keyboard_adjustment == Some(true) {
-                ui.memory_mut(|memory| {
-                    if memory.is_popup_open(popup_id) {
-                        memory.close_popup();
-                    }
-                });
+                egui::Popup::close_id(ui.ctx(), popup_id);
                 *hover = None;
             } else if (volume_response.hovered()
                 && (keyboard_adjustment.is_none() || hover.is_some() || pointer_moved || volume_response.clicked()))
                 || (keyboard_adjustment.is_none() && volume_response.has_focus())
             {
                 *hover = Some(Instant::now());
-                ui.memory_mut(|memory| memory.open_popup(popup_id));
+                egui::Popup::open_id(ui.ctx(), popup_id);
             }
             if keyboard_adjustment.is_some() && volume_response.clicked() {
                 volume_response.surrender_focus();
             }
             let mut popup_active=false;
             let volume_response=volume_response.on_hover_text(crate::localization::tr("音量"));
-            egui::popup::popup_above_or_below_widget(ui,popup_id,&volume_response,egui::AboveOrBelow::Above,egui::popup::PopupCloseBehavior::CloseOnClickOutside,|ui| {
+            crate::egui_compat::popup_above_or_below_widget(ui,popup_id,&volume_response,crate::egui_compat::AboveOrBelow::Above,egui::PopupCloseBehavior::CloseOnClickOutside,|ui| {
                 ui.horizontal(|ui| {
                     let (rect,response)=ui.allocate_exact_size(egui::vec2(18.0,120.0),egui::Sense::click_and_drag());
                     if response.clicked() || response.dragged(){if let Some(pointer)=response.interact_pointer_pos(){(*volume)=((rect.bottom()-pointer.y)/rect.height()).clamp(0.0,1.0);}}
@@ -2569,8 +2565,8 @@ pub(crate) fn volume_control(ui:&mut egui::Ui,path:&Path,volume:&mut f32,remembe
                 popup_active|=ui.rect_contains_pointer(ui.min_rect());
             });
             if popup_active {(*hover)=Some(Instant::now());}
-            if ui.memory(|memory|memory.is_popup_open(popup_id)) {
-                if (*hover).is_some_and(|last|last.elapsed()>Duration::from_millis(250)) {ui.memory_mut(|memory|memory.close_popup());(*hover)=None;}
+            if egui::Popup::is_id_open(ui.ctx(), popup_id) {
+                if (*hover).is_some_and(|last|last.elapsed()>Duration::from_millis(250)) {egui::Popup::close_all(ui.ctx());(*hover)=None;}
                 else {ui.ctx().request_repaint_after(Duration::from_millis(50));}
             }
 }
@@ -2716,7 +2712,7 @@ fn decode_frame(info:&Info,path:&Path,index:usize,times:Option<Arc<Vec<f64>>>,ca
             for offset in 0..count {
                 if worker.stop.load(Ordering::Relaxed){return Err("Cancelled".into());}
                 if let Err(error)=reader.read_exact(&mut bytes){if target.is_some() && error.kind()==std::io::ErrorKind::UnexpectedEof{break;}return Err(format!("逐帧解码失败: {error}"));}
-                let frame=egui::ColorImage{size,pixels:bytes.chunks_exact(4).map(|p|crate::asset_viewer::preview_color([p[0],p[1],p[2],p[3]])).collect()};
+                let frame=egui::ColorImage::new(size, bytes.chunks_exact(4).map(|p|crate::asset_viewer::preview_color([p[0],p[1],p[2],p[3]])).collect());
                 if first+offset==index{target=Some(frame.clone());}
                 cache.lock().unwrap().insert(first+offset,frame);
             }
@@ -2963,7 +2959,7 @@ fn preview_track_selector(ui:&mut egui::Ui,rect:egui::Rect,id:&str,tracks:&[edit
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect),|ui|{
         ui.set_max_width(rect.width());
         egui::ComboBox::from_id_salt(id).width(rect.width()).truncate().selected_text(label).show_ui(ui,|ui|{
-            ui.set_width(280.0_f32.min((ui.ctx().screen_rect().width()-24.0).max(1.0)));
+            ui.set_width(280.0_f32.min((ui.ctx().content_rect().width()-24.0).max(1.0)));
             ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Truncate);
             ui.selectable_value(selected,None,tr(off));
             for track in tracks {
@@ -3329,9 +3325,9 @@ mod tests {
         let ctx=egui::Context::default();let path=Path::new("placeholder-layout.m3u8");
         let mut preview=Preview::for_playlist(0.0,false);preview.network_tab=true;preview.episode_controls=true;preview.sidebar_width=218.0;
         preview.info=Some(subtitle_test_info());preview.frame_times=Some(Arc::new(vec![0.0]));
-        preview.texture=Some(ctx.load_texture("layout-frame",egui::ColorImage::new([2,2],egui::Color32::BLACK),Default::default()));
-        let draw=|preview:&mut Preview|{let _=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(900.0,650.0))),..Default::default()},|ctx|{
-            egui::CentralPanel::default().show(ctx,|ui|preview.show(ui,path));
+        preview.texture=Some(ctx.load_texture("layout-frame",egui::ColorImage::filled([2,2],egui::Color32::BLACK),Default::default()));
+        let draw=|preview:&mut Preview|{let _=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(900.0,650.0))),..Default::default()},|ctx|{
+            crate::egui_compat::CentralPanel::default().show(ctx,|ui|preview.show(ui,path));
         });(preview.canvas_rect.unwrap(),preview.sidebar_rect.unwrap())};
         let expected=draw(&mut preview);
         preview.info=None;preview.texture=None;preview.error=Some("unavailable".into());
@@ -3370,12 +3366,12 @@ mod tests {
         let ctx=egui::Context::default();let mut preview=Preview::default();preview.error=Some("test error".into());
         let mut found=false;
         for _ in 0..3 {
-            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(400.0,300.0))),..Default::default()},|ctx|{
+            let output=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(400.0,300.0))),..Default::default()},|ctx|{
                 egui::Area::new(egui::Id::new("narrow-error-test")).fixed_pos(egui::pos2(8.0,8.0)).default_size(egui::vec2(1.0,1.0)).show(ctx,|ui|{
                     ui.set_max_width(1.0);preview.error_controls(ui,Path::new("narrow-error-test"));
                 });
             });
-            for shape in output.shapes {if let egui::epaint::Shape::Text(text)=shape.shape {
+            for shape in output.shapes.clone() {if let egui::epaint::Shape::Text(text)=shape.shape {
                 if text.galley.text()==crate::localization::tr("发生错误") {found=true;assert_eq!(text.galley.rows.len(),1);}
             }}
         }
@@ -3385,13 +3381,13 @@ mod tests {
     fn error_details_are_collapsed_and_disappear_with_the_error(){
         let ctx=egui::Context::default();let path=Path::new("error-popup-test.m3u8");let mut preview=Preview::default();
         preview.error=Some("specific-error-marker".into());
-        let draw=|preview:&mut Preview|ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|preview.error_controls(ui,path));});
+        let draw=|preview:&mut Preview|crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()},|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|preview.error_controls(ui,path));});
         let output=draw(&mut preview);
         let text=|output:&egui::FullOutput|output.shapes.iter().filter_map(|shape|if let egui::epaint::Shape::Text(text)=&shape.shape{Some(text.galley.text().to_owned())}else{None}).collect::<Vec<_>>().join("\n");
         assert!(text(&output).contains(crate::localization::tr("发生错误")));assert!(!text(&output).contains("specific-error-marker"));
-        let popup=egui::Id::new(("playback_error_details",egui::ViewportId::ROOT,path));ctx.memory_mut(|memory|memory.open_popup(popup));
+        let popup=egui::Id::new(("playback_error_details",egui::ViewportId::ROOT,path));egui::Popup::open_id(&ctx, popup);
         let _=draw(&mut preview);let output=draw(&mut preview);assert!(text(&output).contains("specific-error-marker"));
-        preview.error=None;let output=draw(&mut preview);assert!(!ctx.memory(|memory|memory.is_popup_open(popup)));assert!(!text(&output).contains(crate::localization::tr("发生错误")));
+        preview.error=None;let output=draw(&mut preview);assert!(!egui::Popup::is_id_open(&ctx, popup));assert!(!text(&output).contains(crate::localization::tr("发生错误")));
     }
     #[test]
     fn error_details_keep_natural_spacing_under_justified_parent(){
@@ -3399,15 +3395,15 @@ mod tests {
         let error=format!("https://example.invalid/{}.mp4: Server returned 404 Not Found","signed-video-id-".repeat(12));
         preview.error=Some(error.clone());
         let popup=egui::Id::new(("playback_error_details",egui::ViewportId::ROOT,path));
-        ctx.memory_mut(|memory|memory.open_popup(popup));
+        egui::Popup::open_id(&ctx, popup);
         let mut found=false;
         for _ in 0..3 {
-            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()},|ctx|{
-                egui::CentralPanel::default().show(ctx,|ui|{
+            let output=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()},|ctx|{
+                crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
                     ui.with_layout(egui::Layout::top_down(egui::Align::Min).with_cross_justify(true),|ui|preview.error_controls(ui,path));
                 });
             });
-            for shape in output.shapes {
+            for shape in output.shapes.clone() {
                 if let egui::epaint::Shape::Text(text)=shape.shape {
                     if text.galley.text()==error {
                         found=true;
@@ -3425,7 +3421,7 @@ mod tests {
     fn unresolved_episode_keeps_error_and_controls_without_launching_a_probe(){
         let ctx=egui::Context::default();let mut previous=Preview::default();previous.volume=0.2;previous.playback_speed=1.5;
         let mut preview=Preview::for_unresolved_episode(Some(&previous));preview.set_unresolved_error(Some("play address failed".into()));
-        let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|preview.show(ui,Path::new("pending.player")));});
+        let output=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()},|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|preview.show(ui,Path::new("pending.player")));});
         assert!(preview.probe.is_none());assert!(preview.playback.is_none());assert!(preview.canvas_rect.is_some());assert!(preview.playlist_failed());assert_eq!(preview.volume,0.2);
         assert!(output.shapes.iter().any(|shape|matches!(&shape.shape,egui::epaint::Shape::Text(text) if text.galley.text().contains("1.5x"))));
     }
@@ -3433,14 +3429,14 @@ mod tests {
     fn same_episode_reprobe_keeps_frame_and_transport_but_new_episode_starts_empty(){
         let ctx=egui::Context::default();let mut previous=Preview::default();
         previous.info=Some(subtitle_test_info());
-        previous.position=728.704;previous.texture=Some(ctx.load_texture("previous-frame",egui::ColorImage::new([2,2],egui::Color32::BLACK),Default::default()));
+        previous.position=728.704;previous.texture=Some(ctx.load_texture("previous-frame",egui::ColorImage::filled([2,2],egui::Color32::BLACK),Default::default()));
         previous.prepare_network_resume(728.704,true);
         let input=NetworkInput::new(PathBuf::from("https://example.invalid/fresh.m3u8"));
         let mut refreshed=Preview::for_network(Some((input.clone(),None)),false,Some(&previous));
         assert!(refreshed.playback_starting());assert!(refreshed.refreshing_info);assert_eq!(refreshed.texture.as_ref().unwrap().id(),previous.texture.as_ref().unwrap().id());
         assert_eq!(refreshed.info.as_ref().unwrap().network_video.as_ref().unwrap().path,input.path);
         let (_tx,rx)=mpsc::channel();refreshed.probe=Some(rx);refreshed.refreshing_info=false;
-        let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|refreshed.show(ui,&input.path));});
+        let output=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()},|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|refreshed.show(ui,&input.path));});
         assert!(refreshed.canvas_rect.is_some());assert!(refreshed.texture.is_some());assert!(refreshed.probe.is_some());assert!(refreshed.playback.is_none());
         assert!(output.shapes.iter().any(|shape|matches!(&shape.shape,egui::epaint::Shape::Text(text) if text.galley.text().contains("12:08"))));
         let changed=Preview::for_network_episode(Some((input,None)),false,Some(&previous));
@@ -3463,7 +3459,7 @@ mod tests {
         let ctx=egui::Context::default();let mut a=Preview::default();let mut b=Preview::default();
         a.volume=0.2;a.remembered_volume=0.2;b.volume=0.7;b.remembered_volume=0.7;
         a.error=Some("test".into());b.error=Some("test".into());
-        let _=ctx.run(Default::default(),|ctx|{egui::CentralPanel::default().show(ctx,|ui|{a.show(ui,Path::new("a.mp4"));b.show(ui,Path::new("b.mp4"));});});
+        let _=crate::egui_compat::run_headless(&ctx, Default::default(),|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{a.show(ui,Path::new("a.mp4"));b.show(ui,Path::new("b.mp4"));});});
         assert_eq!((a.volume,b.volume),(0.2,0.7));
         let reloaded=Preview::for_network_episode(None,false,Some(&a));assert_eq!((reloaded.volume,reloaded.remembered_volume),(0.2,0.2));
     }
@@ -3538,7 +3534,7 @@ mod tests {
             let ctx=eframe::egui::Context::default();
             for frame in 0..4 {
                 let now=12.0+frame as f64;
-                let _=ctx.run(eframe::egui::RawInput{time:Some(now),..Default::default()},|ctx|{
+                let _=crate::egui_compat::run_headless(&ctx, eframe::egui::RawInput{time:Some(now),..Default::default()},|ctx|{
                     super::keep_controls_visible(ctx);
                     let id=eframe::egui::Id::new(("media_last_motion",ctx.viewport_id()));
                     assert_eq!(ctx.data(|data|data.get_temp::<f64>(id)),Some(now));
@@ -3619,13 +3615,13 @@ mod tests {
     fn television_arrows_work_with_a_focused_card_and_do_not_seek(){
         let ctx=egui::Context::default();let mut preview=super::Preview::for_playlist(0.0,false);
         preview.set_playlist_sources(Some((2,vec![(2,"first".into()),(7,"second".into())])));
-        let _=ctx.run(egui::RawInput{focused:true,events:vec![egui::Event::Key{key:egui::Key::ArrowRight,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE}],..Default::default()},|ctx|{
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput{focused:true,events:vec![egui::Event::Key{key:egui::Key::ArrowRight,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE}],..Default::default()},|ctx|{
             ctx.memory_mut(|memory|memory.request_focus(egui::Id::new("channel_card")));
-            egui::CentralPanel::default().show(ctx,|ui|{preview.television_keyboard(ui);});
+            crate::egui_compat::CentralPanel::default().show(ctx,|ui|{preview.television_keyboard(ui);});
         });
         assert!(preview.take_playlist_next());assert!(preview.keyboard_seek.is_none());
-        let _=ctx.run(egui::RawInput{focused:true,events:vec![egui::Event::Key{key:egui::Key::ArrowLeft,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::CTRL}],..Default::default()},|ctx|{
-            egui::CentralPanel::default().show(ctx,|ui|{preview.television_keyboard(ui);});
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput{focused:true,events:vec![egui::Event::Key{key:egui::Key::ArrowLeft,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::CTRL}],..Default::default()},|ctx|{
+            crate::egui_compat::CentralPanel::default().show(ctx,|ui|{preview.television_keyboard(ui);});
         });
         assert_eq!(preview.take_playlist_source(),Some(7));
     }
@@ -3806,12 +3802,12 @@ mod tests {
     #[test]
     fn frame_cache_respects_budget_and_recent_access() {
         let mut cache=FrameCache::default();
-        let frame=egui::ColorImage::new([2,2],egui::Color32::BLACK);
+        let frame=egui::ColorImage::filled([2,2],egui::Color32::BLACK);
         cache.insert_bounded(1,frame.clone(),32);cache.insert_bounded(2,frame.clone(),32);
         assert!(cache.get(1).is_some());cache.insert_bounded(3,frame.clone(),32);
         assert!(cache.get(2).is_none());assert!(cache.get(1).is_some());assert_eq!(cache.bytes,32);
         cache.insert_bounded(1,frame,32);assert_eq!(cache.bytes,32);
-        cache.insert_bounded(9,egui::ColorImage::new([4,4],egui::Color32::BLACK),32);
+        cache.insert_bounded(9,egui::ColorImage::filled([4,4],egui::Color32::BLACK),32);
         assert!(cache.get(9).is_none());assert_eq!(cache.bytes,32);
     }
     #[test]

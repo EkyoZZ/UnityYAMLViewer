@@ -227,8 +227,8 @@ impl TextLayout {
 }
 
 fn selected_characters(range: egui::text::CCursorRange) -> std::ops::Range<usize> {
-    let [start, end] = range.sorted();
-    start.index..end.index
+    let [start, end] = range.sorted_cursors();
+    start.index.0..end.index.0
 }
 
 fn paint_text_caret(
@@ -266,7 +266,7 @@ fn paint_text_caret(
             }
         }
     }
-    let Some(cursor) = cursor.map(|range| range.primary.index) else { return; };
+    let Some(cursor) = cursor.map(|range| range.primary.index.0) else { return; };
     if style.blink {
         let period = f64::from(style.on_duration + style.off_duration).max(0.01);
         let phase = ui.input(|input| input.time).rem_euclid(period);
@@ -596,7 +596,7 @@ impl Editor {
     }
 
     pub(super) fn confirm_inline_text_outside(&mut self, ui: &egui::Ui) {
-        if ui.memory(|memory| memory.any_popup_open()) { return; }
+        if egui::Popup::is_any_open(ui.ctx()) { return; }
         let outside = self.inline_text.as_ref().and_then(|edit| edit.input_rect).is_some_and(|rect| {
             ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p)))
         });
@@ -624,7 +624,7 @@ impl Editor {
         let id = ui.id().with("canvas_text_edit");
         let input_id = id.with("input");
         self.font_samples.tick(ui.ctx());
-        let popup_was_open = ui.memory(|memory| memory.any_popup_open());
+        let popup_was_open = egui::Popup::is_any_open(ui.ctx());
         let response = egui::Area::new(id)
             .order(egui::Order::Foreground).movable(false).fixed_pos(position)
             .constrain(false)
@@ -642,14 +642,15 @@ impl Editor {
                     .map(|range| {
                         let a = range.primary.index;
                         let b = range.secondary.index;
-                        a.min(b)..a.max(b)
+                        a.min(b).0..a.max(b).0
                     });
                 let previous = edit.content.clone();
-                let mut layouter = |ui: &egui::Ui, content: &str, _width: f32| {
+                let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _width: f32| {
+                    let content=buffer.as_str();
                     let mut job = egui::text::LayoutJob::default();
                     job.wrap.max_width = f32::INFINITY;
                     let lines: Vec<_> = content.split_inclusive('\n').collect();
-                    let widths = ui.fonts(|fonts| lines.iter().map(|line|
+                    let widths = ui.fonts_mut(|fonts| lines.iter().map(|line|
                         fonts.layout_no_wrap(line.trim_end_matches('\n').to_owned(), font.clone(), normal).size().x
                     ).collect::<Vec<_>>());
                     let longest = widths.iter().copied().fold(0_f32, f32::max);
@@ -674,11 +675,11 @@ impl Editor {
                     if content.is_empty() {
                         job.append("", 0., egui::TextFormat::simple(font.clone(), normal));
                     }
-                    ui.fonts(|fonts| fonts.layout_job(job))
+                    ui.fonts_mut(|fonts| fonts.layout_job(job))
                 };
                 let mut output = egui::TextEdit::multiline(&mut edit.content)
                     .id(input_id).font(font.clone()).desired_rows(1).desired_width(width)
-                    .char_limit(512).margin(0).frame(false).clip_text(false).layouter(&mut layouter)
+                    .char_limit(512).margin(0).frame(egui::Frame::NONE).clip_text(false).layouter(&mut layouter)
                     .show(ui);
                 if first { output.response.request_focus(); }
                 if output.response.changed() {
@@ -694,7 +695,7 @@ impl Editor {
                         && let Some(index) = layout.index_at(((pointer - origin) / scale - edit.cell_offset).to_pos2())
                     {
                         let anchor = if pressed && shift {
-                            cursor_range.map_or(index, |r| r.secondary.index)
+                            cursor_range.map_or(index, |r| r.secondary.index.0)
                         } else {
                             edit.mouse_anchor.unwrap_or(index)
                         };
@@ -702,6 +703,7 @@ impl Editor {
                         let range = egui::text::CCursorRange {
                             primary: egui::text::CCursor::new(index),
                             secondary: egui::text::CCursor::new(anchor),
+                            h_pos: None,
                         };
                         output.state.cursor.set_char_range(Some(range));
                         output.state.store(ui.ctx(), input_id);
@@ -728,7 +730,7 @@ impl Editor {
             return;
         }
         let confirmed = Shortcut::CommitText.take(ui.ctx(), false);
-        if !confirmed && (first || popup_was_open || ui.memory(|memory| memory.any_popup_open()) || !response.clicked_elsewhere()) {
+        if !confirmed && (first || popup_was_open || egui::Popup::is_any_open(ui.ctx()) || !response.clicked_elsewhere()) {
             self.refresh_inline_preview(ui.ctx(), &mut edit);
             self.inline_text = Some(edit);
             return;
@@ -1010,7 +1012,7 @@ impl Editor {
             dialog.target.is_none_or(|i| self.text_unlocked(i)) && self.rectangle_text_allowed();
         let mut contents = |ui: &mut egui::Ui| {
             let preferred_width: f32 = if existing { 252. } else { 390. };
-            ui.set_width(preferred_width.min((ui.ctx().screen_rect().width() - 32.).max(150.)));
+            ui.set_width(preferred_width.min((ui.ctx().content_rect().width() - 32.).max(150.)));
             if !editable {
                 ui.disable();
             }
@@ -1022,7 +1024,7 @@ impl Editor {
                 ui.selectable_value(&mut dialog.paragraph_tab, true, tr("段落"));
             });
             egui::ScrollArea::vertical()
-                .max_height((ui.ctx().screen_rect().height() - 114.).max(160.))
+                .max_height((ui.ctx().content_rect().height() - 114.).max(160.))
                 .show(ui, |ui| {
                     let t = &mut dialog.draft;
                     if !existing {

@@ -1145,7 +1145,7 @@ mod tests {
         let edit = session(raw);
         publish(&ctx, Some(edit.clone()), 0..raw.len());
         let mut callback = Some(callback);
-        let _ = ctx.run(Default::default(), |ctx| { egui::CentralPanel::default().show(ctx, |ui| callback.take().unwrap()(ui, edit.clone())); });
+        let _ = crate::egui_compat::run_headless(&ctx, Default::default(), |ctx| { crate::egui_compat::CentralPanel::default().show(ctx, |ui| callback.take().unwrap()(ui, edit.clone())); });
     }
     #[test]
     fn validates_numeric_widths_and_string_escape_roundtrips() {

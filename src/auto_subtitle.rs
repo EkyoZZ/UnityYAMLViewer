@@ -350,7 +350,7 @@ impl Generator {
                         } else {
                             crate::third_party::request_open(ui.ctx());
                         }
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
             }).response.on_hover_text(tr("使用当前音轨，首次使用该语言时下载模型。"));

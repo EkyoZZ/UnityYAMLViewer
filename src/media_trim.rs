@@ -357,7 +357,7 @@ impl Trim {
             }
         }
         if ui.add_enabled(session.ready(),egui::Button::new(tr("音量(dB)"))).clicked(){self.dialog_before=Some(session.state.clone());self.gain_dialog=true;}
-        let keyboard=ui.is_enabled()&&!ui.ctx().wants_keyboard_input();
+        let keyboard=ui.is_enabled()&&!ui.ctx().egui_wants_keyboard_input();
         let undo=ui.add_enabled(session.can_undo(),egui::Button::new(tr("撤销"))).clicked() || (keyboard&&ui.input_mut(|input|input.consume_key(egui::Modifiers::CTRL,egui::Key::Z)));
         let redo=ui.add_enabled(session.can_redo(),egui::Button::new(tr("重做"))).clicked() || (keyboard&&ui.input_mut(|input|input.consume_key(egui::Modifiers::CTRL,egui::Key::Y)));
         if undo||redo {if undo{session.undo();}else{session.redo();}self.start=session.state.start;self.end=session.state.end;self.history_changed=true;action.stop=true;}
@@ -367,12 +367,12 @@ impl Trim {
         let incoming=self.fade_dialog;
         if incoming.is_none()&&!self.gain_dialog{return;}
         let title=tr(match incoming{Some(true)=>"淡入",Some(false)=>"淡出",None=>"音量(dB)"});
-        let font=egui::TextStyle::Button.resolve(&ctx.style());
+        let font=egui::TextStyle::Button.resolve(&ctx.global_style());
         let curve_width=crate::audio_edit::FADE_CURVES.iter().map(|(_,label)|ctx.debug_painter().layout_no_wrap(tr(label).to_owned(),font.clone(),egui::Color32::WHITE).size().x.ceil()).fold(0.0_f32,f32::max)+40.0;
         let (start,end)=session.state.gain_bounds();
         let scope=if start==0.0&&end==session.state.duration(){tr("作用范围：整段音频").to_owned()}
             else{format!("{}: {:.3} s – {:.3} s",tr("作用范围"),start,end)};
-        let style=ctx.style();
+        let style=ctx.global_style();
         let measure=|text:&str,font:egui::FontId|ctx.debug_painter().layout_no_wrap(text.to_owned(),font,egui::Color32::WHITE).size().x.ceil();
         let gain_value_width=(measure("-60.0 dB",egui::TextStyle::Monospace.resolve(&style))+style.spacing.button_padding.x*2.0).max(style.spacing.interact_size.x);
         let gain_controls_width=["−","+",tr("重置")].iter().map(|text|(measure(text,font.clone())+style.spacing.button_padding.x*2.0).max(style.spacing.interact_size.x)).sum::<f32>()
@@ -451,13 +451,13 @@ impl Trim {
             .retain_on_close_request()
             .open(&mut open).resizable(true).default_width(if video { 1100.0 } else { 900.0 })
             .scrollable(false).min_width(if video {800.0}else{560.0}).default_height(640.0).show(ui.ctx(), |ui| {
-                if queue.can_undo_remove && !queue.confirm_discard && !ui.ctx().wants_keyboard_input()
+                if queue.can_undo_remove && !queue.confirm_discard && !ui.ctx().egui_wants_keyboard_input()
                     && ui.input(|input|input.focused)
                     && ui.input_mut(|input|input.consume_key(egui::Modifiers::CTRL,egui::Key::Z)) {
                     queue.undo_remove=true;
                 }
                 if !queue.undo_remove && !self.range_resets.is_empty() && !queue.confirm_discard
-                    && !settings_open && !edit_busy && !ui.ctx().wants_keyboard_input()
+                    && !settings_open && !edit_busy && !ui.ctx().egui_wants_keyboard_input()
                     && ui.input(|input|input.focused)
                     && ui.input_mut(|input|input.consume_key(egui::Modifiers::CTRL,egui::Key::Z)) {
                     if let Some((start,end))=self.range_resets.pop() {
@@ -487,7 +487,7 @@ impl Trim {
                     let mut export_frame = egui::Frame::side_top_panel(ui.style());
                     // The enclosing central panel already provides the outer right margin.
                     export_frame.inner_margin.right = 0;
-                    egui::SidePanel::right(egui::Id::new(("video_export_settings_fixed",path))).default_width(300.0_f32.max(minimum_width)).width_range(minimum_width..=maximum_width).resizable(true).frame(export_frame).show_inside(ui,|ui|{
+                    crate::egui_compat::Panel::right(egui::Id::new(("video_export_settings_fixed",path))).default_width(300.0_f32.max(minimum_width)).width_range(minimum_width..=maximum_width).resizable(true).frame(export_frame).show_inside(ui,|ui|{
                         ui.horizontal(|ui|{
                             let width=(ui.painter().layout_no_wrap(tr("导出").to_owned(),egui::FontId::proportional(16.0),egui::Color32::WHITE).size().x+20.0).max(72.0);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
@@ -569,7 +569,7 @@ impl Trim {
                     }
                 });
                 {
-                    egui::TopBottomPanel::bottom("trim_transport").exact_height(28.0+ui.spacing().item_spacing.y).resizable(false).show_separator_line(false).frame(egui::Frame::NONE).show_inside(ui, |ui| {
+                    crate::egui_compat::Panel::bottom("trim_transport").exact_height(28.0+ui.spacing().item_spacing.y).resizable(false).show_separator_line(false).frame(egui::Frame::NONE).show_inside(ui, |ui| {
                         ui.add_space(ui.spacing().item_spacing.y);
                     ui.add_enabled_ui(!edit_busy,|ui| {ui.horizontal(|ui| {
                         use crate::icons::Icon;
@@ -621,7 +621,7 @@ impl Trim {
                     });
                 }
                 if video {
-                    egui::TopBottomPanel::bottom("video_edit_timeline").exact_height(88.0).resizable(false).show_inside(ui,|ui|{
+                    crate::egui_compat::Panel::bottom("video_edit_timeline").exact_height(88.0).resizable(false).show_inside(ui,|ui|{
                         ui.add_enabled_ui(self.pending.is_none(),|ui|{
                             use crate::media_preview::edit_audio::{self,Source};
                             let choices=edit_audio::choices(path,view.audio_tracks,&self.video_tracks.entries,!self.video_tracks.ready());
@@ -778,7 +778,7 @@ impl Trim {
                     if response.clicked() && !self.video_settings.crop.enabled {action.toggle=true;}
                 }
                 });
-                if ui.is_enabled() && !queue.confirm_discard && !edit_busy && !settings_open && !ui.ctx().wants_keyboard_input()
+                if ui.is_enabled() && !queue.confirm_discard && !edit_busy && !settings_open && !ui.ctx().egui_wants_keyboard_input()
                     && ui.input(|input|input.focused)
                 {
                     let space = ui.input_mut(|input| {
@@ -788,7 +788,7 @@ impl Trim {
                         pressed && input.consume_key(egui::Modifiers::NONE,egui::Key::Space)
                     });
                     if space { action.toggle = true; }
-                    if video && !view.playing && self.pending.is_none() && !ui.memory(|memory|memory.any_popup_open()) {
+                    if video && !view.playing && self.pending.is_none() && !egui::Popup::is_any_open(ui.ctx()) {
                         action.frame_step=ui.input_mut(|input|{
                             let left=input.count_and_consume_key(egui::Modifiers::NONE,egui::Key::ArrowLeft);
                             let right=input.count_and_consume_key(egui::Modifiers::NONE,egui::Key::ArrowRight);
@@ -873,7 +873,7 @@ fn boundary_lock_button(ui:&mut egui::Ui,locked:&mut bool,start:bool) {
     let response=ui.add_sized([28.0,28.0],button);
     crate::icons::paint(ui,if start {crate::icons::Icon::MarkStart}else{crate::icons::Icon::MarkEnd},response.rect.shrink(5.0),if *locked {egui::Color32::WHITE}else{ui.visuals().text_color()});
     let label=tr(match (start,*locked) {(true,false)=>"锁定起始",(true,true)=>"解除起始锁定",(false,false)=>"锁定结束",(false,true)=>"解除结束锁定"});
-    response.widget_info(||egui::WidgetInfo::selected(egui::WidgetType::Checkbox,response.enabled(),*locked,label));
+    response.widget_info(||egui::WidgetInfo::selected(egui::Role::CheckBox,response.enabled(),*locked,label));
     if response.on_hover_text(label).clicked(){*locked=!*locked;}
     });
 }
@@ -904,7 +904,7 @@ fn project_save_button(ui: &mut egui::Ui, queue: &mut crate::media_edit_queue::P
         queue.save_project=true;
     }
     button.context_menu(|ui| {
-        if ui.button(tr("工程另存为…")).clicked() {queue.project_save_as=true;queue.save_project=true;ui.close_menu();}
+        if ui.button(tr("工程另存为…")).clicked() {queue.project_save_as=true;queue.save_project=true;ui.close();}
     });
 }
 

@@ -238,10 +238,45 @@ fn matching_episode(entries:&[(String,String)],previous:&[(String,String)],episo
     let number=episode_number(name,episode);
     entries.iter().enumerate().position(|(index,(name,_))|episode_number(name,index)==number)
 }
-fn wrapped_route_rows(width:f32,items:&[f32],gap:f32)->usize{
-    let mut rows=usize::from(!items.is_empty());let mut used=0.0;
-    for &item in items{if used>0.0&&used+gap+item>width{rows+=1;used=0.0;}used=if used==0.0{item}else{used+gap+item};}
-    rows
+// Fixed-height selector with page-scroll arrows; scrolling never changes selection.
+fn compact_selector(ui:&mut egui::Ui,salt:&str,items:&[(String,Option<String>)],selected:&mut usize) {
+    let id=ui.id().with(salt);
+    let (offset,_maximum,viewport)=ui.ctx().data(|data|data.get_temp::<(f32,f32,f32)>(id)).unwrap_or_default();
+    let reveal=ui.ctx().data(|data|data.get_temp::<usize>(id.with("selected")))!=Some(*selected);
+    let mut requested=ui.ctx().data_mut(|data|data.remove_temp::<f32>(id.with("scroll")));
+    let arrow=|ui:&mut egui::Ui,right:bool,enabled:bool| {
+        let response=ui.add_enabled(enabled,egui::Button::new("").min_size(egui::vec2(20.0,24.0)));
+        crate::icons::paint(ui,if right{crate::icons::Icon::ChevronRight}else{crate::icons::Icon::ChevronLeft},response.rect.shrink(5.0),ui.visuals().text_color().gamma_multiply(if enabled {1.0}else{0.35}));
+        response.on_hover_text(tr(if right{"下一页"}else{"上一页"})).clicked()
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x=4.0;
+        let width=(ui.available_width()-48.0).max(1.0);
+        if arrow(ui,false,offset>0.5){requested=Some((offset-viewport*0.8).max(0.0));}
+        let mut area=egui::ScrollArea::horizontal().id_salt(salt)
+            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+            .auto_shrink([false,true]).max_width(width).max_height(24.0);
+        if let Some(offset)=requested {area=area.horizontal_scroll_offset(offset);}
+        let output=area.show(ui,|ui| {
+            ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Extend);
+            ui.horizontal(|ui| {
+                for (index,(label,tooltip)) in items.iter().enumerate(){
+                    let response=ui.selectable_label(*selected==index,label);
+                    let response=response.on_hover_text(tooltip.as_deref().unwrap_or(label));
+                    if reveal&&*selected==index {response.scroll_to_me(Some(egui::Align::Center));}
+                    if response.clicked(){*selected=index;}
+                }
+            });
+        });
+        let maximum=(output.content_size.x-output.inner_rect.width()).max(0.0);
+        let offset=output.state.offset().x;
+        if arrow(ui,true,offset<maximum-0.5){
+            let target=(offset+output.inner_rect.width()*0.8).min(maximum);
+            ui.ctx().data_mut(|data|data.insert_temp(id.with("scroll"),target));ui.ctx().request_repaint();
+        }
+        ui.ctx().data_mut(|data|{data.insert_temp(id,(offset,maximum,output.inner_rect.width()));});
+    });
+    ui.ctx().data_mut(|data|data.insert_temp(id.with("selected"),*selected));
 }
 pub(super) fn picker(
     ui: &mut egui::Ui,
@@ -262,7 +297,7 @@ pub(super) fn picker(
     *line = (*line).min(lines.len() - 1);
     let settings = read_preferences(preferences);
     let old_line = *line;
-    let route_has_pages=lines[*line].1.len()>40;
+
     let labels=route_labels(movie);
     let mut route_buttons=|ui:&mut egui::Ui|{
 ui.horizontal_wrapped(|ui| {
@@ -276,8 +311,11 @@ ui.horizontal_wrapped(|ui| {
         });
     };
     if compact {
-        let route_height=(ui.available_height()-96.0-if route_has_pages{28.0}else{4.0}).max(20.0);
-        egui::ScrollArea::vertical().id_salt("compact_playback_lines").max_height(route_height).auto_shrink([false,true]).show(ui,|ui|route_buttons(ui));
+        compact_selector(ui,"compact_playback_lines",&labels,line);
+    }else if !inline {
+        let row=(ui.text_style_height(&egui::TextStyle::Button)+2.0*ui.spacing().button_padding.y).max(ui.spacing().interact_size.y);
+        let height=3.0*row+2.0*ui.spacing().item_spacing.y;
+        egui::ScrollArea::vertical().id_salt("playback_lines_three_rows").max_height(height).auto_shrink([false,true]).show(ui,|ui|route_buttons(ui));
     }else{route_buttons(ui);}
     let entries=&lines[*line].1;
     let selected_episode=if settings.selected {
@@ -300,8 +338,16 @@ ui.horizontal_wrapped(|ui| {
             }
         };
         if compact{
-            egui::ScrollArea::horizontal().id_salt("compact_episode_ranges").auto_shrink([false,true]).show(ui,|ui|{ui.horizontal(|ui|groups(ui));});
-        }else{ui.horizontal_wrapped(|ui|groups(ui));}
+            let labels=(0..entries.len().div_ceil(40)).map(|part|{
+                let start=part*40;let end=(start+40).min(entries.len())-1;
+                (format!("{}–{}",episode_number(&entries[start].0,start),episode_number(&entries[end].0,end)),None)
+            }).collect::<Vec<_>>();
+            compact_selector(ui,"compact_episode_ranges",&labels,range);
+        }else{
+            let row=(ui.text_style_height(&egui::TextStyle::Button)+2.0*ui.spacing().button_padding.y).max(ui.spacing().interact_size.y);
+        let height=3.0*row+2.0*ui.spacing().item_spacing.y;
+            egui::ScrollArea::vertical().id_salt("episode_ranges_three_rows").max_height(height).auto_shrink([false,true]).show(ui,|ui|{ui.horizontal_wrapped(|ui|groups(ui));});
+        }
     }
     let start = if entries.len() > 40 && !inline {
         *range * 40
@@ -1032,19 +1078,6 @@ impl Player {
             (self.panel_width + 6.0) * animated
         };
         let max_height = (bounds.height() - if compact{96.0}else{136.0}).max(1.0);
-        if compact {
-            let routes=lines(&self.movie);
-            let widths:Vec<_>=routes.iter().map(|(name,_)|ui.painter().layout_no_wrap(name.clone(),egui::TextStyle::Button.resolve(ui.style()),ui.visuals().text_color()).size().x+ui.spacing().button_padding.x*2.0).collect();
-            let height=(bounds.height()*self.panel_height_ratio).clamp(200.0_f32.min(max_height),max_height);
-            let reserve=96.0+28.0+if routes.get(self.panel_line).is_some_and(|(_,entries)|entries.len()>40){28.0}else{4.0};
-            let id=egui::Id::new(("tvbox_compact_auto_width",path));
-            let signature=(bounds.width().to_bits(),bounds.height().to_bits(),routes.len(),open);
-            let adjust=ui.ctx().data(|data|data.get_temp::<(u32,u32,usize,bool)>(id))!=Some(signature);
-            ui.ctx().data_mut(|data|data.insert_temp(id,signature));
-            while adjust&&self.panel_width<max_width&&wrapped_route_rows((self.panel_width-16.0).max(1.0),&widths,ui.spacing().item_spacing.x) as f32*ui.spacing().interact_size.y+reserve>height {
-                self.panel_width=(self.panel_width+54.0).min(max_width);
-            }
-        }
         let min_height = (if compact{200.0}else{settings_height(self.panel_width) + 200.0}).min(max_height);
         let floating_height =
             (bounds.height() * self.panel_height_ratio).clamp(min_height, max_height);
@@ -1101,7 +1134,7 @@ impl Player {
             if let Some(rect) = panel {
                 let full_width=self.panel_width+6.0;
                 let mut render = |ui: &mut egui::Ui| {
-                    ui.set_clip_rect(rect.intersect(ui.ctx().screen_rect()));
+                    ui.set_clip_rect(rect.intersect(ui.ctx().content_rect()));
                     let divider = egui::Rect::from_min_max(
                         rect.left_top(),
                         rect.left_bottom()+egui::vec2(6.0,0.0),
@@ -1158,7 +1191,7 @@ impl Player {
                             // Slide a fixed-size layout under a shrinking clip, never reflow on animation.
                             ui.set_width(full_width);
                             ui.set_height(floating_height);
-                            ui.set_clip_rect(rect.intersect(ui.ctx().screen_rect()));
+                            ui.set_clip_rect(rect.intersect(ui.ctx().content_rect()));
                             egui::Frame::NONE
                                 .fill(ui.visuals().window_fill().gamma_multiply(0.45_f32))
                                 .stroke(egui::Stroke::new(
@@ -1407,8 +1440,8 @@ mod tests {
         let mut player=Player::new(Path::new("sidebar-error-test.utv"),Site::default(),Movie::default(),Arc::new(Mutex::new(Preferences::default())),0,0);
         player.error="private-playback-error-marker".into();
         let preview=crate::media_preview::Preview::default();
-        let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(260.0,600.0))),..Default::default()},|ctx|{
-            egui::CentralPanel::default().show(ctx,|ui|player.panel(ui,&preview));
+        let output=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(260.0,600.0))),..Default::default()},|ctx|{
+            crate::egui_compat::CentralPanel::default().show(ctx,|ui|player.panel(ui,&preview));
         });
         assert!(!output.shapes.iter().any(|shape|matches!(&shape.shape,egui::epaint::Shape::Text(text) if text.galley.text().contains("private-playback-error-marker"))));
     }
@@ -1421,13 +1454,69 @@ mod tests {
         assert_eq!(matching_episode(&entries(&[4,5,6]),&old,2),None);
     }
     #[test]
+    fn compact_selector_arrows_scroll_without_changing_selection_or_row_height(){
+        let ctx=egui::Context::default();
+        let items=(0..24).map(|i|(format!("Route-{i:02}"),None)).collect::<Vec<_>>();
+        let mut selected=0;
+        let mut frame=|events:Vec<egui::Event>|{
+            let mut result=None;
+            let _output=crate::egui_compat::run_headless(&ctx,egui::RawInput{
+                screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(300.,200.))),events,..Default::default()
+            },|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
+                let mut child=ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(260.,100.))).layout(egui::Layout::top_down(egui::Align::Min)));
+                let id=child.id().with("test_strip");
+                compact_selector(&mut child,"test_strip",&items,&mut selected);
+                result=Some((ctx.data(|data|data.get_temp::<(f32,f32,f32)>(id)).unwrap(),child.min_rect().height(),selected));
+            });});result.unwrap()
+        };
+        frame(vec![]);let initial=frame(vec![]);
+        assert!(initial.0.1>500. && initial.1<=26.,"overflow must stay in one row: {initial:?}");
+        let button=|pos,pressed|egui::Event::PointerButton{pos,pressed,button:egui::PointerButton::Primary,modifiers:egui::Modifiers::NONE};
+        let right=egui::pos2(250.,12.);
+        frame(vec![egui::Event::PointerMoved(right),button(right,true)]);
+        frame(vec![button(right,false)]);let scrolled=frame(vec![]);
+        assert!(scrolled.0.0>10.,"right arrow must scroll: {scrolled:?}");assert_eq!(scrolled.2,0);
+        let left=egui::pos2(10.,12.);
+        frame(vec![egui::Event::PointerMoved(left),button(left,true)]);
+        frame(vec![button(left,false)]);let returned=frame(vec![]);
+        assert!(returned.0.0<scrolled.0.0,"left arrow must scroll back");assert_eq!(returned.2,0);assert!(returned.1<=26.);
+    }
+    #[test]
+    fn normal_sidebar_limits_routes_and_ranges_to_three_rows(){
+        let ctx=egui::Context::default();
+        let entries=(1..=1000).map(|i|format!("Episode {i}${i}")).collect::<Vec<_>>().join("#");
+        let movie=Movie{vod_play_from:(0..24).map(|i|format!("Route-{i:02}")).collect::<Vec<_>>().join("$$$"),vod_play_url:vec![entries;24].join("$$$"),..Default::default()};
+        let preferences=Arc::new(Mutex::new(Preferences::default()));let mut line=0;let mut range=0;
+        let output=crate::egui_compat::run_headless(&ctx,egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(236.,400.))),..Default::default()},|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{picker(ui,&movie,&preferences,&mut line,&mut range,false,false,false);});});
+        let visible_rows=|routes:bool|output.shapes.iter().filter_map(|shape|if let egui::Shape::Text(text)=&shape.shape{
+            let label=text.galley.text();let matches=if routes{label.starts_with("Route-")}else{label.contains('–')};
+            (matches&&shape.clip_rect.contains(text.pos)&&shape.clip_rect.contains(text.pos+text.galley.size())).then_some(text.pos.y.round() as i32)
+        }else{None}).collect::<std::collections::BTreeSet<_>>();
+        let route_rows=visible_rows(true);let range_rows=visible_rows(false);
+        assert!((2..=3).contains(&route_rows.len()),"route rows: {route_rows:?}");assert!((2..=3).contains(&range_rows.len()),"range rows: {range_rows:?}");
+        let episode_y=output.shapes.iter().find_map(|shape|if let egui::Shape::Text(text)=&shape.shape{(text.galley.text()=="1").then_some(text.pos.y)}else{None}).unwrap();
+        assert!(episode_y-(*route_rows.first().unwrap() as f32)<150.,"routes and ranges must leave room for episode buttons: {episode_y}");
+    }
+    #[test]
+    fn many_compact_routes_and_ranges_remain_two_rows(){
+        let ctx=egui::Context::default();
+        let entries=(1..=520).map(|i|format!("Episode {i}${i}")).collect::<Vec<_>>().join("#");
+        let movie=Movie{vod_play_from:(0..20).map(|i|format!("Route-{i:02}")).collect::<Vec<_>>().join("$$$"),vod_play_url:vec![entries;20].join("$$$"),..Default::default()};
+        let preferences=Arc::new(Mutex::new(Preferences::default()));let mut line=0;let mut range=0;
+        let output=crate::egui_compat::run_headless(&ctx,egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(300.,320.))),..Default::default()},|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{picker(ui,&movie,&preferences,&mut line,&mut range,false,false,true);});});
+        let positions=|prefix:&str|output.shapes.iter().filter_map(|shape|if let egui::Shape::Text(text)=&shape.shape{(text.galley.text().starts_with(prefix)).then_some(text.pos.y)}else{None}).collect::<Vec<_>>();
+        let routes=positions("Route-");assert!(!routes.is_empty());assert!(routes.iter().all(|y|(*y-routes[0]).abs()<0.1));
+        let find=|word:&str|output.shapes.iter().find_map(|shape|if let egui::Shape::Text(text)=&shape.shape{(text.galley.text()==word).then_some(text.pos.y)}else{None}).unwrap();
+        assert!(find("1–40")-routes[0]<32.);assert!(find("1")-find("1–40")<50.);
+    }
+    #[test]
     fn episode_pagination_stays_intrinsic_height_in_normal_and_compact_panels(){
         let ctx=egui::Context::default();
         let movie=Movie{vod_play_from:"Line".into(),vod_play_url:(1..=51).map(|i|format!("Episode {i}${i}")).collect::<Vec<_>>().join("#"),..Default::default()};
         let preferences=Arc::new(Mutex::new(Preferences{numbers:true,..Default::default()}));
         for compact in [false,true]{
             let mut line=0;let mut range=1;
-            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(260.0,320.0))),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|{picker(ui,&movie,&preferences,&mut line,&mut range,false,false,compact);});});
+            let output=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(260.0,320.0))),..Default::default()},|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{picker(ui,&movie,&preferences,&mut line,&mut range,false,false,compact);});});
             let find=|word:&str|output.shapes.iter().find_map(|shape|if let egui::epaint::Shape::Text(text)=&shape.shape{(text.galley.text()==word).then_some(text.pos.y)}else{None}).unwrap();
             let route=find("Line");let page=find("41–51");let episode=find("41");
             assert!(page-route<50.0,"pagination consumed remaining height: compact={compact} {route} {page}");

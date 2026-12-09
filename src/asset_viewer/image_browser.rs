@@ -13,10 +13,7 @@ fn decode_thumbnail(original: &image::RgbaImage, pixel_limit: u32) -> Thumbnail<
     let image = bounded_preview(original, pixel_limit);
     Thumbnail {
         display_size: size * (THUMBNAIL_SIDE / size.x.max(size.y)),
-        image: egui::ColorImage {
-            size: [image.width() as usize, image.height() as usize],
-            pixels: image.pixels().map(|p| preview_color(p.0)).collect(),
-        },
+        image: egui::ColorImage::new([image.width() as usize, image.height() as usize], image.pixels().map(|p| preview_color(p.0)).collect()),
     }
 }
 
@@ -40,13 +37,13 @@ mod folder_selection_tests {
             for path in [&a,&b] {
                 let mut tab=ImageTab::default();
                 tab.original=Some(std::sync::Arc::new(image::RgbaImage::new(8,4)));
-                tab.texture=Some(CanvasTexture::new(egui::ColorImage::new([8,4],egui::Color32::WHITE)));
+                tab.texture=Some(CanvasTexture::new(egui::ColorImage::filled([8,4],egui::Color32::WHITE)));
                 assets.images.insert(path.clone(),tab);
             }
             let draw=|assets:&mut Assets,key:Option<egui::Key>| {
                 let events=key.map(|key|egui::Event::Key{key,physical_key:None,pressed:true,repeat:false,modifiers:egui::Modifiers::NONE});
                 let input=egui::RawInput{events:events.into_iter().collect(),screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.,600.))),..Default::default()};
-                let _=ctx.run(input,|ctx|{egui::CentralPanel::default().show(ctx,|ui|assets.show(ui,&a,""));});
+                let _=crate::egui_compat::run_headless(&ctx, input,|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|assets.show(ui,&a,""));});
             };
             draw(&mut assets,None);
             let tab=assets.images.get_mut(&a).unwrap();
@@ -335,7 +332,7 @@ impl Browser {
         }
         if self.confirm_optimization {
             let response = egui::Modal::new(ui.id().with("confirm_png_optimization")).show(ui.ctx(), |ui| {
-                ui.set_width(380.0_f32.min(ui.ctx().screen_rect().width() * 0.9));
+                ui.set_width(380.0_f32.min(ui.ctx().content_rect().width() * 0.9));
                 ui.vertical_centered(|ui| ui.heading(tr("批量优化PNG")));
                 ui.add_space(12.0);
                 ui.label(tr("将原位优化当前目录中的 PNG（不含子目录）。批量修改无法撤销。"));
@@ -482,7 +479,7 @@ impl Browser {
                 delta = if previous { -1 } else { 1 };
             }
         }
-        if !ui.ctx().wants_keyboard_input() {
+        if !ui.ctx().egui_wants_keyboard_input() {
             if ui.input_mut(|i| {
                 i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft)
                     | i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)

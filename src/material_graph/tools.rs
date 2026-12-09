@@ -32,7 +32,7 @@ impl Tools {
     }
     pub fn pan_delta(&mut self,ui:&egui::Ui,canvas:Rect,_response:&egui::Response)->Vec2 {
         let visible=canvas.intersect(ui.clip_rect());
-        if ui.memory(|m|m.any_popup_open()){self.right_pan=false;return Vec2::ZERO;}
+        if egui::Popup::is_any_open(ui.ctx()){self.right_pan=false;return Vec2::ZERO;}
         ui.input(|i| {
             if i.pointer.button_pressed(egui::PointerButton::Secondary) {
                 self.right_pan=i.pointer.press_origin().is_some_and(|p|visible.contains(p));
@@ -184,7 +184,7 @@ mod tests {
         let mut drags=0;
         for (frame,events) in frames.into_iter().enumerate(){
             let input=egui::RawInput{screen_rect:Some(Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(500.,400.))),events,..Default::default()};
-            let _=ctx.run(input,|ctx|{egui::CentralPanel::default().show(ctx,|ui|{
+            let _=crate::egui_compat::run_headless(&ctx, input,|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
                 let (canvas,response)=ui.allocate_exact_size(egui::vec2(450.,350.),Sense::click_and_drag());
                 tools.begin(ui,canvas);
                 let rect=Rect::from_min_size(egui::pos2(30.,30.),egui::vec2(150.,100.));

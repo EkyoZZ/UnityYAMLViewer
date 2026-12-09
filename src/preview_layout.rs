@@ -10,22 +10,23 @@ fn width_for(available: f32, previous: Option<(f32, f32)>) -> (f32, f32, f32) {
     (width.clamp(minimum, maximum), minimum, maximum)
 }
 
-pub(crate) fn panel(ctx: &egui::Context, name: &'static str) -> egui::SidePanel {
-    let id = egui::Id::new(name);
-    let available = ctx.available_rect().width();
+pub(crate) fn panel(ui: &egui::Ui, name: &'static str) -> crate::egui_compat::Panel {
+    let ctx = ui.ctx();
+    let id = ui.make_persistent_id(name);
+    let available = ui.available_rect_before_wrap().width();
     let previous_available = ctx.data(|data| data.get_temp::<f32>(id.with("available_width")));
     let mut state = egui::containers::panel::PanelState::load(ctx, id);
-    let previous = state.as_ref().zip(previous_available).map(|(state, total)| (state.rect.width(), total));
+    let previous = state.as_ref().zip(previous_available).map(|(state, total)| (state.outer_rect.width(), total));
     let (width, minimum, maximum) = width_for(available, previous);
     if let Some(state) = &mut state {
         // Keep egui's resize interaction and remember its width for the next frame.
-        if previous_available.is_some() { state.rect.max.x = state.rect.min.x + width; }
+        if previous_available.is_some() { state.outer_rect.max.x = state.outer_rect.min.x + width; }
     }
     ctx.data_mut(|data| {
         data.insert_temp(id.with("available_width"), available);
         if let Some(state) = state { data.insert_persisted(id, state); }
     });
-    egui::SidePanel::left(name).resizable(true).default_width(width).min_width(minimum).max_width(maximum)
+    crate::egui_compat::Panel::left(name).resizable(true).default_width(width).min_width(minimum).max_width(maximum)
 }
 
 #[cfg(test)]

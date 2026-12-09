@@ -714,7 +714,7 @@ impl View {
         ));
         window
             .always_on_top().scrollable(false).default_width(660.0).min_width(420.0).default_height(400.0).min_height(320.0).show(ctx, |ui| {
-                egui::TopBottomPanel::bottom("pip_preview_controls")
+                crate::egui_compat::Panel::bottom("pip_preview_controls")
                     .default_height(140.0)
                     .show_separator_line(false)
                     .frame(egui::Frame::NONE)

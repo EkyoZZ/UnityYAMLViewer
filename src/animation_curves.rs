@@ -561,17 +561,17 @@ pub(crate) fn show_parsed(ui: &mut egui::Ui, text: &str, data: &CurveData, bindi
         response.context_menu(|ui|{
             crate::theme::menu_no_wrap(ui);
             ui.add_enabled_ui(editing::active(ui)&&!selected.is_empty(),|ui|{
-                for mode in ["Clamped Auto","Auto","Free Smooth","Flat","Broken"]{if ui.button(menu_label(mode)).clicked(){changed=tangent(ui,bindings,&selected,2,mode,None);ui.close_menu();}}
+                for mode in ["Clamped Auto","Auto","Free Smooth","Flat","Broken"]{if ui.button(menu_label(mode)).clicked(){changed=tangent(ui,bindings,&selected,2,mode,None);ui.close();}}
                 ui.separator();
-                for (label,side) in [("Left Tangent",0),("Right Tangent",1),("Both Tangents",2)]{ui.menu_button(menu_label(label),|ui|{crate::theme::menu_no_wrap(ui);for mode in ["Free","Linear","Constant","Weighted"]{if ui.button(menu_label(mode)).clicked(){changed=tangent(ui,bindings,&selected,side,mode,None);ui.close_menu();}}});}
-                ui.separator();if ui.button(tr("删除选中关键帧")).clicked(){let lines=deletion_lines(bindings,&selected);changed=delete(ui,&lines);ui.close_menu();}
+                for (label,side) in [("Left Tangent",0),("Right Tangent",1),("Both Tangents",2)]{ui.menu_button(menu_label(label),|ui|{crate::theme::menu_no_wrap(ui);for mode in ["Free","Linear","Constant","Weighted"]{if ui.button(menu_label(mode)).clicked(){changed=tangent(ui,bindings,&selected,side,mode,None);ui.close();}}});}
+                ui.separator();if ui.button(tr("删除选中关键帧")).clicked(){let lines=deletion_lines(bindings,&selected);changed=delete(ui,&lines);ui.close();}
             });
         });
     });
     if let Some(viewport) = viewport {
-        ui.ctx().data_mut(|data| data.insert_temp(viewport.vertical_scroll_id, output.state.offset.y));
+        ui.ctx().data_mut(|data| data.insert_temp(viewport.vertical_scroll_id, output.state.clamped_offset().y));
     } else {
-        ui.ctx().data_mut(|data| data.insert_temp(scroll_id, output.state.offset.x));
+        ui.ctx().data_mut(|data| data.insert_temp(scroll_id, output.state.clamped_offset().x));
     }
     if changed {return}
     if let Some(key)=primary.as_ref() && let Some(block)=all.iter().find(|b|b.time_line==key.yaml_line) {
@@ -629,14 +629,14 @@ mod tests {
         let original=format!("--- !u!74 &7400000\nAnimationClip:\n  m_FloatCurves:\n{curve}  m_EditorCurves:\n{curve}  m_StopTime: 1\n").replace("\n","\r\n");
         let session=Arc::new(Mutex::new(editing::Session::new("test.anim".into(),original.clone(),original.as_bytes().to_vec())));
         let ctx=egui::Context::default();
-        let _=ctx.run(Default::default(),|ctx|{egui::CentralPanel::default().show(ctx,|ui|{
+        let _=crate::egui_compat::run_headless(&ctx, Default::default(),|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
             editing::publish(ctx,Some(session.clone()),0..original.len());
             let tree=crate::animation_path_tree(&original);let mut bindings=Vec::new();crate::collect_animation_bindings(&tree,&mut bindings);
             assert!(insert(ui,&bindings,0.25));
         });});
         let inserted=session.lock().unwrap().rendered();let keys=blocks(&inserted);assert_eq!(keys.len(),6);
         let added:Vec<_>=keys.iter().filter(|k|(k.time-0.25).abs()<1e-6).collect();assert_eq!(added.len(),2);assert!(added.iter().all(|k|(number(k,"value",None).unwrap()-0.15625).abs()<1e-6));
-        let _=ctx.run(Default::default(),|ctx|{egui::CentralPanel::default().show(ctx,|ui|{
+        let _=crate::egui_compat::run_headless(&ctx, Default::default(),|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
             editing::publish(ctx,Some(session.clone()),0..inserted.len());
             assert!(delete(ui,&added.iter().map(|k|k.time_line).collect()));
         });});

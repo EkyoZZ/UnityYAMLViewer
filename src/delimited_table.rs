@@ -356,7 +356,7 @@ impl Preview {
                     let address = cell_address(row+row_offset,column+column_offset);
                     let font = egui::TextStyle::Monospace.resolve(ui.style());
                     let color = ui.visuals().weak_text_color();
-                    let width = ui.fonts(|fonts|fonts.layout_no_wrap(address.clone(),font.clone(),color).size().x)+8.0;
+                    let width = ui.fonts_mut(|fonts|fonts.layout_no_wrap(address.clone(),font.clone(),color).size().x)+8.0;
                     let (rect,_) = ui.allocate_exact_size(egui::vec2(width,height),egui::Sense::hover());
                     ui.painter().text(rect.center(),egui::Align2::CENTER_CENTER,address,font,color);
                     if let Some(bind) = self.ranges.get(row).and_then(|row|row.get(column)).cloned().and_then(|range|crate::editing::cell_binding(ui,range)) {
@@ -384,6 +384,7 @@ impl Preview {
         if let Some((row,_))=target{
             if row>=frozen_rows{scroll=scroll.vertical_scroll_offset(row.saturating_sub(frozen_rows) as f32*(24.0+ui.spacing().item_spacing.y));}
         }
+        if let Some(offset)=crate::egui_compat::take_scroll_offset(ui.ctx(),ui.make_persistent_id(egui::Id::new("delimited_viewport"))){scroll=scroll.scroll_offset(offset);}
         scroll.show_viewport(ui,|ui,viewport|{
             let viewport_rect=egui::Rect::from_min_size(ui.max_rect().min+viewport.min.to_vec2(),viewport.size());
             // TableBuilder also paints row stripes and resize guides outside cell UIs.
@@ -515,7 +516,7 @@ impl Preview {
             let response=ui.add(egui::Label::new(value).truncate().selectable(true));
             if view.readonly{response.context_menu(|ui|{
                 crate::theme::menu_no_wrap(ui);
-                if ui.button(tr("复制单元格内容")).clicked(){ui.ctx().copy_text(value.to_owned());ui.close_menu();}
+                if ui.button(tr("复制单元格内容")).clicked(){ui.ctx().copy_text(value.to_owned());ui.close();}
             });}
             if invalid { ui.painter().set(background,egui::Shape::rect_filled(cell_rect,0.0,egui::Color32::from_rgba_unmultiplied(230,45,55,90))); }
             else if matched { ui.painter().set(background,egui::Shape::rect_filled(cell_rect,0.0,egui::Color32::from_rgba_unmultiplied(90,205,130,65))); }
@@ -550,9 +551,9 @@ mod tests {
         for frame in 0..5{
             let mut found=Vec::new();
             let input=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(700.0,400.0))),..Default::default()};
-            let output=ctx.run(input,|ctx|{egui::CentralPanel::default().show(ctx,|ui|{
+            let output=crate::egui_compat::run_headless(&ctx, input,|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
                 let id=ui.make_persistent_id(egui::Id::new("delimited_viewport"));
-                if frame>=2{if let Some(mut state)=egui::scroll_area::State::load(ctx,id){state.offset=egui::vec2(80.0,180.0);state.store(ctx,id);}}
+                if frame>=2{crate::egui_compat::request_scroll_offset(ctx,id,egui::vec2(80.0,180.0));}
                 preview.show(ui,&source,',');
             });});
             for shape in &output.shapes{texts(&shape.shape,shape.clip_rect,&mut found);}
@@ -571,9 +572,9 @@ mod tests {
         for frame in 0..4{
             let mut found=Vec::new();
             let input=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(700.0,400.0))),..Default::default()};
-            let output=ctx.run(input,|ctx|{egui::CentralPanel::default().show(ctx,|ui|{
+            let output=crate::egui_compat::run_headless(&ctx, input,|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
                 let id=ui.make_persistent_id(egui::Id::new("delimited_viewport"));
-                if let Some(mut state)=egui::scroll_area::State::load(ctx,id){state.offset=if frame<2{egui::Vec2::ZERO}else{egui::vec2(80.0,80.0)};state.store(ctx,id);}
+                crate::egui_compat::request_scroll_offset(ctx,id,if frame<2{egui::Vec2::ZERO}else{egui::vec2(80.0,80.0)});
                 preview.show(ui,&source,',');
             });});
             for shape in &output.shapes{texts(&shape.shape,shape.clip_rect,&mut found);}
@@ -600,7 +601,7 @@ mod tests {
         let mut visible=false;
         for _ in 0..2{
             let input=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,600.0))),..Default::default()};
-            let output=ctx.run(input,|ctx|{egui::CentralPanel::default().show(ctx,|ui|preview.show(ui,"id,name\n1,\n2,word",','));});
+            let output=crate::egui_compat::run_headless(&ctx, input,|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|preview.show(ui,"id,name\n1,\n2,word",','));});
             visible|=output.shapes.iter().any(|shape|marker(&shape.shape));
         }
         assert_eq!(preview.check.errors,vec![(1,1)]);assert!(visible,"empty cells must have a visible full-width error background");

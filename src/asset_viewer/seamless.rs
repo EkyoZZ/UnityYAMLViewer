@@ -532,7 +532,7 @@ fn motif_list_button(ui: &mut egui::Ui, label: &str, width: f32, selected: bool)
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     job.wrap.overflow_character = Some('…');
-    let galley = ui.fonts(|fonts| fonts.layout_job(job));
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     ui.painter().with_clip_rect(rect).galley(
         egui::pos2(
             rect.left() + padding,
@@ -543,7 +543,7 @@ fn motif_list_button(ui: &mut egui::Ui, label: &str, width: f32, selected: bool)
     );
     response.widget_info(|| {
         egui::WidgetInfo::selected(
-            egui::WidgetType::SelectableLabel,
+            egui::Role::Button,
             ui.is_enabled(),
             selected,
             label,
@@ -1037,29 +1037,23 @@ impl Editor {
                         .iter()
                         .map(|image| {
                             super::CanvasTexture::new(
-                                egui::ColorImage {
-                                    size: [image.width() as usize, image.height() as usize],
-                                    pixels: image
+                                egui::ColorImage::new([image.width() as usize, image.height() as usize], image
                                         .pixels()
                                         .map(|p| super::preview_color(p.0))
-                                        .collect(),
-                                },
+                                        .collect()),
                             )
                         })
                         .collect();
                     let repeat_preview = preview_pixels(&preview.repeat, 2048);
                     self.repeat_texture = Some(
                         super::CanvasTexture::with_repeat(
-                            egui::ColorImage {
-                                size: [
+                            egui::ColorImage::new([
                                     repeat_preview.width() as usize,
                                     repeat_preview.height() as usize,
-                                ],
-                                pixels: repeat_preview
+                                ], repeat_preview
                                     .pixels()
                                     .map(|p| super::preview_color(p.0))
-                                    .collect(),
-                            },
+                                    .collect()),
                             true,
                         ),
                     );
@@ -1113,8 +1107,8 @@ impl Editor {
                 if !files.is_empty() {
                     if busy {self.message=tr("处理中，请完成后再拖入图案。").into();}
                     else {
-                        let missing=files.iter().any(|file|file.path.is_none());
-                        self.add_patterns(path,files.into_iter().filter_map(|file|file.path).collect());
+                        let missing=files.iter().any(|file|crate::egui_compat::dropped_path(&file).is_none());
+                        self.add_patterns(path,files.into_iter().filter_map(|file|crate::egui_compat::dropped_path(&file)).collect());
                         if missing {self.message=tr("仅支持从文件管理器拖入本地图片文件。").into();}
                     }
                 }

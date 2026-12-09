@@ -457,7 +457,7 @@ impl Editor {
                         if self.preview_size!=size {self.grid_zoom=1.;self.grid_pan=egui::Vec2::ZERO;}
                         self.preview_size=size;
                         let pixels=image.pixels().map(|p|super::preview_color(p.0)).collect();
-                        self.preview=Some(super::CanvasTexture::new(egui::ColorImage{size:[image.width() as usize,image.height() as usize],pixels}));
+                        self.preview=Some(super::CanvasTexture::new(egui::ColorImage::new([image.width() as usize,image.height() as usize], pixels)));
                     },Err(error)=>self.preview_error=error,
                 }
             }
@@ -512,7 +512,7 @@ impl Editor {
         let (canvas,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),canvas_height),egui::Sense::click_and_drag());
         if response.dragged(){self.grid_pan+=response.drag_delta();}
         if response.hovered() {
-            let scroll=ui.input_mut(|input|{let delta=input.smooth_scroll_delta.y;input.smooth_scroll_delta=egui::Vec2::ZERO;input.raw_scroll_delta=egui::Vec2::ZERO;delta});
+            let scroll=ui.input_mut(|input|{let delta=input.smooth_scroll_delta.y;input.smooth_scroll_delta=egui::Vec2::ZERO;input.smooth_scroll_delta=egui::Vec2::ZERO;delta});
             if scroll!=0. {
                 let previous=self.grid_zoom;self.grid_zoom=(previous*(scroll*0.002).exp()).clamp(0.1,64.);
                 if let Some(pointer)=response.hover_pos(){self.grid_pan=pointer-canvas.center()-(pointer-canvas.center()-self.grid_pan)*(self.grid_zoom/previous);}
@@ -727,7 +727,7 @@ impl Editor {
                     Err(error) => self.message = error,
                 }
             }
-            history_held=ui.input(|i|i.pointer.any_down())||ui.ctx().wants_keyboard_input();
+            history_held=ui.input(|i|i.pointer.any_down())||ui.ctx().egui_wants_keyboard_input();
             {
                 // Native viewports own their drops; embedded windows require a pointer hit.
                 let owns_drop=ui.ctx().viewport_id()!=egui::ViewportId::ROOT || ui.input(|input|
@@ -741,7 +741,7 @@ impl Editor {
                             let mut accepted=Vec::new();
                             let mut has_directory=false;
                             for file in dropped {
-                                match file.path {
+                                match crate::egui_compat::dropped_path(&file) {
                                     Some(path) if path.is_dir() && self.mode == Mode::Atlas => {has_directory=true;accepted.push(path);}
                                     Some(path) if path.is_file() && super::is_bitmap(&path) => accepted.push(path),
                                     _ => skipped=true,

@@ -617,7 +617,7 @@ impl Preview {
             super::pip::RecordControl::Stop | super::pip::RecordControl::Stopping
         ));
         window.show(ctx, |ui| {
-            egui::TopBottomPanel::bottom("camera_preview_controls")
+            crate::egui_compat::Panel::bottom("camera_preview_controls")
                 .default_height(115.0)
                 .show_separator_line(false)
                 .frame(egui::Frame::NONE)

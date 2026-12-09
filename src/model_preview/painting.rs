@@ -112,15 +112,15 @@ impl Surface {
         let response = response.on_hover_text(crate::localization::tr("设置"));
         let popup = ui.make_persistent_id("model_material_settings");
         if response.clicked() {
-            ui.memory_mut(|memory| memory.toggle_popup(popup));
+            egui::Popup::toggle_id(ui.ctx(), popup);
         }
         let material = &mut self.model.materials[self.slot];
         let previous = (material.opaque, material.cull_back);
-        egui::popup::popup_below_widget(
+        crate::egui_compat::popup_below_widget(
             ui,
             popup,
             &response,
-            egui::popup::PopupCloseBehavior::CloseOnClickOutside,
+            egui::PopupCloseBehavior::CloseOnClickOutside,
             |ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(
@@ -647,7 +647,7 @@ mod tests {
         for alpha in [0, 128] {
             let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, alpha]));
             for background in ["checker", "custom"] {
-                let output = ctx.run(
+                let output = crate::egui_compat::run_headless(&ctx,
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -656,7 +656,7 @@ mod tests {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default()
+                        crate::egui_compat::CentralPanel::default()
                             .frame(egui::Frame::NONE)
                             .show(ctx, |ui| {
                                 let area = ui.available_rect_before_wrap();
@@ -676,12 +676,10 @@ mod tests {
                         .textures_delta
                         .set
                         .iter()
-                        .find(|(texture, _)| *texture == id)
+                        .find(|(texture, _)| **texture == id)
                         .unwrap()
                         .1;
-                    let egui::ImageData::Color(pixels) = &delta.image else {
-                        panic!("Model render must be a color image");
-                    };
+                    let egui::ImageData::Color(pixels) = &delta.last().unwrap().image;
                     assert!(pixels.pixels.iter().any(|pixel| pixel.a() == alpha));
                     assert!(pixels.pixels.iter().any(|pixel| pixel.a() == 0));
                 }
@@ -860,19 +858,18 @@ mod tests {
             let ctx = egui::Context::default();
             let mut frame = |events, modifiers| {
                 let mut hits = vec![];
-                let _ = ctx.run(
+                let _ = crate::egui_compat::run_headless(&ctx,
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
                             egui::vec2(400., 400.),
                         )),
                         focused: true,
-                        events,
-                        modifiers,
+                        events: std::iter::once(egui::Event::ModifiersChanged(modifiers)).chain(events).collect(),
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default().show(ctx, |ui| {
+                        crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                             hits = surface.show(ui, &image, 0, false).1;
                         });
                     },
@@ -952,7 +949,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut frame = |events| {
             let mut hits = vec![];
-            let _ = ctx.run(
+            let _ = crate::egui_compat::run_headless(&ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -963,7 +960,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                    crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                         let pan = ui.input(|i| i.key_down(egui::Key::Space));
                         hits = surface.show(ui, &texture, 0, pan).1;
                     });
@@ -1024,8 +1021,8 @@ mod tests {
         );
         let ctx = egui::Context::default();
         let texture = image::RgbaImage::from_pixel(16, 16, image::Rgba([40, 180, 100, 255]));
-        let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = crate::egui_compat::run_headless(&ctx, egui::RawInput::default(), |ctx| {
+            crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                 surface.show(ui, &texture, 1, false);
             });
         });

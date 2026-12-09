@@ -127,7 +127,7 @@ pub(super) fn choose_paper(window: Handle, initial: u32) -> Option<u32> {
 }
 
 pub(super) fn refresh(editor: &Editor<'_>) {
-    let dark = i32::from(editor.ctx.style().visuals.dark_mode);
+    let dark = i32::from(editor.ctx.global_style().visuals.dark_mode);
     unsafe {
         const EM_SETBKGNDCOLOR: u32 = 0x0443;
         const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
@@ -162,7 +162,7 @@ pub(super) fn erase(editor: &Editor<'_>, dc: Handle) {
         bottom: 0,
     };
     if unsafe { GetClientRect(editor.hwnd, &mut rect) } != 0 {
-        fill(dc, &rect, editor.ctx.style().visuals.panel_fill);
+        fill(dc, &rect, editor.ctx.global_style().visuals.panel_fill);
     }
 }
 
@@ -173,7 +173,7 @@ pub(super) fn invalidate_button(button: Handle) {
 }
 
 pub(super) fn color_control(editor: &Editor<'_>, dc: Handle, edit: bool) -> Handle {
-    let style = editor.ctx.style();
+    let style = editor.ctx.global_style();
     let visuals = &style.visuals;
     unsafe {
         SetTextColor(dc, colorref(visuals.text_color()));
@@ -195,7 +195,7 @@ pub(super) fn draw_button(editor: &Editor<'_>, data: isize) -> bool {
         return false;
     } // ODT_BUTTON
 
-    let style = editor.ctx.style();
+    let style = editor.ctx.global_style();
     let visuals = &style.visuals;
     let id = item.id as usize;
     let selected = match id {
@@ -508,7 +508,7 @@ fn themed_confirmation(
         return None;
     }
 
-    let style = editor.ctx.style();
+    let style = editor.ctx.global_style();
     let dialog = Confirmation {
         visuals: &style.visuals,
         result: Cell::new(None),

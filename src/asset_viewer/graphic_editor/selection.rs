@@ -160,7 +160,7 @@ impl Editor {
     pub(super) fn selection_context(&mut self,ui:&egui::Ui,response:&egui::Response,origin:Pos2,scale:f32,layout:bool,infinite:bool) {
         let inside=response.hover_pos().is_some_and(|p|{let p=(p-origin)/scale;self.selection_contains(Pos2::new(p.x.floor(),p.y.floor()),layout,infinite)});
         if inside || response.context_menu_opened() {
-            response.context_menu(|ui| {if ui.button(tr("取消选区")).clicked(){self.selection.clear();ui.close_menu();}});
+            response.context_menu(|ui| {if ui.button(tr("取消选区")).clicked(){self.selection.clear();ui.close();}});
         }
         let _=ui;
     }
@@ -295,7 +295,7 @@ impl Editor {
         let pointer=painter.ctx().pointer_hover_pos().filter(|p|painter.clip_rect().contains(*p));
         let diamond = (self.diamond && !self.plain_image).then_some(self.footprint);
         let(points,marker)=self.selection.draft_preview(origin,scale,pointer,dpi,diamond);
-        if let Some((start,near))=marker{painter.circle_stroke(start,4./dpi,egui::Stroke::new(3./dpi,Color32::BLACK));painter.circle_stroke(start,4./dpi,egui::Stroke::new(1./dpi,Color32::WHITE));if near{painter.circle_filled(start,2./dpi,painter.ctx().style().visuals.selection.stroke.color);}}
+        if let Some((start,near))=marker{painter.circle_stroke(start,4./dpi,egui::Stroke::new(3./dpi,Color32::BLACK));painter.circle_stroke(start,4./dpi,egui::Stroke::new(1./dpi,Color32::WHITE));if near{painter.circle_filled(start,2./dpi,painter.ctx().global_style().visuals.selection.stroke.color);}}
         if points.len()<2{return;}
         for edge in points.windows(2){let length=(edge[1]-edge[0]).length();let count=(length*dpi/4.).ceil().max(1.) as usize;
             for step in 0..count{let a=edge[0]+(edge[1]-edge[0])*step as f32/count as f32;let b=edge[0]+(edge[1]-edge[0])*(step+1) as f32/count as f32;let middle=(a+(b-a)*0.5-origin)/scale;
@@ -523,13 +523,13 @@ fn brush_select_all_then_fill_shortcuts_follow_event_order() {
             events: vec![key(egui::Key::A, egui::Modifiers::CTRL), key(egui::Key::Delete, modifiers)],
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| editor.tool_shortcuts(ctx));
+        let _ = crate::egui_compat::run_headless(&ctx, input, |ctx| editor.tool_shortcuts(ctx));
         assert!(editor.pixels.pixels().all(|p| p.0 == expected), "expected {expected:?}, pixels {:?}, selected {:?}, message {}", editor.pixels.as_raw(), editor.selection.mask.as_ref().map(|m| m.len()), editor.message);
         assert_eq!(editor.selection.mask.as_ref().unwrap().len(), 15);
         let releases = [egui::Key::A, egui::Key::Delete].map(|key| egui::Event::Key {
             key, modifiers: egui::Modifiers::NONE, physical_key: None, pressed: false, repeat: false,
         });
-        let _ = ctx.run(egui::RawInput { events: releases.into(), ..Default::default() }, |ctx| editor.tool_shortcuts(ctx));
+        let _ = crate::egui_compat::run_headless(&ctx, egui::RawInput { events: releases.into(), ..Default::default() }, |ctx| editor.tool_shortcuts(ctx));
     }
     editor.layers[0].locked = true;
     editor.fill_selection_color();

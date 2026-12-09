@@ -388,7 +388,7 @@ impl Session {
                 ui.painter().rect_stroke(header,3.0,visuals.bg_stroke,egui::StrokeKind::Inside);
                 let mut text=egui::text::LayoutJob::simple(format!("{name} ({})",channels.len()),egui::FontId::proportional(14.0),visuals.text_color(),(width-36.0).max(1.0));
                 text.wrap.max_rows=1;
-                let text=ui.fonts(|fonts|fonts.layout_job(text));
+                let text=ui.fonts_mut(|fonts|fonts.layout_job(text));
                 ui.painter().galley(header.center()-text.size()*0.5,text,visuals.text_color());
                 let arrow=egui::Rect::from_center_size(egui::pos2(header.right()-13.0,header.center().y),egui::vec2(12.0,12.0));
                 crate::icons::paint(ui,if state.is_open(){crate::icons::Icon::TriangleDown}else{crate::icons::Icon::TriangleRight},arrow,visuals.text_color());
@@ -417,7 +417,7 @@ impl Session {
                     let color=if enabled{visuals.text_color()}else{ui.visuals().error_fg_color};
                     let text_rect=egui::Rect::from_min_max(rect.min+egui::vec2(3.0,45.0),rect.max-egui::vec2(3.0,3.0));
                     let mut text=egui::text::LayoutJob::simple(channel.title.clone(),egui::FontId::proportional(13.0),color,text_rect.width());text.wrap.max_rows=1;
-                    let text=ui.fonts(|fonts|fonts.layout_job(text));
+                    let text=ui.fonts_mut(|fonts|fonts.layout_job(text));
                     ui.painter().with_clip_rect(text_rect.intersect(ui.clip_rect())).galley(text_rect.center()-text.size()*0.5,text,color);
                     response.on_hover_text(&channel.title);
                 }
@@ -476,10 +476,10 @@ impl Session {
         self.refresh_tv();
         ui.add_space(8.0);
         ui.horizontal(|ui|{let name=crate::remote_file::file_label(path);let width=(ui.available_width()-28.0-ui.spacing().item_spacing.x).max(1.0);ui.add_sized([width,ui.spacing().interact_size.y],egui::Label::new(&name).halign(egui::Align::Min).truncate()).on_hover_text(name);ui.menu_image_button(egui::Image::new(egui::include_image!("../assets/icons/wrench.svg")).fit_to_exact_size(egui::vec2(16.0,16.0)).tint(ui.visuals().text_color()),|ui|{
-            if ui.button(tr(if self.edit{"退出编辑"}else{"编辑列表"})).clicked(){self.edit=!self.edit;ui.close_menu();}
-            if ui.button(tr("添加文件")).clicked(){if let Some(files)=rfd::FileDialog::new().pick_files(){for file in files {if crate::media_preview::is_media(&file)&&self.entries.len()<MAX_ENTRIES{self.entries.push(Entry {title:title(&file),path:media_path(&file),metadata:Default::default()});self.dirty=true;self.tv_stale=true;}}}ui.close_menu();}
-            if ui.button(tr("保存列表")).clicked(){self.save_document(path);ui.close_menu();}
-            if ui.button(tr("另存为")).clicked(){self.start_save_as(path);ui.close_menu();}
+            if ui.button(tr(if self.edit{"退出编辑"}else{"编辑列表"})).clicked(){self.edit=!self.edit;ui.close();}
+            if ui.button(tr("添加文件")).clicked(){if let Some(files)=rfd::FileDialog::new().pick_files(){for file in files {if crate::media_preview::is_media(&file)&&self.entries.len()<MAX_ENTRIES{self.entries.push(Entry {title:title(&file),path:media_path(&file),metadata:Default::default()});self.dirty=true;self.tv_stale=true;}}}ui.close();}
+            if ui.button(tr("保存列表")).clicked(){self.save_document(path);ui.close();}
+            if ui.button(tr("另存为")).clicked(){self.start_save_as(path);ui.close();}
         });});
         if let Some((destination,_))=self.save_as.clone(){
             ui.small(destination.display().to_string());ui.colored_label(ui.visuals().warn_fg_color,tr("同名文件已存在，覆盖将替换原列表内容"));
@@ -601,7 +601,7 @@ impl Session {
         self.preview=preview;
         if controls_visible&&animated>0.01 {if let Some(panel_rect)=panel_rect{
             let mut render=|ui:&mut egui::Ui|{
-                ui.set_clip_rect(panel_rect.intersect(ui.ctx().screen_rect()));
+                ui.set_clip_rect(panel_rect.intersect(ui.ctx().content_rect()));
                 let divider=if fullscreen{egui::Rect::from_min_max(panel_rect.left_top(),panel_rect.left_bottom()+egui::vec2(6.0,0.0))}else{egui::Rect::from_min_max(panel_rect.left_top()-egui::vec2(6.0,0.0),panel_rect.left_bottom())};
                 let handle=ui.interact(divider,ui.id().with("playlist_resize"),egui::Sense::drag());
                 if handle.hovered()||handle.dragged(){ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);}
@@ -824,8 +824,8 @@ mod tests {
         let mut session=Session::open(&path).unwrap();let ctx=egui::Context::default();
         let _pending=session.preview.as_mut().unwrap().test_probe_pending();
         let render=|session:&mut Session,time:f64|{
-            ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(900.0,600.0))),time:Some(time),..Default::default()},|ctx|{
-                egui::CentralPanel::default().show(ctx,|ui|session.show(ui,&path,false));
+            crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(900.0,600.0))),time:Some(time),..Default::default()},|ctx|{
+                crate::egui_compat::CentralPanel::default().show(ctx,|ui|session.show(ui,&path,false));
             })
         };
         let _=render(&mut session,0.0);

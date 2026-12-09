@@ -3,7 +3,28 @@ use eframe::egui;
 use eframe::emath::GuiRounding;
 
 #[derive(Clone, Copy)]
-pub enum Icon { Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Filter, Close, Return, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
+pub enum Icon { Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Replay, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Filter, Close, Return, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
+
+/// Tiny settings glyphs need a full pixel stroke and a readable center opening.
+/// Paint the six-tooth outline directly at the display DPI, without an SVG texture.
+pub(crate) fn paint_small_gear(ui:&egui::Ui,rect:egui::Rect,color:egui::Color32){
+    let dpi=ui.pixels_per_point();
+    let stroke_pixels=dpi.round().max(1.0);
+    let phase=if stroke_pixels as i32%2==0 {0.0}else{0.5};
+    let snap=|value:f32|((value*dpi-phase).round()+phase)/dpi;
+    let center=egui::pos2(snap(rect.center().x),snap(rect.center().y));
+    let stroke=egui::Stroke::new(stroke_pixels/dpi,color);
+    let outer=((rect.width().min(rect.height())-stroke.width)*0.5).max(stroke.width);
+    let mut points=Vec::with_capacity(24);
+    for tooth in 0..6 {
+        let angle=-std::f32::consts::FRAC_PI_2+tooth as f32*std::f32::consts::TAU/6.0;
+        for (offset,radius) in [(-0.38,outer*0.76),(-0.20,outer),(0.20,outer),(0.38,outer*0.76)] {
+            points.push(center+egui::vec2((angle+offset).cos(),(angle+offset).sin())*radius);
+        }
+    }
+    ui.painter().add(egui::Shape::closed_line(points,stroke));
+    ui.painter().circle_stroke(center,(outer*0.31).max(stroke.width),stroke);
+}
 
 pub(crate) fn paint_layer_button(ui: &egui::Ui, rect: egui::Rect, color: egui::Color32, add: bool) {
     let dpi = ui.ctx().pixels_per_point();
@@ -233,6 +254,7 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
         Icon::TrimPlay => egui::include_image!("../assets/icons/trim-play.svg"),
         Icon::MarkStart => egui::include_image!("../assets/icons/mark-start.svg"),
         Icon::MarkEnd => egui::include_image!("../assets/icons/mark-end.svg"),
+        Icon::Replay => egui::include_image!("../assets/icons/replay.svg"),
         Icon::Stop => egui::include_image!("../assets/icons/stop.svg"),
         Icon::Pause => egui::include_image!("../assets/icons/pause.svg"),
         Icon::TriangleRight => egui::include_image!("../assets/icons/triangle-right.svg"),
@@ -240,7 +262,26 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
     };
     let mut image=egui::Image::new(source).fit_to_exact_size(rect.size()).tint(color);
     if matches!(icon,Icon::Previous) {image=image.uv(egui::Rect::from_min_max(egui::pos2(1.0,0.0),egui::pos2(0.0,1.0)));}
-    image.paint_at(ui,rect);
+    if matches!(icon,Icon::Gear) && rect.width()*ui.pixels_per_point()<16.0 {
+        if let Some(texture)=legacy_small_gear(ui.ctx(),(rect.width()*ui.pixels_per_point()).round().max(1.0) as u32){
+            ui.painter().image(texture.id(),rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),color);
+        }else{image.paint_at(ui,rect);}
+    }else{image.paint_at(ui,rect);}
+}
+
+// Match the pre-upgrade SVG path for tiny gears, including its alpha conversion.
+fn legacy_small_gear(ctx:&egui::Context,pixels:u32)->Option<egui::TextureHandle>{
+    use resvg::usvg::TreeParsing;
+    let id=egui::Id::new(("legacy_small_gear",pixels));
+    if let Some(texture)=ctx.data(|data|data.get_temp::<egui::TextureHandle>(id)){return Some(texture);}
+    let mut tree=resvg::usvg::Tree::from_data(include_bytes!("../assets/icons/gear.svg"),&resvg::usvg::Options::default()).ok()?;
+    let size=tree.size.to_int_size().scale_to(resvg::tiny_skia::IntSize::from_wh(pixels,pixels)?);
+    let mut pixmap=resvg::tiny_skia::Pixmap::new(size.width(),size.height())?;
+    tree.size=size.to_size();
+    resvg::Tree::from_usvg(&tree).render(Default::default(),&mut pixmap.as_mut());
+    let image=egui::ColorImage::from_rgba_unmultiplied([size.width() as usize,size.height() as usize],pixmap.data());
+    let texture=ctx.load_texture(format!("legacy_small_gear_{pixels}"),image,egui::TextureOptions::LINEAR);
+    ctx.data_mut(|data|data.insert_temp(id,texture.clone()));Some(texture)
 }
 
 /// Small playback/disclosure symbols are final-resolution vector geometry.

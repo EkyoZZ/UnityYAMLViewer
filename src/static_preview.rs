@@ -28,6 +28,7 @@ fn selection_components(documents:&[Document],selected:Option<&str>,expanded:Opt
 pub struct Preview {
     pub open: bool,
     three_dimensional: bool,
+    ui_orbit:[f32;2],
     continuous_refresh: Option<bool>,
     scene3d: Option<(u64, crate::model_preview::Preview)>,
     textures: HashMap<PathBuf, Texture>,
@@ -232,7 +233,7 @@ fn prepare(documents: &[Document], flags: &HashMap<String,crate::hierarchy_contr
         match crate::particle_preview::Emitter::parse(renderer.file_id.clone(),&doc.text,&renderer.text,matrix) {
             Ok(emitter)=>{
                 issues.extend(emitter.warnings.iter().cloned());
-                let radius=emitter.bounds_radius(); let baked=crate::spine_preview::Baked{image:egui::ColorImage::new([1,1],Color32::TRANSPARENT),region:Region{rect:[0.0,0.0,1.0,1.0],pivot:[0.5;2],ppu:1.0/(radius*2.0),border:[0.0;4]},approximate:false,gpu:None};
+                let radius=emitter.bounds_radius(); let baked=crate::spine_preview::Baked{image:egui::ColorImage::filled([1,1],Color32::TRANSPARENT),region:Region{rect:[0.0,0.0,1.0,1.0],pivot:[0.5;2],ppu:1.0/(radius*2.0),border:[0.0;4]},approximate:false,gpu:None};
                 sprites.push(Sprite{baked:Some(Arc::new(baked)),ui:None,component:renderer.file_id.clone(),selectable:flags.get(object).is_none_or(|f|f.selectable),name:doc.file_id.clone(),path:PathBuf::from(format!("__particle_preview_{}",doc.file_id)),id:"particle".into(),spatial:matrix,matrix:matrix.into(),tint:Color32::WHITE,flip:[false;2],order:renderer_order(renderer,matrix,axis)});
                 particles.push(emitter);
             },Err(error)=>{missing+=1;issues.push(format!("Particle {}: {error}",doc.file_id));}
@@ -627,7 +628,7 @@ impl Preview {
             self.preparation=None;self.prepared=Arc::default();self.preparation_pending=true;
             let (sender,receiver)=mpsc::channel();let cancelled=Arc::new(std::sync::atomic::AtomicBool::new(false));
             let stop=cancelled.clone();let paused=self.paused.clone();let docs=documents.to_vec();let flags=flags.clone();let repaint=ctx.clone();
-            std::thread::spawn(move||{let mut result=prepare(&docs,&flags,catalog.as_ref(),&stop,axis,Some(&paused),true); if !stop.load(std::sync::atomic::Ordering::Relaxed) {let (materials,errors)=world::canvas_particle_materials(&result.sprites,&docs,catalog.as_ref());result.particle_materials=materials;result.issues.extend(errors);}if !stop.load(std::sync::atomic::Ordering::Relaxed) {let _=sender.send(result);repaint.request_repaint();}});
+            std::thread::spawn(move||{let docs=catalog.as_ref().map_or_else(||docs.clone(),|catalog|preview_particle_documents(&docs,catalog,true));let mut result=prepare(&docs,&flags,catalog.as_ref(),&stop,axis,Some(&paused),true); if !stop.load(std::sync::atomic::Ordering::Relaxed) {let (materials,errors)=world::canvas_particle_materials(&result.sprites,&docs,catalog.as_ref());result.particle_materials=materials;result.issues.extend(errors);}if !stop.load(std::sync::atomic::Ordering::Relaxed) {let _=sender.send(result);repaint.request_repaint();}});
             self.preparation=Some(Preparation{key,receiver:Some(receiver),cancelled});
         }
         if let Some(job)=&self.preparation {
@@ -647,7 +648,7 @@ impl Preview {
             Some((first,last,len,count)) if !changed_identity && first==first_document && last==last_document && len==documents.len()=>count,
             _=>documents.iter().filter(|doc|doc.type_name=="PrefabInstance").count(),
         };
-        if self.identity!=identity {self.clear_prefabs();self.identity=identity.into();self.release();self.three_dimensional=false;self.ui_presence=None;self.expand_prefabs=prefab_count<=AUTO_PREFAB_LIMIT;self.zoom=1.0;self.pan=Vec2::ZERO;self.next_asset_check=None;self.ui_viewport=None;}
+        if self.identity!=identity {self.clear_prefabs();self.identity=identity.into();self.release();self.three_dimensional=false;self.ui_orbit=[0.;2];self.ui_presence=None;self.expand_prefabs=prefab_count<=AUTO_PREFAB_LIMIT;self.zoom=1.0;self.pan=Vec2::ZERO;self.next_asset_check=None;self.ui_viewport=None;}
         self.prefab_count=Some((first_document,last_document,documents.len(),prefab_count));
         prefab_count
     }
@@ -690,7 +691,7 @@ impl Preview {
             );
             crate::theme::preview_space_selector(ui,&mut self.three_dimensional);
             if ui.button(tr("适应窗口")).clicked(){self.zoom=1.0;self.pan=Vec2::ZERO;self.world.fit();if let Some((_,preview))=&mut self.scene3d {preview.fit();}}
-            if self.three_dimensional && ui.button(tr("重置视角")).clicked(){if let Some((_,preview))=&mut self.scene3d {preview.reset();}}
+            if self.three_dimensional && ui.button(tr("重置视角")).clicked(){self.ui_orbit=[0.;2];if let Some((_,preview))=&mut self.scene3d {preview.reset();}}
             ui.label(tr("背景色"));
             crate::theme::shared_preview_background(ui,&mut self.background,self.background_rgb.get_or_insert([0;3]));
             if !self.three_dimensional {
@@ -747,7 +748,8 @@ impl Preview {
             && field(&doc.text, "m_Mesh").and_then(|value| reference(value, "fileID")).is_some_and(|id| id != "0"));
         let preview_label = self.animation.as_ref().and_then(|workspace| workspace.preview_label());
         let compare_sprites = preview_label.is_some() && documents.iter().any(|doc| doc.type_name == "SpriteRenderer");
-        if self.three_dimensional || (!has_ui && (has_mesh || compare_sprites)) {
+        let has_particles=documents.iter().any(|doc|doc.type_name=="ParticleSystem");
+        if !has_ui&&(self.three_dimensional||has_mesh||has_particles||compare_sprites) {
             use std::hash::{Hash,Hasher};
             let mut hash=std::collections::hash_map::DefaultHasher::new();
             for doc in documents {doc.text.as_ptr().hash(&mut hash);doc.text.len().hash(&mut hash);}
@@ -965,10 +967,7 @@ impl Preview {
                         let mut limits=image::Limits::default();limits.max_image_width=Some(8192);limits.max_image_height=Some(8192);limits.max_alloc=Some(256*1024*1024);reader.limits(limits);
                         let image=reader.decode().map_err(|e|e.to_string())?.into_rgba8();
                         let meta=std::fs::read_to_string(meta_path).unwrap_or_default();
-                        let display = egui::ColorImage {
-                            size: [image.width() as usize,image.height() as usize],
-                            pixels: image.pixels().map(|pixel|crate::asset_viewer::preview_color(pixel.0)).collect(),
-                        };
+                        let display = egui::ColorImage::new([image.width() as usize,image.height() as usize], image.pixels().map(|pixel|crate::asset_viewer::preview_color(pixel.0)).collect());
                         Ok((display,meta))
                     })();let _=sender.send(result);ctx.request_repaint();
                 });
@@ -1030,7 +1029,7 @@ impl Preview {
         if has_ui && documents.iter().filter(|doc|doc.type_name=="MonoBehaviour" && doc.text.len()<128*1024).any(|doc|field(&doc.text,"m_HorizontalFit").is_some() || field(&doc.text,"m_ChildControlWidth").is_some() || field(&doc.text,"m_ShowMaskGraphic").is_some() || field(&doc.text,"m_Softness").is_some()) {
             ui.small(tr("UI 布局驱动与遮罩暂按静态属性近似显示。"));
         }
-        ui.small(tr("XY 正交视图 · 滚轮缩放 · 拖动平移"));
+        ui.small(tr(if self.three_dimensional{"UI Canvas GPU 视图 · 左键旋转 · 右键平移 · 滚轮缩放"}else{"UI Canvas GPU 视图 · 固定正交视角 · 拖动平移 · 滚轮缩放"}));
         let (rect,response)=ui.allocate_exact_size(ui.available_size().max(Vec2::splat(1.0)),egui::Sense::click_and_drag());
         let painter=ui.painter_at(rect);
         if self.background == "gray" || self.background == "custom" {
@@ -1047,7 +1046,8 @@ impl Preview {
             }
         }
         }
-        if response.dragged(){self.pan+=response.drag_delta();}
+        if self.three_dimensional&&response.dragged_by(egui::PointerButton::Primary){let delta=response.drag_delta();self.ui_orbit[0]+=delta.x*0.008;self.ui_orbit[1]=(self.ui_orbit[1]+delta.y*0.008).clamp(-1.5,1.5);}
+        if response.dragged_by(egui::PointerButton::Secondary)||(!self.three_dimensional&&response.dragged()){self.pan+=response.drag_delta();}
         if response.hovered(){let scroll=ui.input(|i|i.smooth_scroll_delta.y);self.zoom=(self.zoom*(scroll*0.002).exp()).clamp(0.05,50.0);}
         let reference_frame = if has_ui {
             let root = documents.iter().find(|doc| doc.type_name == "RectTransform"
@@ -1087,7 +1087,10 @@ impl Preview {
                 self.focus_request = None;
             } else { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
         }
-        let screen=|p:[f64;2]|rect.center()+self.pan+egui::vec2((p[0]-center[0]) as f32*scale,-(p[1]-center[1]) as f32*scale);
+        let flat_screen=|p:[f64;2]|rect.center()+self.pan+egui::vec2((p[0]-center[0]) as f32*scale,-(p[1]-center[1]) as f32*scale);
+        let orbit=if self.three_dimensional{self.ui_orbit}else{[0.;2]};let pivot=rect.center()+self.pan;
+        let project=|p:Pos2|canvas_project(p,pivot,orbit);
+        let screen=|p:[f64;2]|project(flat_screen(p));
         if self.show_guides {
         let origin=screen(reference_frame.as_ref().map_or([0.0,0.0], |points| points[0]));
         let axis_color=if self.background!="gray" && self.background!="custom" {
@@ -1156,7 +1159,7 @@ impl Preview {
                 }
                 DrawItem::Text(index)=>{
                     if let Some(mesh)=batch.take() {painter.add(egui::Shape::mesh(mesh));}
-                    let text=&texts[index];let points=ui_rect_points(text.layout).map(screen);
+                    let text=&texts[index];let points=ui_rect_points(text.layout).map(flat_screen);
                     let right=points[1]-points[0];let down=points[0]-points[3];
                     let width=right.length().max(1.0);let height=down.length().max(1.0);
                     let font_scale=height/text.layout.size[1].max(0.001) as f32;
@@ -1164,22 +1167,24 @@ impl Preview {
                         let mut job=egui::text::LayoutJob::simple(text.content.clone(),egui::FontId::new((size*font_scale).clamp(1.0,512.0),text.family.clone()),text.color,if text.wrap {width}else{f32::INFINITY});
                         job.halign=if text.horizontal==0.5 {egui::Align::Center}else if text.horizontal==1.0 {egui::Align::Max}else{egui::Align::Min};
                         job.wrap.max_rows=512;
-                        ui.fonts(|fonts|fonts.layout_job(job))
+                        ui.fonts_mut(|fonts|fonts.layout_job(job))
                     };
                     let galley=if let Some([min,max])=text.best_fit {
                         fit_text(min,max,Vec2::new(width,height),layout)
                     } else {layout(text.font_size as f32)};
                     let alignment_bounds=text_alignment_bounds(galley.rect,galley.mesh_bounds,text.visible_center,text.align_by_geometry);
                     let top_left=text_origin(points,alignment_bounds,[text.horizontal as f32,text.vertical as f32]);
-                    let clip=egui::Rect::from_points(&points).intersect(rect);
+                    let clip=egui::Rect::from_points(&points.map(project)).intersect(rect);
                     for outline in &text.outlines {
                         let opacity=if outline.use_graphic_alpha {text.color.a() as f64/255.0} else {text.canvas_alpha};
                         let color=outline.color.gamma_multiply(opacity as f32);
                         let width=outline.distance[0].abs().max(outline.distance[1].abs()) as f32*font_scale;
                         let offset=-down/text.layout.size[1].max(0.001) as f32*outline.distance[1] as f32;
-                        self.sdf.paint(ui.ctx(),&painter.with_clip_rect(clip),&galley,top_left,right.y.atan2(right.x),width,offset,color);
+                        self.sdf.paint(ui.ctx(),&painter.with_clip_rect(clip),&galley,top_left,right.y.atan2(right.x),width,offset,color,&project);
                     }
-                    painter.with_clip_rect(clip).add(egui::epaint::TextShape::new(top_left,galley,text.color).with_angle(right.y.atan2(right.x)));
+                    let shape=egui::epaint::TextShape::new(top_left,galley,text.color).with_angle(right.y.atan2(right.x));
+                    let primitives=ui.ctx().tessellate(vec![egui::epaint::ClippedShape::new(egui::Rect::EVERYTHING,egui::Shape::Text(shape))],ui.ctx().pixels_per_point());
+                    for primitive in primitives{if let egui::epaint::Primitive::Mesh(mut mesh)=primitive.primitive{for vertex in &mut mesh.vertices{vertex.pos=project(vertex.pos);}painter.with_clip_rect(clip).add(egui::Shape::mesh(mesh));}}
                 }
             }
         }
@@ -1211,6 +1216,30 @@ impl Preview {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn canvas_view_changes_projection_without_changing_layout(){
+        let pivot=Pos2::new(100.,100.);let p=Pos2::new(140.,130.);
+        assert_eq!(canvas_project(p,pivot,[0.;2]),p);
+        let rotated=canvas_project(p,pivot,[0.7,0.4]);assert_ne!(rotated,p);
+        let points=[Pos2::new(100.,100.),Pos2::new(140.,100.),Pos2::new(140.,140.),Pos2::new(100.,140.)].map(|p|canvas_project(p,pivot,[0.7,0.4]));
+        let center=canvas_project(Pos2::new(120.,120.),pivot,[0.7,0.4]);let uv=quad_coordinates(points,center).unwrap();assert!((uv[0]-0.5).abs()<1e-5&&(uv[1]-0.5).abs()<1e-5);
+    }
+
+    #[test]
+    fn uiparticle_requires_real_canvas_ancestor_to_exclude_world_preview(){
+        let doc=|id:&str,kind:&str,object:&str,parent:Option<&str>,text:&str|Document{file_id:id.into(),type_name:kind.into(),start_line:1,start_offset:0,text:text.into(),game_object:Some(object.into()),parent_transform:parent.map(str::to_owned)};
+        let mut docs=vec![doc("1","RectTransform","10",Some("2"),""),doc("2","Transform","20",Some("0"),""),doc("3","ParticleSystem","10",None,""),doc("4","CanvasRenderer","10",None,""),doc("5","MonoBehaviour","10",None,"  m_Script: {fileID: 11500000, guid: abc, type: 3}\n")];
+        docs.push(doc("8","ParticleSystemRenderer","10",None,"  m_Enabled: 0\n"));
+        let catalog=HashMap::from([("abc".into(),PathBuf::from("UIParticle.cs"))]);
+        let count=|docs:&[Document]|world_particle_documents(docs,&catalog).iter().filter(|d|d.type_name=="ParticleSystem").count();
+        assert_eq!(count(&docs),1); // CanvasRenderer alone is not a Canvas.
+        let preview=world_particle_documents(&docs,&catalog);assert!(preview.iter().find(|d|d.file_id=="8").unwrap().text.contains("m_Enabled: 1"));assert!(docs.last().unwrap().text.contains("m_Enabled: 0"));
+        docs.push(doc("6","Canvas","30",None,""));assert_eq!(count(&docs),1); // Unrelated Canvas.
+        docs.push(doc("7","Canvas","20",None,""));assert_eq!(count(&docs),0);
+        let ui_docs=preview_particle_documents(&docs,&catalog,true);assert!(ui_docs.iter().any(|d|d.type_name=="ParticleSystem"));assert!(ui_docs.iter().find(|d|d.file_id=="8").unwrap().text.contains("m_Enabled: 1")); // Actual ancestor.
+        docs.pop();docs[0].parent_transform=Some("1".into());assert_eq!(count(&docs),1); // Malformed parent cycle is bounded.
+    }
+
+    #[test]
     fn preview_activation_keeps_original_and_child_flags() {
         let raw = "--- !u!1 &1\nGameObject:\n  m_IsActive: 0\n--- !u!1 &2\nGameObject:\n  m_IsActive: 1\n--- !u!1 &3\nGameObject:\n  m_IsActive: 0\n--- !u!4 &11\nTransform:\n  m_GameObject: {fileID: 1}\n  m_Father: {fileID: 0}\n--- !u!4 &12\nTransform:\n  m_GameObject: {fileID: 2}\n  m_Father: {fileID: 11}\n--- !u!4 &13\nTransform:\n  m_GameObject: {fileID: 3}\n  m_Father: {fileID: 11}\n";
         let docs = crate::parse_unity_yaml(raw);
@@ -1236,8 +1265,8 @@ mod tests {
         let ctx=egui::Context::default();
         let sample=|time:f64,complete:bool,paused:bool|{
             let mut ready=false;
-            let _=ctx.run(egui::RawInput{time:Some(time),..Default::default()},|ctx|{
-                egui::CentralPanel::default().show(ctx,|ui|{ready=preview_actions_ready(ui,complete,paused);});
+            let _=crate::egui_compat::run_headless(&ctx, egui::RawInput{time:Some(time),..Default::default()},|ctx|{
+                crate::egui_compat::CentralPanel::default().show(ctx,|ui|{ready=preview_actions_ready(ui,complete,paused);});
             });ready
         };
         assert!(!sample(10.0,false,false));
@@ -1251,8 +1280,8 @@ mod tests {
     fn preview_status_rows_keep_canvas_position_during_refresh() {
         let measure=|path:&str,complete:bool|{
             let ctx=egui::Context::default();let mut y=0.0;
-            let _=ctx.run(egui::RawInput::default(),|ctx|{
-                egui::CentralPanel::default().show(ctx,|ui|{
+            let _=crate::egui_compat::run_headless(&ctx, egui::RawInput::default(),|ctx|{
+                crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
                     ui.set_max_width(120.0);
                     preview_path_row(ui,path);
                     preview_status_row(ui,if complete {"合成预览已完成"}else{"正在合成预览…"},complete,&std::sync::atomic::AtomicBool::new(false),None);
@@ -1296,11 +1325,11 @@ mod tests {
     #[test]
     fn best_fit_keeps_complete_long_title_inside_text_box() {
         let ctx=egui::Context::default();
-        let _=ctx.run(egui::RawInput::default(),|ctx| {
+        let _=crate::egui_compat::run_headless(&ctx, egui::RawInput::default(),|ctx| {
             let galley=fit_text(28.0,45.0,Vec2::new(450.0,70.0),|size| {
                 let mut job=egui::text::LayoutJob::simple("Grotte des Chauves-souris".into(),egui::FontId::proportional(size),Color32::WHITE,450.0);
                 job.halign=egui::Align::Center;
-                ctx.fonts(|fonts|fonts.layout_job(job))
+                ctx.fonts_mut(|fonts|fonts.layout_job(job))
             });
             assert_eq!(galley.job.text,"Grotte des Chauves-souris");
             assert!(galley.size().x<=450.5 && galley.size().y<=70.5);
@@ -1454,7 +1483,8 @@ impl ScenePlaneCache {
     }
 }
 
-pub(crate) fn scene_planes(documents:&[Document],flags:&HashMap<String,crate::hierarchy_controls::Flags>,catalog:&Arc<HashMap<String,PathBuf>>,cache:&mut ScenePlaneCache)->Result<(Vec<crate::model_preview::ScenePlane>,Vec<crate::model_preview::SceneParticle>,Vec<String>),String> {
+fn world_particle_documents(documents:&[Document],catalog:&HashMap<String,PathBuf>)->Vec<Document>{preview_particle_documents(documents,catalog,false)}
+fn preview_particle_documents(documents:&[Document],catalog:&HashMap<String,PathBuf>,canvas_mode:bool)->Vec<Document>{
     let parents: HashMap<_, _> = documents.iter()
         .filter(|doc| matches!(doc.type_name.as_str(), "Transform" | "RectTransform"))
         .map(|doc| (doc.file_id.as_str(), doc)).collect();
@@ -1467,17 +1497,28 @@ pub(crate) fn scene_planes(documents:&[Document],flags:&HashMap<String,crate::hi
             matches!(name, "UIParticle" | "UIParticleSystem" | "UIParticleOrder")
                 .then_some(doc.game_object.as_deref()).flatten()
         }).collect();
-    let docs: Vec<_> = documents.iter().filter(|doc| {
-        if matches!(doc.type_name.as_str(), "MeshFilter" | "SkinnedMeshRenderer") { return false; }
+    let actual_canvases:HashSet<_>=documents.iter().filter(|d|d.type_name=="Canvas").filter_map(|d|d.game_object.as_deref()).collect();
+    let mut standalone=HashSet::new();
+    let mut result:Vec<Document>=documents.iter().filter(|doc| {
+        if !canvas_mode&&matches!(doc.type_name.as_str(), "MeshFilter" | "SkinnedMeshRenderer") { return false; }
         if doc.type_name != "ParticleSystem" { return true; }
         let mut transform = doc.game_object.as_deref().and_then(|id| transforms.get(id).copied());
         let mut visited = HashSet::new();
+        let mut ui_particle=false;let mut canvas=false;
         while let Some(node) = transform.filter(|node| visited.insert(node.file_id.as_str())) {
-            if node.game_object.as_deref().is_some_and(|id| canvas_owners.contains(id)) { return false; }
+            if let Some(object)=node.game_object.as_deref(){ui_particle|=canvas_owners.contains(object);canvas|=actual_canvases.contains(object);}
             transform = node.parent_transform.as_deref().and_then(|id| parents.get(id).copied());
         }
-        true
+        if ui_particle&&(canvas_mode||!canvas){if let Some(object)=doc.game_object.as_deref(){standalone.insert(object.to_owned());}}
+        canvas_mode||!(ui_particle&&canvas)
     }).cloned().collect();
+    for doc in &mut result{if doc.type_name=="ParticleSystemRenderer"&&doc.game_object.as_deref().is_some_and(|id|standalone.contains(id)){doc.text=doc.text.lines().map(|line|if line.trim()=="m_Enabled: 0"{line.replace("m_Enabled: 0","m_Enabled: 1")}else{line.to_owned()}).collect::<Vec<_>>().join("\n").into();}}
+    result
+
+}
+
+pub(crate) fn scene_planes(documents:&[Document],flags:&HashMap<String,crate::hierarchy_controls::Flags>,catalog:&Arc<HashMap<String,PathBuf>>,cache:&mut ScenePlaneCache)->Result<(Vec<crate::model_preview::ScenePlane>,Vec<crate::model_preview::SceneParticle>,Vec<String>),String> {
+    let docs=world_particle_documents(documents,catalog);
     let prepared=prepare(&docs,flags,Some(catalog),&std::sync::atomic::AtomicBool::new(false),1,None,false);
     let (templates, particle_warnings) = world::canvas_particle_materials(&prepared.sprites, documents, Some(catalog));
     let mut emitters: HashMap<_, _> = prepared.particles.into_iter()
@@ -1522,3 +1563,5 @@ pub(crate) fn scene_planes(documents:&[Document],flags:&HashMap<String,crate::hi
     }
     Ok((planes,particles,warnings))
 }
+
+fn canvas_project(p:Pos2,pivot:Pos2,orbit:[f32;2])->Pos2{let v=p-pivot;let(sy,cy)=orbit[0].sin_cos();let(sp,cp)=orbit[1].sin_cos();pivot+egui::vec2(v.x*cy,v.y*cp+v.x*sy*sp)}

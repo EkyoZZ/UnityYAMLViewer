@@ -301,8 +301,8 @@ pub(super) fn draw(ui:&mut egui::Ui,group:&stages::Group,index:usize,r:Rect,canv
         }}
         if let Some(region)=&mut region{
             response.clone().context_menu(|ui|{crate::theme::menu_no_wrap(ui);let bounds=Rect::from_min_size(r.min+region.position*zoom,region.size*zoom);
-                if ui.add_enabled(can_join(members_reachable[node],rect.center(),bounds),egui::Button::new(tr("加入范围框"))).clicked(){region.members.insert(node);ui.close_menu();}
-                if ui.button(tr("移出范围框")).clicked(){region.members.remove(&node);ui.close_menu();}
+                if ui.add_enabled(can_join(members_reachable[node],rect.center(),bounds),egui::Button::new(tr("加入范围框"))).clicked(){region.members.insert(node);ui.close();}
+                if ui.button(tr("移出范围框")).clicked(){region.members.remove(&node);ui.close();}
             });
         }
         let detail=format!("{} · {} {}\n{}\n{}{}",group.name,tr("步骤"),operation.step+1,operation.target,group.statements[operation.step],format!("\n{}\n{}",operation.expression,candidate.as_ref().err().map_or("",String::as_str)));
@@ -354,8 +354,8 @@ mod tests {
         let frames=vec![vec![],vec![egui::Event::PointerMoved(point),button(true)],vec![button(false)],vec![button(true)],vec![button(false)]];
         for (frame,events) in frames.into_iter().enumerate(){
             let screen=Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(2000.,1000.));
-            let _=ctx.run(egui::RawInput{screen_rect:Some(screen),events,..Default::default()},|ctx|{
-                egui::CentralPanel::default().show(ctx,|ui|{
+            let _=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(screen),events,..Default::default()},|ctx|{
+                crate::egui_compat::CentralPanel::default().show(ctx,|ui|{
                     areas.tools.begin(ui,screen);
                     draw(ui,group,0,screen,screen,1.,&mut positions,&mut areas,&[],None,&mut mini,None);
                 });

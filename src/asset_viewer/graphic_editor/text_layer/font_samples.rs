@@ -286,10 +286,7 @@ impl Cache {
                 Event::Sample(key, alpha) => {
                     self.pending.remove(&key);
                     let texture = alpha.map(|a| {
-                        let image = egui::ColorImage {
-                            size: [WIDTH, HEIGHT],
-                            pixels: a.into_iter().map(Color32::from_white_alpha).collect(),
-                        };
+                        let image = egui::ColorImage::new([WIDTH, HEIGHT], a.into_iter().map(Color32::from_white_alpha).collect());
                         ctx.load_texture(format!("font-{key}"), image, egui::TextureOptions::LINEAR)
                     });
                     self.samples.insert(key, texture);
@@ -400,7 +397,7 @@ impl Cache {
                         if !selected {
                             family.clone_from(name);
                         }
-                        ui.close_menu();
+                        ui.close();
                     }
                 }
             });

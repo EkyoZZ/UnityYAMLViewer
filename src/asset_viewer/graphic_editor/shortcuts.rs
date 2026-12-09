@@ -330,7 +330,7 @@ pub(super) fn show(ctx: &egui::Context) {
                     }
                 }
             }
-            egui::TopBottomPanel::bottom("shortcut_settings_actions")
+            crate::egui_compat::Panel::bottom("shortcut_settings_actions")
                 .exact_height(42.0)
                 .show_separator_line(false)
                 .frame(egui::Frame::NONE)

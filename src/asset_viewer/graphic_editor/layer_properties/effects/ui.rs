@@ -303,7 +303,7 @@ impl Page {
     }
 }
 fn parameter_page(ui: &mut Ui, fx: &mut Effects, page: Page, light: &mut Light, editable: bool) {
-    ui.push_id(page, |ui| {
+    ui.push_id(egui::Id::new(page), |ui| {
         ui.add_enabled_ui(editable && fx.enabled(page), |ui| {
             controls(ui, fx.edit(page), light);
             ui.separator();
@@ -414,7 +414,7 @@ pub(in super::super::super) fn detail_ui(
 ) {
     // Undo, paste or clear can remove the previously selected instance.
     page.index = page.index.min(fx.count(page.kind) - 1);
-    let max_height = (ui.available_height().min(ui.ctx().screen_rect().height()) - 32.).max(80.);
+    let max_height = (ui.available_height().min(ui.ctx().content_rect().height()) - 32.).max(80.);
     if ui.available_width() >= 455. {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {

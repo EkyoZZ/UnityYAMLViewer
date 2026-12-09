@@ -1,5 +1,8 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod egui_compat;
+#[cfg(test)]
+mod emoji_tests;
 mod update_history;
 mod error_log;
 use std::{
@@ -57,6 +60,7 @@ mod media_preview;
 mod gif_playback;
 mod spine_preview;
 mod particle_preview;
+mod particle_controls;
 mod model_preview;
 mod render_system;
 mod preview_fonts;
@@ -711,7 +715,7 @@ impl ViewerApp {
                                 label.context_menu(|ui| {
                                     if ui.button(localization::tr("复制地址")).clicked() {
                                         ui.ctx().copy_text(candidate.clone());
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                 });
                                 if ui.add_sized([button_width, 26.0], egui::Button::new(localization::tr("打开"))).clicked() {
@@ -1155,7 +1159,7 @@ impl ViewerApp {
             let label = self.node_label(ui, game_object, title).strong();
             let label = if !active || !flags.visible { label.weak() } else { label };
             let selected = self.selected.is_some_and(|index| index == game_object || self.documents[index].game_object.as_deref() == Some(&id));
-            let response = ui.add(egui::SelectableLabel::new(selected, label));
+            let response = ui.add(egui::Button::selectable(selected, label));
             let mut toggle = None;
             let controls_x = ui.ctx().data_mut(|data| data.get_temp::<f32>(egui::Id::new("hierarchy_controls_x"))).unwrap_or(ui.cursor().min.x);
             let controls_rect = egui::Rect::from_min_size(egui::pos2(controls_x, response.rect.center().y - 10.0), egui::vec2(30.0, 20.0));
@@ -1222,7 +1226,7 @@ impl ViewerApp {
             if children.get(id).is_some_and(|items|!items.is_empty()) {state.show_toggle_button(ui,egui::collapsing_header::paint_default_icon);}
             else {ui.allocate_exact_size(egui::vec2(ui.spacing().indent,20.0),egui::Sense::hover());}
             let label=if active && own.visible {RichText::new(title).strong()} else {RichText::new(title).weak()};
-            let response=ui.add(egui::SelectableLabel::new(selected,label));
+            let response=ui.add(egui::Button::selectable(selected,label));
             if locate.as_deref()==Some(id.as_str()) {
                 response.scroll_to_me(Some(egui::Align::Center));
                 ui.ctx().data_mut(|d|d.remove::<String>(egui::Id::new("preview_hierarchy_locate")));
@@ -1353,7 +1357,7 @@ impl ViewerApp {
                                 let entries = guid_entries_from_text(&doc.text);
                                 if entries.is_empty() { ui.label(crate::localization::tr("当前对象没有 GUID")); }
                                 for (field, guid) in entries {
-                                    if ui.button(crate::lf!("复制 {0}", field)).clicked() { ctx.copy_text(guid); ui.close_menu(); }
+                                    if ui.button(crate::lf!("复制 {0}", field)).clicked() { ctx.copy_text(guid); ui.close(); }
                                 }
                             });
                             ui.selectable_value(&mut yaml, false, crate::localization::tr("显示属性"));
@@ -1594,7 +1598,7 @@ impl ViewerApp {
         let cache_key=egui::Id::new(("hierarchy_width",self.documents.as_ptr() as usize,self.documents.len(),self.raw.as_ptr() as usize,localization::language_index()));
         if let Some(width)=ctx.data(|data|data.get_temp::<f32>(cache_key)) {return width;}
         let measure = |text: &str| {
-            ctx.fonts(|fonts| {
+            ctx.fonts_mut(|fonts| {
                 fonts
                     .layout_no_wrap(
                         text.to_owned(),
@@ -1655,7 +1659,9 @@ impl eframe::App for ViewerApp {
         }
         render_system::shutdown();
     }
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let context = root_ui.ctx().clone();
+        let ctx = &context;
         self.window_layout.observe_window(ctx);
         let playback_tabs=self.tabs.iter().filter(|tab|self.assets.has_network_source(&tab.path)).map(|tab|tab.path.clone()).collect::<Vec<_>>();
         ctx.data_mut(|data|data.insert_temp(egui::Id::new("tvbox_open_playback_tabs"),playback_tabs));
@@ -1764,7 +1770,7 @@ impl eframe::App for ViewerApp {
                     .raw
                     .dropped_files
                     .iter()
-                    .filter_map(|file| file.path.clone())
+                    .filter_map(|file| crate::egui_compat::dropped_path(&file))
                     .collect::<Vec<_>>()
             });
             let batch = dropped_paths.len() > 1;
@@ -1818,21 +1824,21 @@ impl eframe::App for ViewerApp {
             }
         }
         if asset_viewer::pdf_preview::update_fullscreen(ctx,self.path.as_deref()) {
-            egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::BLACK)).show(ctx,|ui|{
+            crate::egui_compat::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::BLACK)).show(&mut *root_ui,|ui|{
                 ui.visuals_mut().clone_from(&egui::Visuals::dark());
                 if let Some(path)=self.path.clone(){self.assets.show_pdf_fullscreen(ui,&path);}
             });
             return;
         }
         if self.assets.media_fullscreen(ctx,self.path.as_deref()) {
-            egui::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::BLACK)).show(ctx,|ui| {
+            crate::egui_compat::CentralPanel::default().frame(egui::Frame::NONE.fill(Color32::BLACK)).show(&mut *root_ui,|ui| {
                 ui.visuals_mut().clone_from(&egui::Visuals::dark());
                 if let Some(path)=self.path.clone(){self.assets.show_media_fullscreen(ui,&path);}
             });
             return;
         }
         let mut search_inline = false;
-        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+        crate::egui_compat::Panel::top("toolbar").show(&mut *root_ui, |ui| {
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let toolbar_spacing = ui.spacing().item_spacing.x;
@@ -1864,24 +1870,24 @@ impl eframe::App for ViewerApp {
                     let mut recent_path = None;
                     let previous_spacing = ui.spacing().item_spacing.x;
                     ui.spacing_mut().item_spacing.x = 7.0;
-                    egui::menu::menu_custom_button(ui, theme::toolbar_button(ui, crate::localization::tr("文件"), false), |ui| {
+                    egui::menu::MenuButton::from_button( theme::toolbar_button(ui, crate::localization::tr("文件"), false)).config(egui::menu::MenuConfig::default().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)).ui(ui, |ui| {
                         ui.spacing_mut().item_spacing.x = previous_spacing;
                         crate::theme::menu_no_wrap(ui);
                         if ui.button(crate::localization::tr("打开文件")).clicked() {
                             open_dialog = true;
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(localization::tr("打开目录")).clicked() {
                             let mut dialog = rfd::FileDialog::new();
                             if let Some(path) = &self.last_open_dir { dialog = dialog.set_directory(path); }
                             if let Some(path) = dialog.pick_folder() { self.open_file(path); }
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(localization::tr("打开 URL")).clicked() {
                             native_window::wake(ctx, egui::Id::new("open_url"));
                             self.show_url = true;
                             self.url_error = None;
-                            ui.close_menu();
+                            ui.close();
                         }
                         ui.menu_button(crate::localization::tr("最近打开"), |ui| {
                             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -1892,12 +1898,12 @@ impl eframe::App for ViewerApp {
                                 let name = recent_files::label(path);
                                 ui.painter().layout_no_wrap(name, egui::TextStyle::Button.resolve(ui.style()), ui.visuals().text_color()).size().x
                             }).fold(0.0_f32, f32::max);
-                            let row_width = (widest + row_height + 20.0).clamp(180.0, 420.0).min((ctx.screen_rect().width() - 32.0).max(80.0));
+                            let row_width = (widest + row_height + 20.0).clamp(180.0, 420.0).min((ctx.content_rect().width() - 32.0).max(80.0));
                             // Reset the popup's content width as well as its rows. Otherwise the
                             // separator preserves the previous Area width after deleting a long name.
                             ui.set_width(row_width);
                             // Reserve footer space outside the scroll area and keep the popup in the viewport.
-                            let screen=ctx.screen_rect();
+                            let screen=ctx.content_rect();
                             let footer_height=ui.spacing().interact_size.y.max(row_height)+ui.spacing().item_spacing.y*3.0+12.0;
                             let list_height=(screen.bottom()-ui.cursor().top().max(screen.top()+8.0)-footer_height-8.0).max(1.0);
                             egui::ScrollArea::vertical().id_salt("recent_files_menu_scroll")
@@ -1929,7 +1935,7 @@ impl eframe::App for ViewerApp {
                                             };
                                             if name_response.on_hover_text(hint).clicked() && available {
                                                 recent_path = Some(path.clone());
-                                                ui.close_menu();
+                                                ui.close();
                                             }
                                             let close = ui.put(close_rect, egui::Button::new(""));
                                             icons::paint(ui, icons::Icon::Minus, close.rect.shrink(3.0), ui.visuals().text_color());
@@ -1945,27 +1951,27 @@ impl eframe::App for ViewerApp {
                         });
                         if ui.button(localization::tr("新建TvBox")).clicked() {
                             if let Some(path)=tvbox::create() { self.open_file(path); }
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(localization::tr("视频提取")).clicked() {
                             self.video_extract.open(ctx);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(localization::tr("绘Tile")).clicked() {
                             self.assets.open_pixel_tile(ctx);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(localization::tr("录屏")).clicked() {
                             self.screen_record.open();
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(localization::tr("制作图集")).clicked() {
                             self.assets.new_atlas(ctx);
-                            ui.close_menu();
+                            ui.close();
                         }
                         if ui.button(localization::tr("Clip批量优化")).clicked() {
                             animation_workspace::batch::open(ctx);
-                            ui.close_menu();
+                            ui.close();
                         }
                     });
                     if open_dialog { self.show_open_dialog(); }
@@ -2017,14 +2023,14 @@ impl eframe::App for ViewerApp {
                 ui.horizontal(|ui| self.search_field(ui));
             }
         });
-        if let Some((path, root)) = self.folder_browser.show(ctx, self.path.as_deref(), &mut self.window_layout.settings.folder_width) { self.open_folder_file(path, root, ctx); }
+        if let Some((path, root)) = self.folder_browser.show(root_ui, self.path.as_deref(), &mut self.window_layout.settings.folder_width) { self.open_folder_file(path, root, ctx); }
         self.window_layout.save_when_settled(ctx);
         self.preserve_modified_folder_preview();
         if let Some(error) = self.folder_browser.take_save_error() {
             self.status = format!("{}: {error}", localization::tr("目录浏览设置保存失败"));
         }
         if !self.tabs.is_empty() {
-        egui::TopBottomPanel::top("file_tabs").show(ctx, |ui| {
+        crate::egui_compat::Panel::top("file_tabs").show(&mut *root_ui, |ui| {
             if !self.tabs.is_empty() {
                 let mut activate = None;
                 let mut close = None;
@@ -2077,15 +2083,15 @@ impl eframe::App for ViewerApp {
                         tab_rects.push(slot);
                         if grouped {
                             let popup_id = ui.id().with(("tab_group", self.displayed_tab_group_key(&tab.path)));
-                            if close_clicked { ui.memory_mut(|memory| memory.toggle_popup(popup_id)); }
-                            egui::popup::popup_below_widget(ui, popup_id, &response, egui::popup::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+                            if close_clicked { egui::Popup::toggle_id(ui.ctx(), popup_id); }
+                            crate::egui_compat::popup_below_widget(ui, popup_id, &response, egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
                                 let row_height = ui.text_style_height(&egui::TextStyle::Button) + 4.0;
                                 let widest = members.iter().map(|&member| {
                                     let path = &self.tabs[member].path;
                                     let name = self.displayed_tab_title(path);
                                     ui.painter().layout_no_wrap(format!("{name} *"), egui::TextStyle::Button.resolve(ui.style()), ui.visuals().text_color()).size().x
                                 }).fold(0.0_f32, f32::max);
-                                let row_width = (widest + row_height + 20.0).clamp(180.0, 420.0).min((ctx.screen_rect().width() - 32.0).max(80.0));
+                                let row_width = (widest + row_height + 20.0).clamp(180.0, 420.0).min((ctx.content_rect().width() - 32.0).max(80.0));
                                 ui.set_width(row_width);
                                 egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
                                     for &member in members {
@@ -2112,18 +2118,18 @@ impl eframe::App for ViewerApp {
                                                 egui::pos2(text_rect.left(), text_rect.center().y - galley.size().y * 0.5), galley, ui.visuals().text_color());
                                             let hint = if remote_file::is_hls(path) || self.assets.has_network_source(path) { self.displayed_tab_title(path) } else { path.display().to_string() };
                                             if name_response.on_hover_text(hint).clicked() {
-                                                activate = Some(member); ui.memory_mut(|memory| memory.close_popup());
+                                                activate = Some(member); egui::Popup::close_all(ui.ctx());
                                             }
                                             let close_response = ui.put(close_rect, egui::Button::new("").frame(false));
                                             icons::paint(ui, icons::Icon::Close, close_response.rect.shrink(5.0), ui.visuals().text_color());
-                                            if close_response.clicked() { close = Some(member); ui.memory_mut(|memory| memory.close_popup()); }
+                                            if close_response.clicked() { close = Some(member); egui::Popup::close_all(ui.ctx()); }
                                         });
                                     }
                                 });
                                 ui.separator();
                                 if ui.add(egui::Button::new(localization::tr("关闭全部")).frame(false)).clicked() {
                                     close_group = Some(members.iter().map(|&i| self.tabs[i].path.clone()).collect::<Vec<_>>());
-                                    ui.memory_mut(|memory| memory.close_popup());
+                                    egui::Popup::close_all(ui.ctx());
                                 }
                             });
                         }
@@ -2203,10 +2209,10 @@ impl eframe::App for ViewerApp {
             }
         }
         if !reference_tab {
-        egui::SidePanel::left("hierarchy")
+        crate::egui_compat::Panel::left("hierarchy")
             .resizable(false)
             .exact_width(hierarchy_width)
-            .show(ctx, |ui| {
+            .show(&mut *root_ui, |ui| {
                 let identity=self.path.as_ref().map(|path|path.display().to_string()).unwrap_or_default();
                 let hierarchy_input = if uses_preview_documents { &self.preview_documents } else { &self.documents };
                 self.preview.hierarchy_header(ui, hierarchy_input, &identity);
@@ -2322,7 +2328,7 @@ impl eframe::App for ViewerApp {
         if !self.preview.open || !material_preview {self.assets.pause_material_graphs();}
         if self.preview.open && material_preview {
             self.preview.release();self.preview_documents.clear();self.preview_text=Arc::from("");
-            preview_layout::panel(ctx, "material_shader_preview").show(ctx,|ui|{
+            preview_layout::panel(root_ui, "material_shader_preview").show(&mut *root_ui,|ui|{
                 let bounds=ui.available_rect_before_wrap();
                 let mut child=ui.new_child(egui::UiBuilder::new().id_salt("bounded_material_preview").max_rect(bounds));
                 child.set_clip_rect(ui.clip_rect().intersect(bounds));
@@ -2336,7 +2342,7 @@ impl eframe::App for ViewerApp {
                     .raw
                     .dropped_files
                     .iter()
-                    .filter_map(|file| file.path.clone())
+                    .filter_map(|file| crate::egui_compat::dropped_path(&file))
                     .collect::<Vec<_>>()
             });
             for path in dropped_paths {
@@ -2344,7 +2350,7 @@ impl eframe::App for ViewerApp {
             }
         }
         if self.preview.open && !material_preview {
-            preview_layout::panel(ctx, "static_prefab_preview").show(ctx, |ui| {
+            preview_layout::panel(root_ui, "static_prefab_preview").show(&mut *root_ui, |ui| {
                 // Keep overflowing toolbar content from expanding the panel's reported width.
                 let preview_rect=ui.available_rect_before_wrap();
                 let mut preview_ui=ui.new_child(egui::UiBuilder::new().id_salt("bounded_preview").max_rect(preview_rect));
@@ -2383,9 +2389,9 @@ impl eframe::App for ViewerApp {
             if !self.preview.open {self.preview_documents.clear();self.preview_text=Arc::from("");}
         }
         ctx.data_mut(|data| data.insert_temp(egui::Id::new("inspector_hide_property_types"), self.preview.open));
-        let mut content_frame=egui::Frame::central_panel(&ctx.style()).fill(ctx.style().visuals.window_fill);
+        let mut content_frame=egui::Frame::central_panel(&ctx.global_style()).fill(ctx.global_style().visuals.window_fill);
         if self.path.as_ref().is_some_and(|path|self.assets.has_network_source(path)||playlist::is_playlist(path)||media_preview::is_media(path)) {content_frame=content_frame.inner_margin(egui::Margin::same(8));}
-        egui::CentralPanel::default().frame(content_frame).show(ctx, |ui| {
+        crate::egui_compat::CentralPanel::default().frame(content_frame).show(&mut *root_ui, |ui| {
             if reference_tab && !delimited_tab {
                 editing::publish(ctx, None, 0..0);
                 if material_preview && theme::preview_toggle(ui,self.preview.open).clicked(){self.preview.open=!self.preview.open;ctx.request_repaint();}
@@ -2560,7 +2566,7 @@ impl eframe::App for ViewerApp {
 						for (field_name, guid) in &guid_entries {
 							if ui.button(crate::lf!("复制 {0}", field_name)).clicked() {
 								ctx.copy_text(guid.clone());
-								ui.close_menu();
+								ui.close();
 							}
 							ui.add(
 								egui::Label::new(RichText::new(guid).monospace())
@@ -2574,14 +2580,14 @@ impl eframe::App for ViewerApp {
 						ui.set_min_width(320.0);
 						if ui.button(crate::localization::tr("自身 FileID")).clicked() {
 							ctx.copy_text(doc.file_id.clone());
-							ui.close_menu();
+							ui.close();
 						}
 						ui.monospace(&doc.file_id);
 						ui.separator();
 						for (field_name, file_id) in file_id_entries_from_text(&doc.text) {
 							if ui.button(crate::lf!("复制 {0}", field_name)).clicked() {
 								ctx.copy_text(file_id.clone());
-								ui.close_menu();
+								ui.close();
 							}
 							ui.monospace(file_id);
 							ui.separator();
@@ -2716,8 +2722,9 @@ impl eframe::App for ViewerApp {
 				ScrollArea::vertical().show(ui, |ui| {
 					let mut view = doc.text.as_ref();
 					let search_text = self.query.trim().to_string();
-					let mut layouter = move |ui: &egui::Ui, text: &str, wrap_width: f32| {
-						ui.fonts(|fonts| fonts.layout_job(yaml_layout_job(text, &search_text, ui, wrap_width)))
+					let mut layouter = move |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, wrap_width: f32| {
+                        let text=buffer.as_str();
+						ui.fonts_mut(|fonts| fonts.layout_job(yaml_layout_job(text, &search_text, ui, wrap_width)))
 					};
 					ui.add(
 						TextEdit::multiline(&mut view)
@@ -3648,7 +3655,7 @@ fn show_animation_frame_ruler(ui: &mut egui::Ui, duration: f32, sample_rate: Opt
         crate::theme::menu_no_wrap(ui);
         if let Some(time)=ui.ctx().data_mut(|data|data.get_temp::<f64>(position_id)) {
             ui.label(format!("{}: {}",localization::tr("帧"),(time*rate as f64).round()));
-            if ui.add_enabled(editing::active(ui) && can_insert,egui::Button::new(localization::tr("新增关键帧"))).clicked() { insert=Some(time);ui.close_menu(); }
+            if ui.add_enabled(editing::active(ui) && can_insert,egui::Button::new(localization::tr("新增关键帧"))).clicked() { insert=Some(time);ui.close(); }
         }
     });
     insert
@@ -3725,7 +3732,7 @@ fn show_animation_timeline(
                 show_animation_frame_ruler(ui, stop_time, animation_sample_rate(text), clip_duration, false, playhead);
                 show_animation_overview(ui, if filter_keys { &[] } else { &bindings }, stop_time);
             });
-        ui.ctx().data_mut(|data| data.insert_temp(scroll_id, output.state.offset.x));
+        ui.ctx().data_mut(|data| data.insert_temp(scroll_id, output.state.clamped_offset().x));
         ui.small(crate::localization::tr("从左侧路径树选择一个动画属性，可查看其独立时间轴。"));
         return;
     };
@@ -3758,7 +3765,7 @@ fn show_animation_timeline(
         let result=if inserted {(None,None)} else {timeline_edit::show(ui,&matching,stop_time,animation_sample_rate(text),group_root.is_some(),selected_keyframe,&[])};
         (result,overview_rect)
     });
-    ui.ctx().data_mut(|d|d.insert_temp(scroll_id,timeline_output.state.offset.x));
+    ui.ctx().data_mut(|d|d.insert_temp(scroll_id,timeline_output.state.clamped_offset().x));
     let ((selected_marker_x,current_track_rect),overview_rect)=timeline_output.inner;
     if inserted || editing::edit_revision(ui).is_none() && edited_text.is_some() {
         ui.spacing_mut().item_spacing.y=original_item_spacing_y;*selected_keyframe=None;return;
@@ -4439,10 +4446,10 @@ fn show_yaml_table(
                     ui.push_id(row_index, |ui| editing::with_row(ui, row_index, |ui| show_table_row(ui, table, widths, Some(row), false)));
                 }
             });
-        if freeze_header && output.state.offset.x != horizontal_offset {
+        if freeze_header && output.state.clamped_offset().x != horizontal_offset {
             ui.ctx().request_repaint();
         }
-        output.state.offset.x
+        output.state.clamped_offset().x
     })
     .inner
 }
@@ -4626,7 +4633,7 @@ mod tab_reorder_tests {
             for pointer in [egui::pos2(40.0, 12.0), egui::pos2(160.0, 12.0), egui::pos2(280.0, 12.0), egui::pos2(480.0, 200.0)] {
                 let ctx = egui::Context::default();
                 let input = egui::RawInput { events: vec![egui::Event::PointerMoved(pointer)], ..Default::default() };
-                let _ = ctx.run(input, |ctx| {
+                let _ = crate::egui_compat::run_headless(&ctx, input, |ctx| {
                     let mut ui = egui::Ui::new(ctx.clone(), egui::Id::new("tab_height_test"),
                         egui::UiBuilder::new().max_rect(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500.0, 300.0))));
                     let (strip, _) = ui.allocate_exact_size(egui::vec2(500.0, 24.0), egui::Sense::hover());
@@ -4850,6 +4857,7 @@ fn main() -> eframe::Result {
         "Unity YAML Viewer",
         eframe::NativeOptions {
             renderer: eframe::Renderer::Glow,
+            system_font_fallback: true,
             depth_buffer: 24,
             viewport,
             persist_window: false,
@@ -5015,6 +5023,21 @@ fn configure_system_fonts(ctx: &egui::Context) {
                 .get_mut(&egui::FontFamily::Monospace)
                 .unwrap()
                 .push(name);
+        }
+    }
+    // Register the Windows color face for all text families, including headless previews.
+    // Other installed fonts remain available through eframe's system font provider.
+    #[cfg(target_os = "windows")]
+    if let Ok(bytes) = fs::read(r"C:\Windows\Fonts\seguiemj.ttf") {
+        let name = "system_color_emoji".to_owned();
+        let mut emoji = egui::FontData::from_owned(bytes);
+        // Segoe UI Emoji's visible artwork sits high next to our CJK/Latin faces.
+        // Move only its ink, proportionally to the text size, keeping layout metrics intact.
+        emoji.tweak.y_offset_factor = 0.20;
+        emoji.tweak.y_offset = 0.6;
+        fonts.font_data.insert(name.clone(), Arc::new(emoji));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            fonts.families.entry(family).or_default().push(name.clone());
         }
     }
     ctx.data_mut(|data| data.insert_temp(egui::Id::new("viewer_font_definitions"), fonts.clone()));

@@ -697,7 +697,7 @@ fn description_ui(ui:&mut egui::Ui,text:&str,expanded:&mut bool){
     let height=(galley.size().y+4.0).max(ui.spacing().interact_size.y);
     let (rect,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),height),egui::Sense::hover());
     if let Some(row)=galley.rows.last(){
-        let center=rect.min+egui::vec2(row.rect.right()+gap+button_width/2.0,row.rect.center().y+2.0);
+        let center=rect.min+egui::vec2(row.rect().right()+gap+button_width/2.0,row.rect().center().y+2.0);
         let button=egui::Rect::from_center_size(center,egui::vec2(button_width,ui.spacing().interact_size.y));
         if ui.put(button,egui::Button::new(label).frame(false)).clicked(){*expanded=!*expanded;}
     }
@@ -1838,7 +1838,7 @@ impl Project {
             let (input,clear)=frame.show(ui,|ui|{
                 ui.set_width((width-8.0).max(50.0));ui.spacing_mut().item_spacing.x=1.0;
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center),|ui|{
-                    let input=ui.add(egui::TextEdit::singleline(&mut self.search_input).id(input_id).frame(false).margin(egui::Margin::ZERO).hint_text(tr("搜索影片")).desired_width((width-28.0).max(40.0)));
+                    let input=ui.add(egui::TextEdit::singleline(&mut self.search_input).id(input_id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).hint_text(tr("搜索影片")).desired_width((width-28.0).max(40.0)));
                     let clear=ui.add_enabled_ui(!self.search_input.is_empty()||self.aggregate.active,|ui|{
                         let response=ui.add_sized([18.0,18.0],egui::Button::new("").frame(false));
                         crate::icons::paint(ui,crate::icons::Icon::Close,response.rect.shrink(3.0),ui.visuals().text_color());
@@ -1848,9 +1848,9 @@ impl Project {
             }).inner;
             let submit=clicked || (!right_to_left&&ui.button(tr("搜索")).clicked()) || input.lost_focus()&&ui.input(|input|input.key_pressed(egui::Key::Enter));
             let popup=ui.id().with("film_search_history_popup");
-            if right_to_left&&(input.gained_focus()||input.changed()||input.clicked()){ui.memory_mut(|memory|memory.open_popup(popup));}
+            if right_to_left&&(input.gained_focus()||input.changed()||input.clicked()){egui::Popup::open_id(ui.ctx(), popup);}
             let mut chosen=None;let mut clear_history=false;let mut remove=None;
-            if right_to_left {egui::popup::popup_above_or_below_widget(ui,popup,&input,egui::AboveOrBelow::Below,egui::popup::PopupCloseBehavior::CloseOnClickOutside,|ui|{
+            if right_to_left {crate::egui_compat::popup_above_or_below_widget(ui,popup,&input,crate::egui_compat::AboveOrBelow::Below,egui::PopupCloseBehavior::CloseOnClickOutside,|ui|{
                 ui.set_width(input.rect.width().max(240.0));
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min),|ui|{
                     egui::ScrollArea::vertical().max_height(200.0).show(ui,|ui|{(chosen,clear_history,remove)=search::history_ui(ui,&self.doc.search_history);});
@@ -1858,9 +1858,9 @@ impl Project {
             });}
             if let Some(index)=remove {self.doc.search_history.remove(index);self.persist(path);}
             if clear_history{self.doc.search_history.clear();self.persist(path);}
-            if clear {input.surrender_focus();ui.memory_mut(|memory|memory.close_popup());self.clear_current_search(ui.ctx(),path);}
-            else if let Some(query)=chosen{input.surrender_focus();ui.memory_mut(|memory|memory.close_popup());self.search_query(ui.ctx(),path,query);}
-            else if submit {input.surrender_focus();ui.memory_mut(|memory|memory.close_popup());self.search_query(ui.ctx(),path,self.search_input.clone());}
+            if clear {input.surrender_focus();egui::Popup::close_all(ui.ctx());self.clear_current_search(ui.ctx(),path);}
+            else if let Some(query)=chosen{input.surrender_focus();egui::Popup::close_all(ui.ctx());self.search_query(ui.ctx(),path,query);}
+            else if submit {input.surrender_focus();egui::Popup::close_all(ui.ctx());self.search_query(ui.ctx(),path,self.search_input.clone());}
         });
     }
     fn search_home(&mut self,ui:&mut egui::Ui,path:&Path){
@@ -2321,9 +2321,9 @@ impl Project {
                     });
             });
             if self.section == 0 && !aggregate {
-                self.catalog_scroll = output.state.offset.y;
+                self.catalog_scroll = output.state.clamped_offset().y;
             }
-            bottom=output.state.offset.y+output.inner_rect.height()>=output.content_size.y-2.0;
+            bottom=output.state.clamped_offset().y+output.inner_rect.height()>=output.content_size.y-2.0;
             output
         }).inner;
         if let Some((site, id)) = remove_history {
@@ -2359,7 +2359,7 @@ impl Project {
                 self.repeated_pages.clear();
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                if output.state.offset.y>1.0&&ui.button(tr("回到顶部")).clicked(){
+                if output.state.clamped_offset().y>1.0&&ui.button(tr("回到顶部")).clicked(){
                     egui::scroll_area::State::default().store(ui.ctx(),output.id);
                     if self.section==0&&!aggregate{self.catalog_scroll=0.0;self.restore_scroll=None;}
                     ui.ctx().request_repaint();
@@ -2399,7 +2399,7 @@ impl Project {
         let mut selected = None;
         ui.add_enabled_ui(!busy, |ui| {
             let menu = ui.menu_button(label, |ui| {
-                let available = (ui.ctx().screen_rect().width() - 48.0).max(240.0);
+                let available = (ui.ctx().content_rect().width() - 48.0).max(240.0);
                 let width = available.min(720.0);
                 let columns = if width >= 600.0 { 4 } else { 3 };
                 ui.set_width(width);
@@ -2426,7 +2426,7 @@ impl Project {
                             .hint_text(tr("搜索站点"))
                             .margin(egui::Margin::ZERO)
                             .min_size(egui::vec2(0.0,row_height-10.0))
-                            .frame(false)
+                            .frame(egui::Frame::NONE)
                             .desired_width(input_width))
                     });
                     if input.inner.has_focus() {
@@ -2444,7 +2444,7 @@ impl Project {
                     })
                     .collect();
                 matches.sort_by_key(|(score, _)| *score);
-                let height = (ui.ctx().screen_rect().height() * 0.55).clamp(120.0, 420.0);
+                let height = (ui.ctx().content_rect().height() * 0.55).clamp(120.0, 420.0);
                 egui::ScrollArea::vertical()
                     .id_salt("tvbox_site_choices")
                     .max_height(height)
@@ -2471,7 +2471,7 @@ impl Project {
                                         .clicked()
                                     {
                                         selected = Some(site.key.clone());
-                                        ui.close_menu();
+                                        ui.close();
                                     }
                                     if (index + 1) % columns == 0 {
                                         ui.end_row();

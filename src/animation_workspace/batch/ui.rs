@@ -286,7 +286,7 @@ fn contents(ui: &mut egui::Ui, state: &mut Panel) {
             state.confirm_replace = true;
         }
     }
-    egui::SidePanel::left("clip_batch_input_tree")
+    crate::egui_compat::Panel::left("clip_batch_input_tree")
         .default_width(320.0)
         .width_range(210.0..=520.0)
         .resizable(true)
@@ -339,7 +339,7 @@ fn contents(ui: &mut egui::Ui, state: &mut Panel) {
                     }
                 });
         });
-    egui::CentralPanel::default()
+    crate::egui_compat::CentralPanel::default()
         .frame(egui::Frame::NONE)
         .show_inside(ui, |ui| {
             ui.horizontal(|ui| {
@@ -388,7 +388,7 @@ fn contents(ui: &mut egui::Ui, state: &mut Panel) {
             ui.separator();
             if state.selected.is_some() {
                 let maximum = (ui.available_height() - 100.0).max(180.0);
-                egui::TopBottomPanel::bottom("clip_batch_selected_timeline")
+                crate::egui_compat::Panel::bottom("clip_batch_selected_timeline")
                     .default_height(280.0_f32.min(maximum))
                     .height_range(180.0..=maximum)
                     .resizable(true)
@@ -396,7 +396,7 @@ fn contents(ui: &mut egui::Ui, state: &mut Panel) {
                         state.preview.show(ui);
                     });
             }
-            egui::CentralPanel::default()
+            crate::egui_compat::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show_inside(ui, |ui| log(ui, state));
         });
@@ -586,10 +586,10 @@ fn toolbar(ui: &mut egui::Ui, state: &mut Panel, idle: bool) -> bool {
     });
     start
 }
-fn dropped_inputs(files: Vec<egui::DroppedFile>) -> Vec<PathBuf> {
+fn dropped_inputs(files: Vec<egui::DroppedFileHandle>) -> Vec<PathBuf> {
     files
         .into_iter()
-        .filter_map(|file| file.path)
+        .filter_map(|file| crate::egui_compat::dropped_path(&file))
         .filter(|path| path.is_dir() || supported(path))
         .collect()
 }
@@ -616,11 +616,8 @@ mod tests {
             anim.clone(),
         ]
         .into_iter()
-        .map(|path| egui::DroppedFile {
-            path: Some(path),
-            ..Default::default()
-        })
-        .chain([egui::DroppedFile::default()])
+        .map(|path| std::sync::Arc::new(crate::egui_compat::TestDroppedFile(path)) as egui::DroppedFileHandle)
+        .chain([std::sync::Arc::new(crate::egui_compat::TestDroppedFile(PathBuf::new())) as egui::DroppedFileHandle])
         .collect();
         let paths = dropped_inputs(files);
         assert_eq!(paths.len(), 4);

@@ -59,7 +59,7 @@ impl<T: Clone + PartialEq> History<T> {
 }
 pub fn shortcut(ui: &mut eframe::egui::Ui) -> i8 {
     use eframe::egui::{Key, Modifiers};
-    if ui.ctx().wants_keyboard_input() {
+    if ui.ctx().egui_wants_keyboard_input() {
         return 0;
     }
     if ui.ctx().viewport_id() == eframe::egui::ViewportId::ROOT

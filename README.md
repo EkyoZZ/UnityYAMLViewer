@@ -12,7 +12,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 **Unity 相关**
 
 - **资源查看与编辑**：浏览 Prefab、Scene、Asset 的层级和引用，预览 Prefab 动画，编辑已识别属性并校验、保存与撤销修改。
-- **材质与场景预览**：查看材质、Shader、场景、模型、Spine 和部分粒子效果。独立 FBX 按模型记住贴图设置和动作列表，支持后加子骨骼播放旧动作。 Model 和 Image 共用贴图图层与撤销记录，引用同一贴图的材质槽共享编辑，不同贴图独立编辑，可加载带 UV 的 FBX / OBJ，支持透明与单双面预览、模型线框、UV 边界预览与 UV 图层及二维与模型分屏编辑，保存分层 PSD 或导出 PNG、TGA。
+- **材质与场景预览**：查看材质、Shader、场景、模型、Spine 和部分粒子效果，支持粒子播放控制与时间回放，以及正交／旋转预览视角。独立 FBX 按模型记住贴图设置和动作列表，支持后加子骨骼播放旧动作。 Model 和 Image 共用贴图图层与撤销记录，引用同一贴图的材质槽共享编辑，不同贴图独立编辑，可加载带 UV 的 FBX / OBJ，支持透明与单双面预览、模型线框、UV 边界预览与 UV 图层及二维与模型分屏编辑，保存分层 PSD 或导出 PNG、TGA。
 - **目录与图片浏览**：多根目录、同目录等比缩略图和自动居中切图，自动恢复目录并保留页签修改。
 - **动画优化**：预览与对比受支持的 FBX／`.anim` 减键，支持原位替换或另存，界面原位保存后自动刷新已载动作。可在界面或 CLI 批量处理文件与目录，生成逐 Clip 减键及文件大小报告。
 - **序列与精灵图集**：拆分或合成序列，制作支持矩形和多边形排布的 `.uyatlas` 工程，可查看精灵轮廓，开启凹多边形后会简化轮廓近点，并可将小图排进凹口。导出 PNG 时可设置透明像素的颜色处理，并生成 Unity TexturePacker Importer 使用的 `.tpsheet`。
@@ -28,7 +28,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 - **网络视频**：频道列表支持分组、台标和多源切换，网络播放支持缓冲等待与自动续播，普通点播 HLS 支持磁盘后台预取与部分图片包装分片；网页 HLS 或视频提取支持格式选择、下载与缓存，Windows 提供浏览器助手。`.utv` 影视工程（兼容旧 `.utvbox`）支持 CatPaw JS 与 JSON CMS 多来源合并、站点与推荐来源管理、分类筛选、精确影片去重、剧集分组与跨站搜索、JSON 与部分源内标识解析、WebView2 网页嗅探，以及失败自动换线与按剧跳过片头片尾。
 - **四方连续图**：提取最小循环、错位排列图案，在矩形、菱形或六边形 Tile 上分层绘制并回绕边缘。可将单张矩形或菱形图拆成独立格子、逐格或合并导出 PNG，也可保存含图层和素材库的工程，另提供独立 PS 插件。
 - **错误诊断**：共用日志记录录屏、后台任务失败和运行时错误，便于排查问题。
-- **日常与组件管理**：多页签、最近记录、文件定位与关联、深浅主题、七语言和在线更新；按需安装组件，识别运行库可选 CPU／GPU 或同时保留，支持检测与手动路径。
+- **日常与组件管理**：多页签、最近记录、文件定位与关联、深浅主题、七语言、界面与文本中的系统彩色 emoji 和在线更新；按需安装组件，识别运行库可选 CPU／GPU 或同时保留，支持检测与手动路径。
 
 ### TVBox 功能免责声明
 
@@ -61,7 +61,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 **Unity features**
 
 - **Asset browsing and editing**: Inspect Prefab, Scene and Asset hierarchies and references, preview Prefab animations, and edit recognized properties with validation, saving and undo.
-- **Materials and scenes**: View materials, shaders, scenes, models, Spine and supported particle effects. Standalone FBX previews remember texture settings and motion lists per model, and play older clips on skeletons with added child bones. Model and Image share texture layers and undo history, with shared editing for material slots referencing the same texture and independent editing for different textures, loading FBX / OBJ models with UVs, transparent/opaque and single/double-sided previews, model wireframes, UV border previews and UV layers, side-by-side 2D and model editing, layered PSD saves, and PNG or TGA export.
+- **Materials and scenes**: View materials, shaders, scenes, models, Spine and supported particle effects with playback controls, time scrubbing, and fixed orthographic or rotatable preview views. Standalone FBX previews remember texture settings and motion lists per model, and play older clips on skeletons with added child bones. Model and Image share texture layers and undo history, with shared editing for material slots referencing the same texture and independent editing for different textures, loading FBX / OBJ models with UVs, transparent/opaque and single/double-sided previews, model wireframes, UV border previews and UV layers, side-by-side 2D and model editing, layered PSD saves, and PNG or TGA export.
 - **Folders and images**: Browse multiple roots, browse proportional thumbnails and recenter images when switching, and restore folders while retaining tab edits.
 - **Animation optimization**: Preview and compare supported FBX/`.anim` keyframe reduction, with in-place replacement or export, refreshing loaded actions after GUI replacements. Process files and directories in batches through the GUI or CLI with per-Clip keyframe and file-size reports.
 - **Sequences and sprite atlases**: Split or combine frames, pack sprites into `.uyatlas` projects using rectangles or polygons, and inspect sprite outlines. Concave packing simplifies closely spaced corners and fits smaller sprites into notches. PNG export includes transparent pixel handling and optional `.tpsheet` metadata for TexturePacker Importer for Unity.
@@ -77,7 +77,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 - **Online video**: Channel lists support groups, logos and multiple sources, with buffering and automatic resumption for network playback and disk read-ahead and selected image-wrapped segments for regular VOD HLS; webpage HLS and video extraction support format selection, downloads and caching, with a browser assistant on Windows. `.utv` film projects (with legacy `.utvbox` compatibility) combine CatPaw JS and JSON CMS sources, with site and recommendation-source management, category filters, exact duplicate filtering, episode grouping, cross-site search, JSON and selected source-ID resolvers, WebView2 webpage sniffing, automatic line failover and per-series intro/outro skipping.
 - **Seamless repeats**: Extract repeat units, offset motifs, and paint layered rectangular, diamond or hexagonal tiles with edge wrapping. Split a rectangular or diamond image into editable cells, export individual cells or the assembled PNG, or save layers and materials together in a project. A standalone Photoshop plugin is also available.
 - **Diagnostics**: Shared logs record screen recording, failed background tasks and runtime errors to help troubleshoot problems.
-- **Everyday tools and components**: Tabs, recent files, file locations and associations, light/dark themes, seven languages and updates; install components on demand, keep CPU/GPU recognition runtimes separately or together, and use detection or manual paths.
+- **Everyday tools and components**: Tabs, recent files, file locations and associations, light/dark themes, seven languages, system color emoji in UI and text, and updates; install components on demand, keep CPU/GPU recognition runtimes separately or together, and use detection or manual paths.
 
 ### TVBox feature disclaimer
 

@@ -77,7 +77,7 @@ fn render(source:Arc<Vec<u8>>,page:usize,scale:f32)->Result<Rendered,String>{
         draw(bitmap.handle,loaded.handle,0,0,w as c_int,h as c_int,0,1|2);
         drop(bitmap);
         let pixels=bytes.chunks_exact(4).map(|p|Color32::from_rgb(p[2],p[1],p[0])).collect();
-        Ok(Rendered{source,page,count:count as usize,size,image:egui::ColorImage{size:[w,h],pixels}})
+        Ok(Rendered{source,page,count:count as usize,size,image:egui::ColorImage::new([w,h], pixels)})
     }
 }
 #[derive(Default)]
@@ -203,7 +203,7 @@ impl Preview {
             }
         }
         if self.auto_page{ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));}
-        if self.pending.is_none() && self.count>0 && !ui.ctx().wants_keyboard_input(){
+        if self.pending.is_none() && self.count>0 && !ui.ctx().egui_wants_keyboard_input(){
             let direction=ui.input_mut(|input|{
                 let previous=input.consume_key(egui::Modifiers::NONE,egui::Key::ArrowLeft)
                     | input.consume_key(egui::Modifiers::NONE,egui::Key::ArrowUp);

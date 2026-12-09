@@ -134,8 +134,8 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run(input, |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = crate::egui_compat::run_headless(&ctx, input, |ctx| {
+                crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                     ui.horizontal(|ui| {
                         center = toggle(ui, Some(80), &mut open).rect.center();
                     });

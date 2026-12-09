@@ -184,3 +184,34 @@ Rectangle fills are limited to a 4 Mi-pixel work box, use normal alpha compositi
 
 色阶输入0–255、Gamma 0.1–10、输出0–255（可反相），合并RGB直方图对Alpha加权并缓存至本次参数框关闭。H/S/L范围为±180／±100／±100。
 Levels uses 0–255 input/output and Gamma 0.1–10; output can invert. Its combined RGB histogram is alpha-weighted and cached for the current popup session. H/S/L ranges are ±180/±100/±100.
+
+
+## 彩色 emoji / Color emoji
+
+- 文件名、目录和页签、应用正文、菜单及输入框共用彩色文字渲染，Windows 使用 Segoe UI Emoji 并保留中日韩字体回退。输入与复制保留原始 Unicode，不将 emoji 替换为图片。
+- 覆盖范围与外观取决于安装的系统字体；较新的 emoji、部分旗帜或组合序列可能缺字或分开显示。保留原始文字／emoji 呈现选择符；已有文字字体也包含的部分符号可能仍显示单色。
+- 系统原生对话框、WebView2、文档转图片及导出文件的文字由各自渲染器决定；此能力不代表这些渲染器同时升级，也不承诺 emoji 组合在每个编辑入口都按一个字符删除。
+- File names, folders, tabs, application text, menus and inputs share color text rendering. Windows uses Segoe UI Emoji while retaining CJK fallback; input and copying preserve Unicode rather than replacing emoji with images.
+- Appearance and coverage depend on installed fonts. New emoji, flags and some sequences may be missing or split. Text and emoji presentation selectors are preserved; some symbols already covered by a text font may remain monochrome. Native dialogs, WebView2, rasterized documents and exports use their own renderers; editing a sequence is not guaranteed to delete it as a single character in every input.
+
+
+## 粒子播放与时间回放 / Particle playback and scrubbing
+
+- 场景、模型及已支持的 UI 粒子共用画布右下角控制面板，播放／暂停、重播、停止使用图标与悬停提示；场景粒子的 GPU Shader／普通贴图路径提示随面板显示。
+- 暂停后可水平拖动时间数字或输入非负秒数；前进／后退均从同一随机种子及预热起点重新模拟，保持暂停，点击播放后继续。停止清空粒子并把播放时间归零。模拟速度仍取自粒子系统；时间数字表示预览经过的秒数，预热时间不计入显示。
+- 回放在后台计算，连续改目标、停止、重播或关闭／重新加载预览时取消旧请求。较远时间与复杂效果需要更多计算；范围仍限现有支持的粒子模块及渲染链路，静态贴图回退不等同于 GPU 粒子的逐时刻预览，不运行 Unity 脚本。
+
+- Scene, model and supported UI particles share a lower-right overlay with icon playback, restart and stop controls. Scene render-path information is shown with the controls.
+- While paused, drag the time value horizontally or enter nonnegative seconds. Seeking deterministically replays the original random seed and prewarmed state, remains paused, and resumes from that point with Play. Stop clears particles and resets playback time; displayed time excludes prewarm and respects each system’s simulation speed.
+- Replay runs in the background; newer targets, Stop, Restart or closing/reloading the preview cancel obsolete requests. Long seeks and complex effects take more work. Existing particle-module and renderer limits remain; a static texture fallback is not equivalent to GPU frame-by-frame particle preview. Unity scripts do not run.
+
+- 粒子贴图支持 Grid 整张网格／单行、生命周期帧曲线、起始帧、循环及固定／随机行；逐粒子按年龄计算 UV，暂停和回放同步。Sprite 列表、FPS／速度时间模式、Mesh Index 行及非 UV0 通道暂不支持并提示。
+- Particle texture animation supports whole-grid/single-row, lifetime curves, start frame, cycles and fixed/random rows; per-particle age drives UVs during pause and seeking. Sprite lists, FPS/speed timing, mesh-index rows and non-UV0 channels remain unsupported with warnings.
+
+- UIParticle 没有真实 Canvas 自身／祖先时可作 3D 粒子预览；CanvasRenderer 不影响该判断。 / UIParticle without an actual Canvas on itself or its ancestors remains available in 3D; CanvasRenderer alone does not change this.
+
+- 粒子控制面板仅显示当前激活数量（当前存活的粒子数）；暂停保持，停止清零，回放后以目标时刻重新模拟的结果更新。场景／模型按面板控制的系统合计，UI 按当前受控系统合计。
+- Particle controls show only the current alive count. Pause holds it, Stop clears it, and seeking recalculates it at the requested time. Counts sum the systems controlled by the current scene/model or UI panel.
+
+- 2D／3D 为固定正交／可旋转观察模式，模型与粒子复用 GPU 场景和播放状态。UI 的布局、字形准备在 CPU 上进行，图片／文字三角网格及支持的粒子材质交由 GPU 绘制；Canvas 两种视角显示同一内容，可旋转查看平面布局。当前不恢复逐 UI 控件 Z 深度，现有布局、遮罩和自定义 Shader 的限制保持。
+- 2D/3D select a fixed orthographic or rotatable view; models and particles reuse GPU scenes and playback state. UI layout and glyph preparation remain CPU work, while image/text meshes and supported particle materials are GPU drawn. Canvas views retain the same content and can orbit the layout plane; per-control Z depth is not reconstructed, and existing layout/mask/custom-shader limits remain.

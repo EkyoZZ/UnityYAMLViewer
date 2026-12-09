@@ -1520,7 +1520,7 @@ fn clip_grid(
                         }
                     });
                 });
-            ui.ctx().data_mut(|data| data.insert_temp(offset_id, horizontal.state.offset.x));
+            ui.ctx().data_mut(|data| data.insert_temp(offset_id, horizontal.state.clamped_offset().x));
         });
     };
     // Reserve the body independently of its scrollable contents. In
@@ -1533,8 +1533,9 @@ fn clip_grid(
         if curve_zoom.is_some() {
             draw_tracks(ui);
         } else {
-            let scroll = egui::ScrollArea::vertical().id_salt(id).max_height(height)
-                .auto_shrink([false, false]).show(ui, draw_tracks);
+            let mut area = egui::ScrollArea::vertical().id_salt(id).max_height(height).auto_shrink([false, false]);
+            if let Some(offset)=crate::egui_compat::take_scroll_offset(ui.ctx(),ui.make_persistent_id(id)){area=area.scroll_offset(offset);}
+            let scroll=area.show(ui, draw_tracks);
             let rail = egui::Rect::from_min_max(
                 egui::pos2(header.left() + labels - scrollbar_width, scroll.inner_rect.top()),
                 egui::pos2(header.left() + labels, scroll.inner_rect.bottom()),
@@ -1545,7 +1546,7 @@ fn clip_grid(
                 let thumb_height = (rail.height() * rail.height() / content_height.max(1.0))
                     .clamp(0.0, rail.height()).max(12.0_f32.min(rail.height()));
                 let travel = rail.height() - thumb_height;
-                let thumb_top = rail.top() + travel * (scroll.state.offset.y / max_offset.max(1.0)).clamp(0.0, 1.0);
+                let thumb_top = rail.top() + travel * (scroll.state.clamped_offset().y / max_offset.max(1.0)).clamp(0.0, 1.0);
                 let thumb = egui::Rect::from_min_size(egui::pos2(rail.left(), thumb_top),
                     egui::vec2(rail.width(), thumb_height));
                 let response = ui.interact(rail, id.with("key_list_scrollbar"), egui::Sense::click_and_drag());
@@ -1562,9 +1563,8 @@ fn clip_grid(
                     }
                     if response.dragged() || response.clicked() {
                         let grab = ui.ctx().data(|data| data.get_temp::<f32>(grab_id)).unwrap_or(thumb_height * 0.5);
-                        let mut state = scroll.state;
-                        state.offset.y = ((pointer.y - rail.top() - grab) / travel).clamp(0.0, 1.0) * max_offset;
-                        state.store(ui.ctx(), scroll.id);
+                        let offset = egui::vec2(scroll.state.clamped_offset().x, ((pointer.y - rail.top() - grab) / travel).clamp(0.0, 1.0) * max_offset);
+                        crate::egui_compat::request_scroll_offset(ui.ctx(), scroll.id, offset);
                         ui.ctx().request_repaint();
                     }
                 }
@@ -1674,8 +1674,8 @@ mod tests {
         let ctx=egui::Context::default();
         let mut time=0.0;let mut playing=true;let mut looping=true;
         for _ in 0..3{
-            let output=ctx.run(egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,500.0))),..Default::default()},|ctx|{
-                egui::CentralPanel::default().show(ctx,|ui|{timeline.show(ui,&mut time,&mut playing,&mut looping);});
+            let output=crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(800.0,500.0))),..Default::default()},|ctx|{
+                crate::egui_compat::CentralPanel::default().show(ctx,|ui|{timeline.show(ui,&mut time,&mut playing,&mut looping);});
             });
             assert_eq!(summary,timeline.grid.summaries.as_ptr());
             assert!(output.shapes.len()<2000,"{} drawing shapes for one dense summary lane",output.shapes.len());

@@ -17,6 +17,10 @@ pub fn install(ctx: &egui::Context) {
                 (rgb(245,245,245), Color32::WHITE, Color32::WHITE, rgb(211,214,220), rgb(24,26,31), rgb(207,227,249), rgb(231,240,251))
             };
             let mut visuals = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+            // Keep the pre-upgrade coverage curve without changing faces or sizes.
+            visuals.text_options.color_transfer_function=egui::epaint::FontColorTransferFunction::Gamma(0.55);
+            visuals.text_options.font_hinting=false;
+            visuals.text_options.subpixel_binning=false;
             visuals.panel_fill = panel;
             visuals.window_fill = surface;
             visuals.extreme_bg_color = input;
@@ -125,7 +129,7 @@ pub(crate) fn size_link(ui: &mut egui::Ui, linked: &mut bool) -> bool {
     if clicked { *linked = !*linked; }
     let tint = if *linked { BLUE } else { egui::Color32::from_gray(128) };
     egui::Image::new(egui::include_image!("../assets/icons/size-link.svg")).tint(tint).paint_at(ui,button.rect);
-    button.widget_info(||egui::WidgetInfo::labeled(egui::WidgetType::Checkbox,button.enabled(),tr("锁定宽高比例")));
+    button.widget_info(||egui::WidgetInfo::labeled(egui::Role::CheckBox,button.enabled(),tr("锁定宽高比例")));
     button.on_hover_text(tr("锁定宽高比例；重新锁定时以宽度为准恢复比例。"));
     clicked
 }
@@ -236,8 +240,8 @@ fn selector_inner_sized<const N: usize>(
             let button = egui::Button::new(RichText::new(crate::localization::tr(label)).color(if selected { Color32::WHITE } else { BLUE }))
                 .fill(fill)
                 .stroke(Stroke::new(scale, BLUE)).corner_radius(rounding);
-            let response = ui.add_sized([widths[index], height], button.wrap());
-            response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, response.enabled(), selected, crate::localization::tr(label)));
+            let response = ui.add_sized([widths[index], height], button.wrap_mode(egui::TextWrapMode::Extend));
+            response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, response.enabled(), selected, crate::localization::tr(label)));
             if response.clicked() { *preference = value.into(); clicked = true; }
         }
         clicked
@@ -286,7 +290,7 @@ pub(crate) fn paste_replace_menu(response: &egui::Response, text: &mut String) -
     let mut changed = false;
     response.context_menu(|ui| {
         if ui.button(crate::localization::tr("粘贴")).clicked() {
-            ui.close_menu();
+            ui.close();
             if let Ok(pasted) = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get_text()) {
                 let pasted = crate::remote_file::decode_pasted_unicode(&pasted)
                     .replace("\r\n", " ").replace(['\r', '\n'], " ");
@@ -386,7 +390,7 @@ fn toggle_switch_inner(
     let height=match size{ToggleSwitchSize::Normal=>galley.size().y.max(26.0),ToggleSwitchSize::Small=>galley.size().y.max(rail_height)};
     let (rect,mut response)=ui.allocate_exact_size(egui::vec2(width,height),egui::Sense::click());
     if response.clicked() {*value=!*value;response.mark_changed();}
-    response.widget_info(||egui::WidgetInfo::selected(egui::WidgetType::Checkbox,ui.is_enabled(),*value,label));
+    response.widget_info(||egui::WidgetInfo::selected(egui::Role::CheckBox,ui.is_enabled(),*value,label));
     let rail=egui::Rect::from_center_size(egui::pos2(rect.right()-rail_width*0.5,rect.center().y),egui::vec2(rail_width,rail_height));
     let fill=if *value {rgb(45,125,250)} else if ui.visuals().dark_mode {rgb(62,62,66)} else {rgb(175,175,180)};
     ui.painter().rect_filled(rail,rail_height*0.5,fill);
@@ -464,7 +468,7 @@ pub(crate) fn zoom_preset_menu_with_fit(
 ) -> Option<Option<f32>> {
     let id=ui.id().with("preview_zoom_presets");
     let response=ui.interact(badge,id.with("button"),egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    if response.clicked(){ui.memory_mut(|memory|memory.toggle_popup(id));}
+    if response.clicked(){egui::Popup::toggle_id(ui.ctx(), id);}
     let ratio_width=ui.painter().layout_no_wrap(format!("{:.0}%",zoom*100.0),egui::FontId::proportional(13.0),Color32::WHITE).size().x;
     let fit_label = crate::localization::tr("适应窗口");
     let option_width = ["300%", if fitting.is_some() { fit_label } else { "" }]
@@ -485,7 +489,7 @@ pub(crate) fn zoom_preset_menu_with_fit(
         visuals.widgets.hovered.fg_stroke.color = highlight_text;
         visuals.widgets.active.fg_stroke.color = highlight_text;
         visuals.selection.stroke.color = highlight_text;
-        egui::popup::popup_above_or_below_widget(ui,id,&anchor,egui::AboveOrBelow::Above,egui::popup::PopupCloseBehavior::CloseOnClickOutside,|ui|{
+        crate::egui_compat::popup_above_or_below_widget(ui,id,&anchor,crate::egui_compat::AboveOrBelow::Above,egui::PopupCloseBehavior::CloseOnClickOutside,|ui|{
             egui::ScrollArea::vertical().max_height(280.0).show(ui,|ui|{
                 if let Some(fitting) = fitting {
                     if ui.selectable_label(fitting, fit_label).clicked() {
@@ -502,6 +506,6 @@ pub(crate) fn zoom_preset_menu_with_fit(
             });
         });
     });
-    if selected.is_some(){ui.memory_mut(|memory|memory.close_popup());ui.ctx().request_repaint();}
+    if selected.is_some(){egui::Popup::close_all(ui.ctx());ui.ctx().request_repaint();}
     selected
 }

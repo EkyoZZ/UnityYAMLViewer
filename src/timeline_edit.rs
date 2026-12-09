@@ -109,7 +109,7 @@ pub fn show(ui: &mut egui::Ui, bindings: &[&AnimationBinding], duration: f32, ra
         crate::theme::menu_no_wrap(ui);
         if ui.add_enabled(editable && !state.selected.is_empty(),egui::Button::new(localization::tr("删除选中关键帧"))).clicked() {
             let lines=items.iter().filter(|key|state.selected.contains(&key.line)).flat_map(|key|key.time_lines.iter().copied()).collect();
-            deleted=crate::animation_curves::delete(ui,&lines); ui.close_menu();
+            deleted=crate::animation_curves::delete(ui,&lines); ui.close();
         }
     });
     if deleted { state=State::default(); *primary=None;ui.ctx().data_mut(|data|data.insert_temp(id,state));return (None,None); }
@@ -200,8 +200,8 @@ mod tests {
     #[test]
     fn timeline_state_reads_do_not_reenter_context_lock() {
         let ctx = egui::Context::default();
-        let _ = ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
+        let _ = crate::egui_compat::run_headless(&ctx, Default::default(), |ctx| {
+            crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                 publish_owner(ui);
                 assert_eq!(display_duration(ui, 1.0), 1.0);
                 assert!(selected_lines(ui).is_empty());

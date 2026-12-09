@@ -39,7 +39,7 @@ fn render(source: Arc<Vec<u8>>, scale: f32) -> Result<Rendered, String> {
     tree.size = usvg::Size::from_wh(width as f32, height as f32).ok_or_else(|| tr("SVG 尺寸无效").to_owned())?;
     resvg::Tree::from_usvg(&tree).render(Default::default(), &mut pixmap.as_mut());
     let pixels = pixmap.data().chunks_exact(4).map(|pixel| Color32::from_rgba_premultiplied(pixel[0], pixel[1], pixel[2], pixel[3])).collect();
-    Ok(Rendered { source, size, image: egui::ColorImage { size: [width as usize, height as usize], pixels } })
+    Ok(Rendered { source, size, image: egui::ColorImage::new([width as usize, height as usize], pixels) })
 }
 #[derive(Default)]
 pub(super) struct Preview {

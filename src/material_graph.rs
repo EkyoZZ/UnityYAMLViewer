@@ -976,7 +976,7 @@ impl Preview {
                     Ok(scene) => {
                         self.thumbnails.clear();
                         for (name, texture) in &scene.draws[0].material.textures {
-                            let mut image = egui::ColorImage::new([64, 64], Color32::TRANSPARENT);
+                            let mut image = egui::ColorImage::filled([64, 64], Color32::TRANSPARENT);
                             let [w, h] = texture.size.map(|v| v as usize);
                             for y in 0..64 {
                                 for x in 0..64 {
@@ -1152,12 +1152,12 @@ impl Preview {
         painter.rect_filled(canvas, 0., ui.visuals().extreme_bg_color);
         let pan_delta=self.areas.tools.pan_delta(ui,canvas,&response);
         if pan_delta!=Vec2::ZERO {self.pan+=pan_delta;ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);ui.ctx().request_repaint();}
-        if !ui.memory(|m|m.any_popup_open()) && ui.input(|i|i.pointer.hover_pos().is_some_and(|p|canvas.contains(p))) {
+        if !egui::Popup::is_any_open(ui.ctx()) && ui.input(|i|i.pointer.hover_pos().is_some_and(|p|canvas.contains(p))) {
             let scroll = ui.input(|i| i.smooth_scroll_delta.y);
             if scroll != 0. {
                 let old = self.zoom;
                 self.zoom = (old * (scroll * 0.002).exp()).clamp(0.10, 1.75);
-                ui.input_mut(|i|{i.smooth_scroll_delta.y=0.;i.raw_scroll_delta.y=0.;});
+                ui.input_mut(|i|{i.smooth_scroll_delta.y=0.;i.smooth_scroll_delta.y=0.;});
                 if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
                     self.pan =
                         (self.pan - (pos - canvas.min)) * (self.zoom / old) + (pos - canvas.min);
@@ -1327,7 +1327,7 @@ impl Preview {
         let drop_position = crate::native_window::file_drop_position(ui.ctx());
         let (dropped_image, hovering_image) = ui.input(|state| {
             let dropped = if state.raw.dropped_files.len() == 1 {
-                state.raw.dropped_files[0].path.clone().filter(|path| crate::asset_viewer::is_bitmap(path))
+                crate::egui_compat::dropped_path(&state.raw.dropped_files[0]).filter(|path| crate::asset_viewer::is_bitmap(path))
             } else { None };
             let hovering = state.raw.hovered_files.len() == 1 && state.raw.hovered_files[0]
                 .path.as_ref().is_some_and(|path| crate::asset_viewer::is_bitmap(path));
@@ -1784,8 +1784,8 @@ mod tests {
         let ctx = egui::Context::default();
         let mut ids = Vec::new();
         for busy in [false, true, false] {
-            let _ = ctx.run(egui::RawInput::default(), |ctx| {
-                egui::CentralPanel::default().show(ctx, |ui| {
+            let _ = crate::egui_compat::run_headless(&ctx, egui::RawInput::default(), |ctx| {
+                crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                     if busy { ui.spinner(); ui.label("Preparing preview"); }
                     let mut editor = property_input_ui(ui, "_OverlayColor", ui.available_rect_before_wrap());
                     editor.horizontal(|ui| { ui.label("R"); ids.push(ui.next_auto_id()); });
@@ -1806,8 +1806,8 @@ mod tests {
             };
             for _ in 0..2 {
                 let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(500., 500.))), ..Default::default() };
-                let _ = ctx.run(raw, |ctx| {
-                    egui::CentralPanel::default().show(ctx, |ui| {
+                let _ = crate::egui_compat::run_headless(&ctx, raw, |ctx| {
+                    crate::egui_compat::CentralPanel::default().show(ctx, |ui| {
                         assert!(!edit_input(ui, &mut input, None, 1.));
                     });
                 });
