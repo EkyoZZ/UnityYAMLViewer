@@ -14,7 +14,7 @@ const MAX_SIDE: u32 = 8192;
 // A mesh has no feathered rectangle edges; shared pixel-aligned edges avoid grid seams.
 pub(super) fn checker_background(painter: &egui::Painter, rect: egui::Rect, image_origin: egui::Pos2, pixel_size: egui::Vec2, background: &super::ImageBackground, custom: Option<[u8;3]>) {
     if *background!=super::ImageBackground::Checkerboard {
-        let [r,g,b]=if *background==super::ImageBackground::Gray {[128,128,128]}else{custom.unwrap_or([0;3])};
+        let [r,g,b]=if *background==super::ImageBackground::Unity {crate::theme::UNITY_PREVIEW_BACKGROUND}else{custom.unwrap_or([0;3])};
         let mut mesh=egui::Mesh::default();
         mesh.add_colored_rect(rect,egui::Color32::from_rgb(r,g,b));
         painter.add(egui::Shape::mesh(mesh));

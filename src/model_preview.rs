@@ -16,17 +16,18 @@ pub(crate) fn material_paths(text:&str,catalog:&HashMap<String,PathBuf>)->Vec<Op
     text.split_once("  m_Materials:").map(|(_,s)|s.lines().skip(1).take_while(|l|l.trim_start().starts_with("- ")).map(|l|crate::static_preview::reference(l.trim().trim_start_matches('-').trim(),"guid").and_then(|g|catalog.get(&g.to_ascii_lowercase()).cloned())).collect()).unwrap_or_default()
 }
 #[derive(Clone)]
-struct Triangle {points:[[f32;3];3],uv:[[f32;2];3],material:usize}
+struct Triangle {colors:[[f32;4];3],uv2:[[f32;2];3],points:[[f32;3];3],uv:[[f32;2];3],material:usize}
 #[derive(Clone)]
-struct Material {texture:Option<Arc<image::RgbaImage>>,scale:[f32;2],offset:[f32;2],color:[u8;4],pf:Option<PfColor>,sorting:(i64,i64),gpu_texture:Arc<std::sync::OnceLock<Arc<crate::render_system::scene::Texture>>>,opaque:bool,cull_back:bool}
+struct Material {original:Option<Arc<crate::render_system::scene::Material>>,texture:Option<Arc<image::RgbaImage>>,scale:[f32;2],offset:[f32;2],color:[u8;4],pf:Option<PfColor>,sorting:(i64,i64),gpu_texture:Arc<std::sync::OnceLock<Arc<crate::render_system::scene::Texture>>>,opaque:bool,cull_back:bool}
 #[derive(Clone)]
 struct PfColor {main:[f32;4],tint:[f32;4],ambient:[f32;4],overlay:[f32;4],alpha:f32,brightness:f32,saturation:f32,contrast:f32}
-impl Default for Material {fn default()->Self{Self{texture:None,scale:[1.0;2],offset:[0.0;2],color:[200,200,200,255],pf:None,sorting:(0,0),gpu_texture:Default::default(),opaque:false,cull_back:false}}}
+impl Default for Material {fn default()->Self{Self{original:None,texture:None,scale:[1.0;2],offset:[0.0;2],color:[200,200,200,255],pf:None,sorting:(0,0),gpu_texture:Default::default(),opaque:false,cull_back:false}}}
 struct Model {vertex_count:usize,triangles:Vec<Triangle>,materials:Vec<Material>,warnings:Vec<String>}
 pub(crate) struct ScenePlane {pub texture:Arc<crate::render_system::scene::Texture>,pub points:[[f32;3];4],pub uv:[[f32;2];4],pub tint:Color32,pub sorting:(i64,i64)}
 pub(crate) struct SceneParticle {
     pub emitter: crate::particle_preview::Emitter,
     pub template: crate::render_system::scene::Draw,
+    pub trail_template:Option<crate::render_system::scene::Draw>,
     pub sorting: (i64, i64),
     pub origin: [f32; 3],
 }
@@ -45,6 +46,8 @@ struct Resources {
     action: Option<standalone::Action>,
     fbx: HashMap<(PathBuf, bool), (Arc<ufbx::SceneRoot>, f64)>,
     materials: HashMap<PathBuf, Material>,
+    original_materials:HashMap<PathBuf,Result<(Arc<crate::render_system::scene::Material>,Vec<String>),String>>,
+    original_texture_bytes:usize,
     planes: crate::static_preview::ScenePlaneCache,
     mesh_bytes: u64,
     texture_bytes: usize,
@@ -103,6 +106,19 @@ impl Resources {
     }
 }
 
+const INACTIVE_SCENE_HINT:&str="节点或父级未激活；可在 Inspector 中临时激活查看效果";
+fn scene_content_inactive(documents:&[crate::Document])->bool{
+    let transforms:HashMap<_,_>=documents.iter().filter(|d|matches!(d.type_name.as_str(),"Transform"|"RectTransform")).map(|d|(d.file_id.as_str(),d)).collect();
+    let objects:HashMap<_,_>=documents.iter().filter(|d|d.type_name=="GameObject").map(|d|(d.file_id.as_str(),d)).collect();
+    let renderers=documents.iter().filter(|d|matches!(d.type_name.as_str(),"ParticleSystemRenderer"|"MeshRenderer"|"SkinnedMeshRenderer"|"SpriteRenderer")).collect::<Vec<_>>();
+    !renderers.is_empty()&&renderers.iter().all(|renderer|{
+        let mut object=renderer.game_object.as_deref();let mut seen=std::collections::HashSet::new();
+        while let Some(id)=object.filter(|id|seen.insert(*id)){
+            if objects.get(id).is_some_and(|go|crate::static_preview::number(&go.text,"m_IsActive",1.)==0.){return true;}
+            object=transforms.values().find(|t|t.game_object.as_deref()==Some(id)).and_then(|t|t.parent_transform.as_deref()).and_then(|id|transforms.get(id)).and_then(|t|t.game_object.as_deref());
+        }false
+    })
+}
 fn scene_model(documents:&[crate::Document],flags:&HashMap<String,crate::hierarchy_controls::Flags>,catalog:&Arc<HashMap<String,PathBuf>>, resources: &mut Resources, framing: Option<([f32; 3], f32)>)->Result<PreparedModel,String> {
     use crate::static_preview::{field,number,reference,world};
     let objects:HashMap<_,_>=documents.iter().filter(|d|d.type_name=="GameObject").map(|d|(d.file_id.as_str(),d)).collect();
@@ -126,16 +142,29 @@ fn scene_model(documents:&[crate::Document],flags:&HashMap<String,crate::hierarc
         match component_model_cached(mesh,&renderer.text,catalog,matrix,&bones,local,resources){Ok(mut mesh_model) => {
             let sorting = crate::static_preview::renderer_sorting(renderer);
             if mesh_model.materials.is_empty() { mesh_model.materials.push(Material::default()); }
-            for material in &mut mesh_model.materials { material.sorting = sorting; }
+            let paths=material_paths(&renderer.text,catalog);
+            for (slot,material) in mesh_model.materials.iter_mut().enumerate() {
+                material.sorting=sorting;
+                if material.pf.is_none() && let Some(path)=paths.get(slot).and_then(Option::as_ref){
+                    let result=resources.original_materials.entry(path.clone()).or_insert_with(||{
+                        let (original,warnings)=crate::static_preview::world::mesh_material(path,catalog)?;
+                        let bytes=original.textures.values().map(|t|t.rgba.len()).sum::<usize>();
+                        if resources.original_texture_bytes+bytes>128*1024*1024{return Err("Scene Shader textures exceed 128 MiB".into());}
+                        resources.original_texture_bytes+=bytes;
+                        Ok((original,warnings))
+                    });
+                    match result{Ok((original,warnings))=>{material.original=Some(original.clone());mesh_model.warnings.extend(warnings.iter().cloned());},Err(error)=>mesh_model.warnings.push(format!("{}: {error}; simplified material fallback",path.display()))}
+                }
+            }
             append_model(&mut model, mesh_model)?;
         }, Err(e)=>model.warnings.push(format!("{}: {e}",doc.file_id))}
     }
     let (planes,particles,warnings)=crate::static_preview::scene_planes(documents,flags,catalog,&mut resources.planes)?;model.warnings.extend(warnings);
     for plane in planes {
-        let triangles=[[0,1,2],[0,2,3]].map(|i|Triangle{points:i.map(|j|plane.points[j]),uv:i.map(|j|plane.uv[j]),material:0}).to_vec();
+        let triangles=[[0,1,2],[0,2,3]].map(|i|Triangle{colors:[[1.0;4];3],uv2:[[0.0;2];3],points:i.map(|j|plane.points[j]),uv:i.map(|j|plane.uv[j]),material:0}).to_vec();
         append_model(&mut model,Model{vertex_count:4,triangles,materials:vec![Material{gpu_texture:Arc::new(std::sync::OnceLock::from(plane.texture)),color:plane.tint.to_srgba_unmultiplied(),sorting:plane.sorting,..Default::default()}],warnings:Vec::new()})?;
     }
-    if model.triangles.is_empty() && particles.is_empty(){return Err("没有可显示的网格、粒子或精灵平面；UI Canvas 请使用 2D 预览".into());}
+    if model.triangles.is_empty() && particles.is_empty(){return Err(if scene_content_inactive(documents){INACTIVE_SCENE_HINT.into()}else if model.warnings.is_empty(){"没有可显示的网格、粒子或精灵平面；UI Canvas 请使用 2D 预览".into()}else{model.warnings.join("\n")});}
     if model.triangles.iter().flat_map(|t|t.points).flatten().any(|v|!v.is_finite()){return Err("3D 场景包含无效顶点".into());}
     model.triangles.sort_by_key(|triangle| model.materials[triangle.material].sorting);
     let bounds = model.triangles.iter().flat_map(|tri| tri.points).chain(particles.iter().flat_map(|particle| {
@@ -205,7 +234,9 @@ fn sorted_scene(mut draws: Vec<(SortingKey, crate::render_system::scene::Draw)>)
     (Arc::new(crate::render_system::scene::Scene { draws: draws.into(), revision: 1 }), depth_groups.into())
 }
 
-fn gpu_model(model: &Model) -> GpuModel {
+fn gpu_model(model: &Model) -> GpuModel {gpu_model_with_materials(model,true)}
+
+fn gpu_model_with_materials(model: &Model,use_original:bool) -> GpuModel {
     use crate::render_system::scene as rs;
     static PROGRAM: std::sync::OnceLock<Arc<rs::Program>> = std::sync::OnceLock::new();
     let program = PROGRAM.get_or_init(|| Arc::new(rs::Program {
@@ -213,17 +244,21 @@ fn gpu_model(model: &Model) -> GpuModel {
         vertex: Arc::from(r#"#version 330 core
 layout(location=0) in vec3 a_position;
 layout(location=1) in vec2 a_uv;
+layout(location=2) in vec4 a_color;
 layout(location=3) in vec3 a_barycentric;
 uniform mat4 unity_MatrixVP;
 out vec2 uv;
+out vec4 vertex_color;
 noperspective out vec3 barycentric;
 void main() {
     gl_Position = unity_MatrixVP * vec4(a_position, 1.0);
     uv = a_uv;
+    vertex_color = a_color;
     barycentric = a_barycentric;
 }"#),
         fragment: Arc::from(r#"#version 330 core
 in vec2 uv;
+in vec4 vertex_color;
 noperspective in vec3 barycentric;
 uniform sampler2D _MainTex;
 uniform float preview_mode;
@@ -242,6 +277,7 @@ void main() {
             ? 1.0-2.0*(1.0-rgb)*(1.0-pf_overlay.rgb) : 2.0*rgb*pf_overlay.rgb;
         c = vec4(clamp(rgb,0.0,1.0), clamp(c.a*pf_tint.a*pf_adjust.w,0.0,1.0));
     }
+    c *= vertex_color;
     vec3 distance_px = barycentric / max(fwidth(barycentric), vec3(0.00001));
     float edge = 1.0 - smoothstep(0.25, 1.05, min(min(distance_px.x,distance_px.y),distance_px.z));
     if (preview_opaque > 0.5) c.a = 1.0;
@@ -292,11 +328,12 @@ void main() {
                 color_mask: [true; 4], depth_write: true, cull_back: source.cull_back,
             },
         });
-        let vertices: Vec<_> = chunk.iter().flat_map(|tri| (0..3).map(move |i| rs::Vertex {
+        let material=if use_original{source.original.clone().unwrap_or(material)}else{material};
+        let vertices: Vec<_> = chunk.iter().flat_map(|tri| (0..3).map(move |i| rs::Vertex {uv2:tri.uv2[i],
             position: tri.points[i],
-            uv: [tri.uv[i][0] * source.scale[0] + source.offset[0],
-                1.0 - (tri.uv[i][1] * source.scale[1] + source.offset[1])],
-            color: [1.0; 4],
+            uv: if use_original && source.original.is_some(){tri.uv[i]}else{[tri.uv[i][0] * source.scale[0] + source.offset[0],
+                1.0 - (tri.uv[i][1] * source.scale[1] + source.offset[1])]},
+            color: tri.colors[i],
             normal: std::array::from_fn(|j| if i == j { 1.0 } else { 0.0 }),
             tangent: [0.0; 4],
         })).collect();
@@ -331,6 +368,7 @@ fn material(path:&Path,catalog:&HashMap<String,PathBuf>)->Result<Material,String
         let scalar=|key:&str|text.lines().find_map(|l|l.trim().strip_prefix(&format!("- {key}:"))).and_then(|v|v.trim().parse::<f32>().ok()).filter(|v|v.is_finite()).unwrap_or(1.0);
         m.pf=Some(PfColor{main:color("_MainColor",[1.0;4]),tint:color("_Color",[1.0;4]),ambient:color("_AmbientColor",[1.0;4]),overlay:color("_OverlayColor",[0.5,0.5,0.5,0.0]),alpha:scalar("_AlphaScale"),brightness:scalar("_Brightness"),saturation:scalar("_Saturation"),contrast:scalar("_Contrast")});
     }
+
     for key in ["_BaseColor","_Color"] {if let Some(value)=text.lines().find_map(|l|l.trim().strip_prefix(&format!("- {key}:"))){if let Some(c)=crate::inline_vector(value.trim(),&["r","g","b","a"]){m.color=std::array::from_fn(|i|(c[i].clamp(0.0,1.0)*255.0).round() as u8);}break;}}
     if let Some(block)=block {
         let resolve=|key:&str|block.lines().find_map(|l|l.trim().strip_prefix(&format!("{key}:"))).map(str::trim);
@@ -423,7 +461,9 @@ fn model_from_scene(scene: &ufbx::Scene, import_scale: f64, paths: &[Option<Path
                 let material = if textures.is_some() { node.materials.get(local_slot)
                     .or_else(|| mesh.materials.get(local_slot)).map_or(0, |material| material.element.typed_id as usize) }
                     else { local_slot };
-                triangles.push(Triangle{points:p,uv,material});
+                let colors=[t[0],t[1],t[2]].map(|i|if mesh.vertex_color.exists{let c=mesh.vertex_color[i as usize];[c.x as f32,c.y as f32,c.z as f32,c.w as f32]}else{[1.0;4]});
+                let uv2=[t[0],t[1],t[2]].map(|i|mesh.uv_sets.get(1).filter(|set|set.vertex_uv.exists).map_or([0.0;2],|set|{let uv=set.vertex_uv[i as usize];[uv.x as f32,uv.y as f32]}));
+                triangles.push(Triangle{colors,uv2,points:p,uv,material});
             }
         }
     }
@@ -514,7 +554,10 @@ pub(crate) struct Preview {
     resources: Arc<std::sync::Mutex<Resources>>,
     particles: Vec<SceneParticle>,
     particle_clock: Option<std::time::Instant>,
+    shader_clock: Option<std::time::Instant>,
+    shader_elapsed:f32,
     particles_paused: bool,
+    particle_controls_available:bool,
     particle_seek:Option<crate::particle_preview::SeekJob>,
     particle_seek_time:Option<f32>,
     particle_center: [f32; 3],
@@ -538,7 +581,7 @@ impl Preview {
         let resources = Arc::new(std::sync::Mutex::new(Resources::default()));
         let worker_resources = resources.clone();
         std::thread::spawn(move||{let _=send.send(scene_model(&documents,&flags,&catalog,&mut worker_resources.lock().unwrap(),None));ctx.request_repaint();});
-        Self{standalone:None,resources,particles:Vec::new(),particle_clock:None,particles_paused:false,particle_seek:None,particle_seek_time:None,particle_center:[0.0;3],particle_scale:1.0,camera_direction:-1.0,pose_label:None,pending_label:label,mode:RenderMode::Solid,pending:Some(recv),model:None,error:None,gpu:None,gpu_error:Default::default(),camera:Camera::default(),background:"checker".into(),rgb:[0;3]}
+        Self{standalone:None,resources,particles:Vec::new(),particle_clock:None,shader_clock:None,shader_elapsed:0.0,particles_paused:false,particle_controls_available:false,particle_seek:None,particle_seek_time:None,particle_center:[0.0;3],particle_scale:1.0,camera_direction:-1.0,pose_label:None,pending_label:label,mode:RenderMode::Solid,pending:Some(recv),model:None,error:None,gpu:None,gpu_error:Default::default(),camera:Camera::default(),background:"checker".into(),rgb:[0;3]}
     }
     pub(crate) fn update_scene(&mut self, ctx: &egui::Context, documents: Vec<crate::Document>,
         flags: HashMap<String,crate::hierarchy_controls::Flags>, catalog: Arc<HashMap<String,PathBuf>>,
@@ -570,14 +613,14 @@ impl Preview {
             std::thread::spawn(move||{let result=load(&path,&paths,&catalog,None).map(|mut m|{normalize(&mut m.triangles);prepare_gpu_model(m,Vec::new(),[0.0;3],1.0)});let _=send.send(result);ctx.request_repaint();});
             Some(recv)
         } else { None };
-        Self{standalone,resources:Default::default(),particles:Vec::new(),particle_clock:None,particles_paused:false,particle_seek:None,particle_seek_time:None,particle_center:[0.0;3],particle_scale:1.0,camera_direction:1.0,pose_label:None,pending_label:None,mode:RenderMode::Solid,pending,model:None,error:None,gpu:None,gpu_error:Default::default(),camera:Camera::default(),background:"checker".into(),rgb:[0;3]}
+        Self{standalone,resources:Default::default(),particles:Vec::new(),particle_clock:None,shader_clock:None,shader_elapsed:0.0,particles_paused:false,particle_controls_available:false,particle_seek:None,particle_seek_time:None,particle_center:[0.0;3],particle_scale:1.0,camera_direction:1.0,pose_label:None,pending_label:None,mode:RenderMode::Solid,pending,model:None,error:None,gpu:None,gpu_error:Default::default(),camera:Camera::default(),background:"checker".into(),rgb:[0;3]}
     }
     pub(crate) fn scene_pending(&self) -> bool { self.pending.is_some() }
     pub(crate) fn fit(&mut self){self.camera.zoom=1.0;self.camera.pan=egui::Vec2::ZERO;}
     pub(crate) fn reset(&mut self){self.camera=Camera::default();}
-    pub(crate) fn show_scene(&mut self,ui:&mut egui::Ui,background:&str,rgb:[u8;3],continuous:bool,refresh_enabled:bool,fixed_view:bool)->bool {
+    pub(crate) fn show_scene(&mut self,ui:&mut egui::Ui,background:&str,rgb:[u8;3],continuous:bool,refresh_enabled:bool,fixed_view:bool,particle_controls:bool)->bool {
         
-        self.background=background.into();self.rgb=rgb;self.show_inner(ui,false,continuous,refresh_enabled,fixed_view)
+        self.particle_controls_available=particle_controls;self.background=background.into();self.rgb=rgb;self.show_inner(ui,false,continuous,refresh_enabled,fixed_view)
     }
     pub(crate) fn show(&mut self,ui:&mut egui::Ui)->bool {
         let Some(setup) = &mut self.standalone else { return self.show_inner(ui,true,false,false,false); };
@@ -698,15 +741,14 @@ impl Preview {
                 }
             }
         }
-        if self.pending.is_some() && self.model.is_none(){ui.spinner();return reload;}if let Some(e)=&self.error{ui.colored_label(Color32::RED,e);return reload;}
-        let Some(model)=&self.model else{return reload};
-        crate::theme::preview_warning_details(ui,"model_preview_warnings",crate::localization::tr("预览问题详情"),&model.warnings);
+        if self.pending.is_some() && self.model.is_none(){ui.spinner();return reload;}
+        if let Some(model)=&self.model{crate::theme::preview_warning_details(ui,"model_preview_warnings",crate::localization::tr("预览问题详情"),&model.warnings);}
         if let Some((_,emitters))=self.particle_seek.as_ref().and_then(|job|job.poll(ui.ctx())){
             for mut emitter in emitters{if let Some(particle)=self.particles.iter_mut().find(|p|p.emitter.id==emitter.id){emitter.update_transform(&particle.emitter);particle.emitter=emitter;}}
             self.particle_seek=None;self.particle_seek_time=None;self.particle_clock=None;
         }
         let (rect,response)=ui.allocate_exact_size(ui.available_size().max(egui::vec2(1.0,1.0)),egui::Sense::drag());
-        let overlay=(!self.particles.is_empty()).then(||crate::particle_controls::show(ui,rect,"model_particle_controls",!self.particles_paused,self.particle_seek_time.unwrap_or_else(||self.particles.iter().map(|p|p.emitter.playback_elapsed()).fold(0.,f32::max)),self.particle_seek.is_some(),refresh_enabled,None,Some(crate::particle_controls::statistics(self.particles.iter().map(|p|p.emitter.particle_count()).sum()))));
+        let overlay=(self.particle_controls_available||!self.particles.is_empty()).then(||crate::particle_controls::show(ui,rect,"model_particle_controls",!self.particles_paused,self.particle_seek_time.unwrap_or_else(||self.particles.iter().map(|p|p.emitter.playback_elapsed()).fold(0.,f32::max)),self.particle_seek.is_some(),refresh_enabled,None,Some(crate::particle_controls::statistics(self.particles.iter().map(|p|p.emitter.particle_count()).sum()))));
         let overlay_hovered=overlay.as_ref().is_some_and(|output|output.hovered);
         if let Some(action)=overlay.and_then(|output|output.action){
             use crate::particle_controls::Action;
@@ -717,6 +759,8 @@ impl Preview {
             }
             self.particle_clock=None;ui.ctx().request_repaint();
         }
+        if let Some(error)=&self.error{let inactive=error==INACTIVE_SCENE_HINT;ui.painter().text(rect.left_top(),egui::Align2::LEFT_TOP,if inactive{crate::localization::tr(INACTIVE_SCENE_HINT)}else{error.as_str()},egui::FontId::proportional(13.),if inactive{ui.visuals().weak_text_color()}else{Color32::RED});return reload;}
+        let Some(model)=&self.model else{return reload};
         let running = refresh_enabled && !self.particles_paused
             && self.particles.iter().any(|particle| particle.emitter.is_playing());
         if running {
@@ -727,13 +771,15 @@ impl Preview {
         } else {
             self.particle_clock = None;
         }
+        if refresh_enabled && continuous {let now=std::time::Instant::now();if let Some(last)=self.shader_clock.replace(now){self.shader_elapsed+=(now-last).as_secs_f32();}}else{self.shader_clock=None;}
         if !overlay_hovered{self.camera.interact(ui, &response, fixed_view);}
         ui.painter().add(crate::static_preview::background_shape(rect,&self.background,self.rgb));
         if continuous {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
         }
         let painter=ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        if let Some((scene, depth_groups, sorting)) = &self.gpu {
+        let wire_gpu=(self.mode!=RenderMode::Solid).then(||gpu_model_with_materials(model,false));
+        if let Some((scene, depth_groups, sorting)) = wire_gpu.as_ref().or(self.gpu.as_ref()) {
             let projection = self.camera.projection(rect, fixed_view, self.camera_direction);
             let mode = match self.mode { RenderMode::Solid => 0.0, RenderMode::Overlay => 1.0, RenderMode::Wire => 2.0 };
             let (scene, depth_groups) = if self.particles.is_empty() {
@@ -746,7 +792,9 @@ impl Preview {
                 for particle in &self.particles {
                     count += particle.emitter.particle_count();
                     if count > 65_536 { break; }
-                    let mut draw = particle.emitter.draw_billboard(&particle.template, axes);
+                    let main=particle.emitter.draw_billboard(&particle.template,axes);
+                    let trail=particle.trail_template.as_ref().map(|template|particle.emitter.draw_trails(template,axes));
+                    for mut draw in std::iter::once(main).chain(trail){
                     if draw.indices.is_empty() { continue; }
                     let scale = self.particle_scale;
                     for axis in 0..3 {
@@ -754,10 +802,11 @@ impl Preview {
                         draw.object_to_world[axis][3] = -self.particle_center[axis] / scale;
                     }
                     draws.push((particle.sorting, draw));
+                    }
                 }
                 sorted_scene(draws)
             };
-            painter.add(crate::render_system::model_callback(rect, scene, depth_groups, projection, mode, self.particle_seek_time.unwrap_or_else(||self.particles.iter().map(|p|p.emitter.playback_elapsed()).fold(0.,f32::max)), self.gpu_error.clone()));
+            painter.add(crate::render_system::model_callback(rect, scene, depth_groups, projection, mode, if self.particles.is_empty(){self.shader_elapsed}else{self.particle_seek_time.unwrap_or_else(||self.particles.iter().map(|p|p.emitter.playback_elapsed()).fold(0.,f32::max))}, self.gpu_error.clone()));
         }
         if let Some(error) = self.gpu_error.lock().unwrap().as_ref() {
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, error, egui::FontId::proportional(13.0), Color32::RED);
@@ -830,7 +879,7 @@ fn component_model_cached(mesh:&str,renderer:&str,catalog:&HashMap<String,PathBu
     let model=if builtin_quad {
         let points=[[-0.5,-0.5],[0.5,-0.5],[0.5,0.5],[-0.5,0.5]].map(|p|std::array::from_fn(|a|(matrix.0[a][0]*p[0]+matrix.0[a][1]*p[1]+matrix.0[a][3]) as f32));
         let uv=[[0.0,0.0],[1.0,0.0],[1.0,1.0],[0.0,1.0]];
-        let triangles=[[0,1,2],[0,2,3]].map(|t|Triangle{points:t.map(|i|points[i]),uv:t.map(|i|uv[i]),material:0}).to_vec();
+        let triangles=[[0,1,2],[0,2,3]].map(|t|Triangle{colors:[[1.0;4];3],uv2:[[0.0;2];3],points:t.map(|i|points[i]),uv:t.map(|i|uv[i]),material:0}).to_vec();
         let mut warnings=Vec::new();let materials=material_paths(renderer,catalog).iter().map(|p|match p.as_ref().ok_or("Quad 材质引用未找到".into()).and_then(|p|resources.material(p,catalog)) {Ok(m)=>m,Err(e)=>{warnings.push(e);Material::default()}}).collect();
         Model{vertex_count:4,triangles,materials,warnings}
     }else{
@@ -843,7 +892,7 @@ fn component_model_cached(mesh:&str,renderer:&str,catalog:&HashMap<String,PathBu
         if let Some(text)=text {
             let mesh=if local_mesh.is_some() {crate::render_system::mesh::decode(text).map_err(|e|format!("Scene-local Mesh: {e}"))?}else{crate::render_system::mesh::decode_reference(text,&crate::static_preview::reference(mesh,"fileID").ok_or("Missing Mesh fileID")?)?};
             let points:Vec<[f32;3]>=mesh.vertices.iter().map(|v|std::array::from_fn(|a|(matrix.0[a][0]*v.position[0] as f64+matrix.0[a][1]*v.position[1] as f64+matrix.0[a][2]*v.position[2] as f64+matrix.0[a][3]) as f32)).collect();
-            let triangles=mesh.submeshes.iter().enumerate().flat_map(|(slot,indices)|indices.chunks_exact(3).map(move |t|(slot,[t[0] as usize,t[1] as usize,t[2] as usize]))).map(|(slot,t)|Triangle{points:t.map(|i|points[i]),uv:t.map(|i|mesh.vertices[i].uv),material:slot}).collect();
+            let triangles=mesh.submeshes.iter().enumerate().flat_map(|(slot,indices)|indices.chunks_exact(3).map(move |t|(slot,[t[0] as usize,t[1] as usize,t[2] as usize]))).map(|(slot,t)|Triangle{colors:t.map(|i|mesh.vertices[i].color),uv2:t.map(|i|mesh.vertices[i].uv2),points:t.map(|i|points[i]),uv:t.map(|i|mesh.vertices[i].uv),material:slot}).collect();
             let mut warnings=Vec::new();let materials=material_paths(renderer,catalog).iter().map(|p|match p.as_ref().ok_or("Mesh 材质引用未找到".into()).and_then(|p|resources.material(p,catalog)){Ok(m)=>m,Err(e)=>{warnings.push(e);Material::default()}}).collect();
             return Ok(Model{vertex_count:mesh.vertices.len(),triangles,materials,warnings});
         }
@@ -980,11 +1029,72 @@ fn downsample_twice(high:&egui::ColorImage)->egui::ColorImage {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn inactive_parent_is_an_empty_state_not_an_unsupported_scene(){
+        let text="--- !u!1 &1\nGameObject:\n  m_IsActive: 0\n--- !u!224 &2\nRectTransform:\n  m_GameObject: {fileID: 1}\n  m_Father: {fileID: 0}\n--- !u!1 &3\nGameObject:\n  m_IsActive: 1\n--- !u!224 &4\nRectTransform:\n  m_GameObject: {fileID: 3}\n  m_Father: {fileID: 2}\n--- !u!199 &5\nParticleSystemRenderer:\n  m_GameObject: {fileID: 3}\n";
+        assert!(super::scene_content_inactive(&crate::parse_unity_yaml(text)));
+        assert!(!super::scene_content_inactive(&crate::parse_unity_yaml(&text.replace("m_IsActive: 0","m_IsActive: 1"))));
+        assert!(!super::scene_content_inactive(&[]));
+    }
+    #[test]
+    #[ignore="Requires UNITY_RENDER_TEST_CATALOG and the local g003 project"]
+    fn real_waterfall_scene_preserves_shader_colors_and_uv2(){
+        let path=std::env::var("UNITY_RENDER_TEST_CATALOG").unwrap();
+        let catalog:HashMap<String,PathBuf>=serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let text=std::fs::read_to_string("C:/Git/g003_client/Assets/Res/Prefabs/Effect/landmap_middehungle_effect_01.prefab").unwrap();
+        let docs=crate::parse_unity_yaml(&text);
+        let catalog=Arc::new(catalog);
+        let prepared=scene_model(&docs,&HashMap::new(),&catalog,&mut Resources::default(),None).unwrap();
+        let material=prepared.model.materials.iter().position(|m|m.original.as_ref().is_some_and(|m|m.uniforms.contains_key("_MainTex_Uspeed") && m.textures.contains_key("_DistortionTex"))).expect("Waterfall distortion shader must use the original material");
+        let triangles:Vec<_>=prepared.model.triangles.iter().filter(|t|t.material==material).collect();
+        assert!(!triangles.is_empty());
+        let source=ufbx::load_file(catalog["2498634c2beb56447baa8c5d2388fabc"].to_str().unwrap(),ufbx::LoadOpts::default()).unwrap();
+        let mesh=source.nodes.iter().find_map(|node|node.mesh.as_ref()).unwrap();
+        let mut scratch=vec![0;mesh.max_face_triangles*3];let mut expected=Vec::new();
+        for face in &mesh.faces{
+            let count=mesh.triangulate_face(&mut scratch,*face) as usize*3;
+            for indices in scratch[..count].chunks_exact(3){
+                let colors=[indices[0],indices[1],indices[2]].map(|i|if mesh.vertex_color.exists{let c=mesh.vertex_color[i as usize];[c.x as f32,c.y as f32,c.z as f32,c.w as f32]}else{[1.;4]});
+                let uv2=[indices[0],indices[1],indices[2]].map(|i|mesh.uv_sets.get(1).filter(|set|set.vertex_uv.exists).map_or([0.;2],|set|{let uv=set.vertex_uv[i as usize];[uv.x as f32,uv.y as f32]}));
+                expected.push((colors,uv2));
+            }
+        }
+        assert_eq!(triangles.len(),expected.len());
+        for (triangle,(colors,uv2)) in triangles.iter().zip(expected){assert_eq!(triangle.colors,colors);assert_eq!(triangle.uv2,uv2);}
+        println!("Source FBX vertex_color={} uv_sets={}",mesh.vertex_color.exists,mesh.uv_sets.len());
+        let original=prepared.model.materials[material].original.as_ref().unwrap();
+        assert!(original.program.vertex.contains("_Time.y"));
+        assert!(original.program.vertex.contains("=a_uv2"));
+        println!("Waterfall vertices={} warnings={:?}",prepared.model.vertex_count,prepared.model.warnings);
+    }
+    #[test]
+    fn gpu_mesh_preserves_vertex_colors_uv2_and_original_material() {
+        let mut source=Material::default();
+        let base=Model{vertex_count:3,triangles:vec![Triangle{
+            points:[[0.,0.,0.],[1.,0.,0.],[0.,1.,0.]],
+            uv:[[0.2,0.3];3],uv2:[[0.7,0.9];3],
+            colors:[[1.,0.,0.,0.25],[0.,1.,0.,0.5],[0.,0.,1.,1.]],material:0,
+        }],materials:vec![source.clone()],warnings:Vec::new()};
+        let fallback=gpu_model(&base);
+        source.original=Some(fallback.0.draws[0].material.clone());
+        source.scale=[2.,3.];source.offset=[0.1,0.2];
+        let model=Model{materials:vec![source],..base};
+        let gpu=gpu_model(&model);
+        let draw=&gpu.0.draws[0];
+        assert!(Arc::ptr_eq(&draw.material,model.materials[0].original.as_ref().unwrap()));
+        assert_eq!(draw.vertices[0].uv,[0.2,0.3]); // Original shader applies ST once.
+        assert_eq!(draw.vertices[0].uv2,[0.7,0.9]);
+        assert_eq!(draw.vertices[0].color,[1.,0.,0.,0.25]);
+        assert_eq!(draw.vertices[1].color,[0.,1.,0.,0.5]);
+        let wire=gpu_model_with_materials(&model,false);
+        assert!(!Arc::ptr_eq(&wire.0.draws[0].material,&draw.material));
+        assert_eq!(wire.0.draws[0].vertices[0].color,draw.vertices[0].color);
+    }
     use super::*;
 
     #[test]
     fn translucent_front_faces_blend_over_body_without_hiding_its_depth() {
-        let triangle=|z,material|Triangle{points:[[-0.5,-0.5,z],[0.0,0.5,z],[0.5,-0.5,z]],uv:[[0.0;2];3],material};
+        let triangle=|z,material|Triangle{colors:[[1.0;4];3],uv2:[[0.0;2];3],points:[[-0.5,-0.5,z],[0.0,0.5,z],[0.5,-0.5,z]],uv:[[0.0;2];3],material};
         let body=Material{color:[255,0,0,255],..Default::default()};
         let wing=Material{color:[0,0,255,128],..Default::default()};
         let mut model=Model{vertex_count:6,triangles:vec![triangle(0.2,1),triangle(0.0,0)],materials:vec![body,wing],warnings:vec![]};
@@ -1096,7 +1206,7 @@ mod tests {
     }
     #[test]
     fn lower_sorting_order_shadow_cannot_occlude_model() {
-        let triangle = |z, material| Triangle {
+        let triangle = |z, material| Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
             points: [[-0.5, -0.5, z], [0.5, -0.5, z], [0.0, 0.5, z]],
             uv: [[0.0; 2]; 3],
             material,
@@ -1118,7 +1228,7 @@ mod tests {
     fn depth_buffer_is_independent_of_triangle_order() {
         let back=[[-0.5,-0.5,-0.2],[0.5,-0.5,-0.2],[0.0,0.5,-0.2]];
         let front=[[-0.5,-0.5,0.0],[0.5,-0.5,0.4],[0.0,0.5,0.2]];
-        let triangle=|points|Triangle{points,uv:[[0.0;2];3],material:0};
+        let triangle=|points|Triangle{colors:[[1.0;4];3],uv2:[[0.0;2];3],points,uv:[[0.0;2];3],material:0};
         let a=render(&Model{vertex_count:0,triangles:vec![triangle(back),triangle(front)],materials:vec![],warnings:vec![]},[32,32],0.0,0.0,1.0,egui::Vec2::ZERO);
         let b=render(&Model{vertex_count:0,triangles:vec![triangle(front),triangle(back)],materials:vec![],warnings:vec![]},[32,32],0.0,0.0,1.0,egui::Vec2::ZERO);
         assert_eq!(a.pixels,b.pixels);
@@ -1136,7 +1246,7 @@ mod tests {
         let m=Material{texture:Some(Arc::new(texture)),color:[128,255,255,255],..Default::default()};
         assert_eq!(sample(Some(&m),[0.5,0.75]),Color32::from_rgb(128,0,0));
         assert_eq!(sample(Some(&m),[0.5,0.25]),Color32::from_rgb(0,255,0));
-        let triangle=|z,material|Triangle{points:[[-0.5,-0.5,z],[0.5,-0.5,z],[0.0,0.5,z]],uv:[[0.5;2];3],material};
+        let triangle=|z,material|Triangle{colors:[[1.0;4];3],uv2:[[0.0;2];3],points:[[-0.5,-0.5,z],[0.5,-0.5,z],[0.0,0.5,z]],uv:[[0.5;2];3],material};
         let model=Model{vertex_count:0,triangles:vec![triangle(0.4,0),triangle(0.0,1)],materials:vec![Material{color:[0;4],..Default::default()},Material{color:[255,0,0,255],..Default::default()}],warnings:vec![]};
         assert_eq!(render(&model,[32,32],0.0,0.0,1.0,egui::Vec2::ZERO).pixels[16*32+16],Color32::RED);
     }
@@ -1152,13 +1262,13 @@ mod tests {
     }
     #[test]
     fn scene_view_prefers_negative_z_surface() {
-        let triangle=|z,material|Triangle{points:[[-0.5,-0.5,z],[0.5,-0.5,z],[0.0,0.5,z]],uv:[[0.0;2];3],material};
+        let triangle=|z,material|Triangle{colors:[[1.0;4];3],uv2:[[0.0;2];3],points:[[-0.5,-0.5,z],[0.5,-0.5,z],[0.0,0.5,z]],uv:[[0.0;2];3],material};
         let model=Model{vertex_count:0,triangles:vec![triangle(-0.2,0),triangle(0.2,1)],materials:vec![Material{color:[255,0,0,255],..Default::default()},Material{color:[0,255,0,255],..Default::default()}],warnings:vec![]};
         assert_eq!(render_direction(&model,[32,32],0.0,0.0,1.0,egui::Vec2::ZERO,-1.0).pixels[16*32+16],Color32::RED);
     }
     #[test]
     fn wire_mode_keeps_edges_and_clears_face_interior() {
-        let model=Model{vertex_count:3,triangles:vec![Triangle{points:[[-0.5,-0.5,0.0],[0.5,-0.5,0.0],[0.0,0.5,0.0]],uv:[[0.0;2];3],material:0}],materials:vec![],warnings:vec![]};
+        let model=Model{vertex_count:3,triangles:vec![Triangle{colors:[[1.0;4];3],uv2:[[0.0;2];3],points:[[-0.5,-0.5,0.0],[0.5,-0.5,0.0],[0.0,0.5,0.0]],uv:[[0.0;2];3],material:0}],materials:vec![],warnings:vec![]};
         let wire=render_mode(&model,[64,64],0.0,0.0,1.0,egui::Vec2::ZERO,1.0,"wire");
         let overlay=render_mode(&model,[64,64],0.0,0.0,1.0,egui::Vec2::ZERO,1.0,"overlay");
         assert_eq!(wire.pixels[32*64+32],Color32::TRANSPARENT);

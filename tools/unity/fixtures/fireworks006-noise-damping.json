@@ -1,0 +1,50 @@
+[
+  {
+    "frequency": 0.25,
+    "bakedSize": 0.9146826863288879,
+    "damping": false,
+    "seed": 3690984874
+  },
+  {
+    "frequency": 0.25,
+    "bakedSize": 0.6587305068969727,
+    "damping": true,
+    "seed": 3690984874
+  },
+  {
+    "frequency": 0.5,
+    "bakedSize": 0.9415534734725952,
+    "damping": false,
+    "seed": 3690984874
+  },
+  {
+    "frequency": 0.5,
+    "bakedSize": 0.88310706615448,
+    "damping": true,
+    "seed": 3690984874
+  },
+  {
+    "frequency": 1,
+    "bakedSize": 1.732755184173584,
+    "damping": false,
+    "seed": 3690984874
+  },
+  {
+    "frequency": 1,
+    "bakedSize": 1.732755184173584,
+    "damping": true,
+    "seed": 3690984874
+  },
+  {
+    "frequency": 2,
+    "bakedSize": 1.2252739667892456,
+    "damping": false,
+    "seed": 3690984874
+  },
+  {
+    "frequency": 2,
+    "bakedSize": 1.1126370429992676,
+    "damping": true,
+    "seed": 3690984874
+  }
+]

@@ -509,9 +509,8 @@ pub(super) fn canvas_particle_materials(
 }
 
 fn gpu_scene(sprites:&[Sprite],instances:&[Instance],textures:&[Option<Arc<CpuTexture>>],paths:&[PathBuf],components:&[String],docs:&[Document],catalog:Option<&Arc<HashMap<String,PathBuf>>>,shared:&Shared)->Result<Option<Arc<crate::render_system::scene::Scene>>,String> {
-    use crate::render_system::scene::{self as rs, BlendFactor as B, Uniform as U};
+    use crate::render_system::scene::{self as rs, BlendFactor as B};
     use std::collections::BTreeMap;
-    fn nested_field<'a>(text:&'a str,key:&str)->Option<&'a str>{let prefix=format!("{key}:");text.lines().find_map(|line|line.trim_start().strip_prefix(&prefix).map(str::trim))}
     let Some(catalog)=catalog else {return Ok(None)};
     let docs:HashMap<_,_>=docs.iter().map(|d|(d.file_id.as_str(),d)).collect();
     let identity=[[1.0,0.0,0.0,0.0],[0.0,1.0,0.0,0.0],[0.0,0.0,1.0,0.0],[0.0,0.0,0.0,1.0]];
@@ -519,13 +518,7 @@ fn gpu_scene(sprites:&[Sprite],instances:&[Instance],textures:&[Option<Arc<CpuTe
         vertex:Arc::from("#version 330 core\nlayout(location=0) in vec3 a_position;layout(location=1) in vec2 a_uv;layout(location=2) in vec4 a_color;uniform mat4 unity_MatrixVP;uniform mat4 unity_ObjectToWorld;out vec2 v_uv;out vec4 v_color;void main(){gl_Position=unity_MatrixVP*unity_ObjectToWorld*vec4(a_position,1);v_uv=a_uv;v_color=a_color;}"),
         fragment:Arc::from("#version 330 core\nin vec2 v_uv;in vec4 v_color;uniform sampler2D _MainTex;out vec4 output_color;void main(){vec4 c=texture(_MainTex,v_uv)*v_color;output_color=vec4(c.rgb*c.a,c.a);}") }),
         state:rs::RenderState{source:B::One,destination:B::OneMinusSourceAlpha,color_mask:[true;4],depth_write:false,cull_back:false},uniforms:BTreeMap::new(),textures:BTreeMap::new() });
-    let read=|path:&PathBuf|->Result<String,String>{
-        if std::fs::metadata(path).map_err(|e|e.to_string())?.len()>2*1024*1024 {return Err(format!("Shader/material exceeds 2 MiB: {}",path.display()));}
-        std::fs::read_to_string(path).map_err(|e|e.to_string())
-    };
     let guid=regex::Regex::new(r"guid:\s*([0-9a-fA-F]{32})").unwrap();
-    let values=regex::Regex::new(r"(?m)^\s*-\s*(_\w+):\s*([-+0-9.eE]+)\s*$").unwrap();
-    let defaults=regex::Regex::new(r#"(?m)^\s*(?:\[\w+\]\s*)?(_\w+)\s*\([^\n]*\)\s*=\s*([-+0-9.eE]+)"#).unwrap();
     let mut materials:HashMap<(PathBuf,bool,bool,bool),Result<Arc<rs::Material>,String>>=HashMap::new();
     let mut material_sources:HashMap<PathBuf,Arc<rs::Texture>>=HashMap::new();
     let mut material_source_bytes=0usize;
@@ -544,7 +537,7 @@ fn gpu_scene(sprites:&[Sprite],instances:&[Instance],textures:&[Option<Arc<CpuTe
         let sprite_texture=spine || matches!(doc.type_name.as_str(),"SpriteRenderer"|"TilemapRenderer");
         let Some(tail)=doc.text.split_once("  m_Materials:").map(|(_,v)|v) else {continue;};
         let mut slots=Vec::new();
-        let limit=if doc.type_name=="MeshRenderer" {64}else{1};
+        let limit=if doc.type_name=="MeshRenderer" {64}else if doc.type_name=="ParticleSystemRenderer"{2}else{1};
         let lines:Vec<_>=tail.lines().skip_while(|line|line.trim().is_empty()).take_while(|line|line.trim_start().starts_with('-')).take(65).collect();
         if doc.type_name=="MeshRenderer" && lines.len()>64 {shared.status.lock().unwrap().errors.push(format!("Mesh {}: material slot limit 64 exceeded",doc.file_id));}
         for line in lines.into_iter().take(limit) {
@@ -553,76 +546,7 @@ fn gpu_scene(sprites:&[Sprite],instances:&[Instance],textures:&[Option<Arc<CpuTe
             slots.push(None);continue;
         };
         let material=materials.entry((path.clone(),sprite_texture,spine,doc.type_name=="ParticleSystemRenderer")).or_insert_with(||{
-            let text=read(path)?;
-            let reference=field(&text,"m_Shader").ok_or("Missing material shader")?;
-            let shader_path=guid.captures(reference).and_then(|c|catalog.get(&c[1].to_lowercase())).ok_or("Shader GUID not found")?;
-            let shader=read(shader_path)?;
-            let (program,state)=if spine {crate::render_system::shader::translate_spine_material_file(shader_path,&text)?}else if doc.type_name=="ParticleSystemRenderer" {crate::render_system::shader::translate_particle_material_file(shader_path,&text)?}else{crate::render_system::shader::translate_material_file(shader_path,&text)?};
-            let mut uniforms=BTreeMap::new();
-            uniforms.insert("_MainTex_ST".into(),U::Vector([1.0,1.0,0.0,0.0]));
-            uniforms.insert("_LightIntensity".into(),U::Float(0.0));
-            uniforms.insert("_ToneMappingMin".into(),U::Float(0.0));uniforms.insert("_ToneMappingMax".into(),U::Float(1.0));
-            let vector_defaults=regex::Regex::new(r"(?m)^\s*(?:\[\w+\]\s*)?(_\w+)\s*\([^\n]*\)\s*=\s*\(([^)]+)\)").unwrap();
-            for c in vector_defaults.captures_iter(&shader) {
-                let parsed=c[2].split(',').map(|v|v.trim().parse::<f32>().map_err(|_|"Invalid Shader vector default")).collect::<Result<Vec<_>,_>>()?;
-                if !(2..=4).contains(&parsed.len()){return Err("Invalid Shader vector component count".into());}
-                uniforms.insert(c[1].to_owned(),U::Vector(std::array::from_fn(|i|parsed.get(i).copied().unwrap_or(0.0))));
-            }
-            for c in defaults.captures_iter(&shader).chain(values.captures_iter(&text)) {
-                if let Ok(value)=c[2].parse::<f32>() {uniforms.insert(c[1].to_owned(),U::Float(value));}
-            }
-            let vectors=regex::Regex::new(r"(?m)^\s*-\s*(_\w+):\s*\{r:\s*([^,]+),\s*g:\s*([^,]+),\s*b:\s*([^,]+),\s*a:\s*([^}]+)\}").unwrap();
-            for c in vectors.captures_iter(&text) {let values=(1..=4).map(|i|c[i+1].trim().parse::<f32>().map_err(|_|"Invalid material vector")).collect::<Result<Vec<_>,_>>()?;uniforms.insert(c[1].to_owned(),U::Vector(std::array::from_fn(|i|values[i])));}
-            let mut bound_textures=BTreeMap::new();
-            let texture_blocks=regex::Regex::new(r"(?m)^\s*-\s*(_\w+):\s*$").unwrap();
-            let starts:Vec<_>=texture_blocks.captures_iter(&text).map(|c|(c[1].to_owned(),c.get(0).unwrap().end())).collect();
-            for (i,(name,start)) in starts.iter().enumerate() {
-                let block=&text[*start..starts.get(i+1).map_or(text.len(),|(_,p)|*p)];
-                let scale=nested_field(block,"m_Scale").and_then(|v|crate::inline_vector(v,&["x","y"])).unwrap_or(vec![1.0;2]);
-                let offset=nested_field(block,"m_Offset").and_then(|v|crate::inline_vector(v,&["x","y"])).unwrap_or(vec![0.0;2]);
-                uniforms.insert(format!("{name}_ST"),U::Vector([scale[0] as f32,scale[1] as f32,offset[0] as f32,offset[1] as f32]));
-                if name=="_MainTex" && sprite_texture {continue;}
-                let Some(reference)=nested_field(block,"m_Texture") else{continue;};
-                let Some(texture_path)=guid.captures(reference).and_then(|c|catalog.get(&c[1].to_lowercase())) else{continue;};
-                if let Some(texture)=material_sources.get(texture_path) {bound_textures.insert(name.clone(),texture.clone());continue;}
-                let mut reader=image::ImageReader::open(texture_path).map_err(|e|e.to_string())?.with_guessed_format().map_err(|e|e.to_string())?;
-                let mut limits=image::Limits::default();limits.max_image_width=Some(8192);limits.max_image_height=Some(8192);limits.max_alloc=Some(256*1024*1024);reader.limits(limits);
-                let mut image=reader.decode().map_err(|e|e.to_string())?.into_rgba8();
-                material_source_bytes+=image.len();if material_source_bytes>64*1024*1024 {return Err("Shared material textures exceed 64 MiB".into());}
-                image::imageops::flip_vertical_in_place(&mut image);
-                let meta=std::fs::read_to_string(format!("{}.meta",texture_path.display())).unwrap_or_default();
-                let fallback_wrap=nested_field(&meta,"wrapMode").and_then(|v|v.parse::<i32>().ok()).unwrap_or(0);
-                let wraps=["wrapU","wrapV"].map(|axis|nested_field(&meta,axis).and_then(|v|v.parse::<i32>().ok()).filter(|v|*v>=0).unwrap_or(fallback_wrap));
-                if wraps.iter().any(|v|!matches!(v,0|1)){return Err("Mirror texture wrapping is not implemented".into());}
-                let repeat=wraps.map(|v|v==0);
-                let texture=rs::Texture{size:[image.width(),image.height()],rgba:Arc::from(image.into_raw()),revision:1,repeat};
-                let texture=Arc::new(texture);material_sources.insert(texture_path.clone(),texture.clone());bound_textures.insert(name.clone(),texture);
-            }
-            for c in regex::Regex::new(r"uniform\s+float\s+(_\w+)\s*;").unwrap().captures_iter(&program.fragment) {
-                if !uniforms.contains_key(&c[1]) && (crate::render_system::shader::scalar_is_referenced(&program.fragment,&c[1]) || crate::render_system::shader::scalar_is_referenced(&program.vertex,&c[1])) {
-                    uniforms.insert(c[1].to_owned(),U::Float(1.0));
-                    shared.status.lock().unwrap().errors.push(format!("{}: unresolved scalar {} defaults to 1 in preview",path.display(),&c[1]));
-                }
-            }
-            if let Some(tail)=text.split_once("- _MainTex:").map(|(_,v)|v) {
-                let scale=nested_field(tail,"m_Scale").and_then(|v|crate::inline_vector(v,&["x","y"])).unwrap_or(vec![1.0;2]);let offset=nested_field(tail,"m_Offset").and_then(|v|crate::inline_vector(v,&["x","y"])).unwrap_or(vec![0.0;2]);
-                uniforms.insert("_MainTex_ST".into(),U::Vector([scale[0] as f32,scale[1] as f32,offset[0] as f32,offset[1] as f32]));
-            }
-            for c in regex::Regex::new(r"uniform\s+sampler2D\s+(_\w+)\s*;").unwrap().captures_iter(&program.fragment) {
-                if &c[1]=="_MainTex" && sprite_texture {continue;}
-                if bound_textures.contains_key(&c[1]) {continue;}
-                let texture_defaults=regex::Regex::new(r#"(_\w+)\s*\("[^"\n]*",\s*2D\s*\)\s*=\s*"(\w+)""#).unwrap();
-                let default=texture_defaults.captures_iter(&shader).find(|v|v[1]==c[1]).map(|v|v[2].to_owned()).ok_or_else(||format!("Missing material texture: {}",&c[1]))?;
-                let pixel=match default.as_str(){"white"=>[255;4],"black"=>[0,0,0,255],"gray"=>[128,128,128,255],"bump"=>[128,128,255,255],_=>return Err(format!("Unsupported Shader default texture: {default}"))};
-                bound_textures.insert(c[1].to_owned(),Arc::new(rs::Texture{size:[1,1],rgba:Arc::from(pixel),revision:1,repeat:[false;2]}));
-            }
-            // Unity sets these through the scene controller, not saved material
-            // properties. Without that controller, use neutral white last.
-            neutral_day_night_colors(&mut uniforms);
-            if regex::Regex::new(r"(?i)\bStencil\s*\{").unwrap().is_match(&shader) {
-                shared.status.lock().unwrap().errors.push(format!("{}: Stencil ignored in preview (mask not reproduced)",path.display()));
-            }
-            Ok(Arc::new(rs::Material { program:Arc::new(program),state,uniforms,textures:bound_textures }))
+            load_material(path,catalog,sprite_texture,spine,doc.type_name=="ParticleSystemRenderer",&mut material_sources,&mut material_source_bytes,&mut shared.status.lock().unwrap().errors)
         });
         match material {
             Ok(material)=>{slots.push(Some(material.clone()));}
@@ -633,17 +557,38 @@ fn gpu_scene(sprites:&[Sprite],instances:&[Instance],textures:&[Option<Arc<CpuTe
     }
     if custom.is_empty() {return Ok(None);}
     if instances.is_empty() {
-        let draws: Vec<_> = sprites.iter().filter_map(|sprite| {
+        let mut meshes=HashMap::new();
+        let mut draws: Vec<_> = sprites.iter().filter_map(|sprite| {
             let material = custom.get(&sprite.component)?.first()?.clone()?;
             let main_texture = material.textures.get("_MainTex").cloned().unwrap_or_else(|| Arc::new(rs::Texture {
                 size: [1, 1], rgba: Arc::from([255; 4]), revision: 1, repeat: [false; 2],
             }));
+            let (vertices,indices)=if let Some(renderer)=docs.get(sprite.component.as_str()).filter(|d|d.type_name=="ParticleSystemRenderer"&&number(&d.text,"m_RenderMode",0.)==4.){
+                let reference_text=field(&renderer.text,"m_Mesh").unwrap_or("");
+                let geometry=meshes.entry(reference_text.to_owned()).or_insert_with(||{
+                    let id=reference(reference_text,"fileID").ok_or("Particle Mesh fileID missing")?;
+                    let mesh=if let Some(guid)=reference(reference_text,"guid"){
+                        let path=catalog.get(&guid.to_lowercase()).ok_or("Particle Mesh GUID missing")?;
+                        if path.extension().is_some_and(|e|e.eq_ignore_ascii_case("fbx")){crate::render_system::mesh::fbx(path)?}
+                        else{crate::render_system::mesh::decode_reference(&std::fs::read_to_string(path).map_err(|e|e.to_string())?,&id)?}
+                    }else{crate::render_system::mesh::decode(&docs.get(id.as_str()).ok_or("Local particle Mesh missing")?.text)?};
+                    if mesh.submeshes.len()!=1{return Err("Particle Mesh requires one submesh".to_owned());}
+                    Ok::<_,String>((Arc::<[rs::Vertex]>::from(mesh.vertices),Arc::<[u32]>::from(mesh.submeshes.into_iter().next().unwrap())))
+                });
+                match geometry{Ok(geometry)=>geometry.clone(),Err(error)=>{shared.status.lock().unwrap().errors.push(format!("Particle {}: {error}",sprite.component));return None;}}
+            }else{(Arc::from([]),Arc::from([]))};
             Some(rs::Draw {
                 strict_shader: true, component: Arc::from(sprite.component.as_str()),
-                vertices: Arc::from([]), indices: Arc::from([]),
+                vertices, indices,
                 object_to_world: identity, material, main_texture,
             })
         }).collect();
+        for sprite in sprites{
+            if let Some(material)=custom.get(&sprite.component).and_then(|slots|slots.get(1)).and_then(Clone::clone){
+                let main_texture=material.textures.get("_MainTex").cloned().unwrap_or_else(||Arc::new(rs::Texture{size:[1,1],rgba:Arc::from([255;4]),revision:1,repeat:[false;2]}));
+                draws.push(rs::Draw{strict_shader:true,component:format!("{}::trail",sprite.component).into(),vertices:Arc::from([]),indices:Arc::from([]),object_to_world:identity,material,main_texture});
+            }
+        }
         return Ok(Some(Arc::new(rs::Scene { draws: Arc::from(draws), revision: 1 })));
     }
     let mut gpu_textures=HashMap::new();let mut bytes=0usize;
@@ -699,7 +644,7 @@ fn gpu_scene(sprites:&[Sprite],instances:&[Instance],textures:&[Option<Arc<CpuTe
             custom.remove(id);
         }
         let tint=docs.get(id).filter(|d|d.type_name=="SpriteRenderer").map(|d|{let c=vector(&d.text,"m_Color",&["r","g","b","a"],&[1.0;4]);std::array::from_fn(|i|c[i] as f32)}).unwrap_or_else(||straight_gamma(instance.tint).map(|v|v as f32/255.0));
-        let mut vertices=instance.points.iter().zip(instance.uv).map(|(p,uv)|rs::Vertex{position:[p[0] as f32,p[1] as f32,0.0],uv:[uv[0] as f32,uv[1] as f32],color:tint,normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect::<Vec<_>>();
+        let mut vertices=instance.points.iter().zip(instance.uv).map(|(p,uv)|rs::Vertex{uv2:[0.0;2],position:[p[0] as f32,p[1] as f32,0.0],uv:[uv[0] as f32,uv[1] as f32],color:tint,normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect::<Vec<_>>();
         let mut submeshes=vec![vec![0,1,2,0,2,3]];let mut object_to_world=identity;
         if custom.contains_key(id) && docs.get(id).is_some_and(|d|d.type_name=="MeshRenderer") {
             let renderer=docs[id];
@@ -824,7 +769,7 @@ mod tests {
         let shader=assets.join("test.shader");std::fs::write(&shader,include_str!("../../tests/fixtures/pf_sprite_overlay.shader")).unwrap();
         let mat=assets.join("night.mat");std::fs::write(&mat,"Material:\n  m_Shader: {fileID: 4800000, guid: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa}\n  m_Colors:\n  - _Color: {r: 0.5, g: 0.6, b: 0.7, a: 1}\n").unwrap();
         let page=assets.join("page.png");image::RgbaImage::from_pixel(2,2,image::Rgba([64,128,192,128])).save(&page).unwrap();
-        let vertex=crate::render_system::scene::Vertex{position:[3.0,4.0,0.0],uv:[0.25,0.75],color:[1.0;4],normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]};
+        let vertex=crate::render_system::scene::Vertex{uv2:[0.0;2],position:[3.0,4.0,0.0],uv:[0.25,0.75],color:[1.0;4],normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]};
         let part=crate::spine_preview::GpuPart{path:page.clone(),slot:0,vertices:Arc::from(vec![vertex;3]),indices:Arc::from(vec![0,1,2])};
         let catalog=HashMap::from([("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),shader.clone()),("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb".into(),mat.clone())]);
         let scene=spine_preview_resources(vec![part],"  - {fileID: 2100000, guid: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}",&catalog).unwrap();
@@ -938,6 +883,23 @@ mod tests {
         let unique:HashSet<_>=errors.iter().collect();for error in unique {println!("{error}");}
         assert!(scene.is_some(),"All custom shaders were rejected");
     }
+    #[test]
+    fn real_006_star_material_preserves_tint_alpha_and_additive_blend(){
+        use crate::render_system::scene::{Uniform,BlendFactor};
+        let root=PathBuf::from("C:/Git/g003_client");
+        let material=root.join("Assets/Res/Materials/Effect/ui_star001_a.mat");
+        let shader=root.join("Library/PackageCache/com.photonfox.pfw.visualfx@7208f22e1f/Runtime/Shaders/ParticlesUI/ui_particle_add.shader");
+        if !material.exists()||!shader.exists(){return;}
+        let texture=root.join("Assets/Res/Textures/Effect/star001.png");
+        let catalog=HashMap::from([
+            ("a8348aee0c8f6bf4ea5a9313cd340ee7".into(),shader),
+            ("031079dd6e8a86a4ea32658d88101b4f".into(),texture)]);
+        let loaded=load_material(&material,&catalog,false,false,true,&mut HashMap::new(),&mut 0,&mut Vec::new()).unwrap();
+        assert_eq!(loaded.uniforms["_TintColor"],Uniform::Vector([0.8773585,0.8773585,0.8773585,0.5]));
+        assert_eq!(loaded.state.source,BlendFactor::SourceAlpha);
+        assert_eq!(loaded.state.destination,BlendFactor::One);
+        assert!(loaded.program.fragment.contains("_TintColor"));
+    }
     fn shared() -> Shared {
         Shared {particles:Mutex::default(),gpu_scene:Mutex::new(None),cancelled:AtomicBool::new(false),paused:Arc::new(AtomicBool::new(false)),revision:AtomicU64::new(1),view:Mutex::new(View::default()),status:Mutex::new(Status::default()),frame:Mutex::new(None)}
     }
@@ -1032,4 +994,103 @@ mod tests {
         let t=CpuTexture {size:[2,1],pixels:vec![Color32::WHITE,Color32::TRANSPARENT],meta:String::new(),regions:Mutex::default()};
         let c=sample(&t,[0.5,0.5]);assert_eq!(c.a(),128);assert_eq!(c.r(),128);
     }
+}
+
+pub(crate) fn mesh_material(path:&PathBuf,catalog:&HashMap<String,PathBuf>)->Result<(Arc<crate::render_system::scene::Material>,Vec<String>),String>{
+    let mut warnings=Vec::new();
+    let material=load_material(path,catalog,false,false,false,&mut HashMap::new(),&mut 0,&mut warnings)?;
+    Ok((material,warnings))
+}
+pub(super) fn ui_image_material(path:&PathBuf,catalog:&HashMap<String,PathBuf>)->Result<(Arc<crate::render_system::scene::Material>,Vec<String>),String>{
+    let mut warnings=Vec::new();
+    // UI images and UI particles share the same UnityUI include/clip variants.
+    // The image supplies its own main texture, while preserving material UV ST.
+    let material=load_material(path,catalog,true,false,true,&mut HashMap::new(),&mut 0,&mut warnings)?;
+    Ok((material,warnings))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn load_material(path:&PathBuf,catalog:&HashMap<String,PathBuf>,sprite_texture:bool,spine:bool,particle:bool,
+    material_sources:&mut HashMap<PathBuf,Arc<crate::render_system::scene::Texture>>,material_source_bytes:&mut usize,warnings:&mut Vec<String>)
+    ->Result<Arc<crate::render_system::scene::Material>,String>{
+    use crate::render_system::scene::{self as rs,Uniform as U};
+    fn nested_field<'a>(text:&'a str,key:&str)->Option<&'a str>{let prefix=format!("{key}:");text.lines().find_map(|line|line.trim_start().strip_prefix(&prefix).map(str::trim))}
+    let read=|path:&PathBuf|->Result<String,String>{
+        if std::fs::metadata(path).map_err(|e|e.to_string())?.len()>2*1024*1024 {return Err(format!("Shader/material exceeds 2 MiB: {}",path.display()));}
+        std::fs::read_to_string(path).map_err(|e|e.to_string())
+    };
+    let guid=regex::Regex::new(r"guid:\s*([0-9a-fA-F]{32})").unwrap();
+    let values=regex::Regex::new(r"(?m)^\s*-\s*(_\w+):\s*([-+0-9.eE]+)\s*$").unwrap();
+    let defaults=regex::Regex::new(r#"(?m)^\s*(?:\[\w+\]\s*)?(_\w+)\s*\([^\n]*\)\s*=\s*([-+0-9.eE]+)"#).unwrap();
+            let text=read(path)?;
+            let reference=field(&text,"m_Shader").ok_or("Missing material shader")?;
+            let shader_path=guid.captures(reference).and_then(|c|catalog.get(&c[1].to_lowercase())).ok_or("Shader GUID not found")?;
+            let shader=read(shader_path)?;
+            let (program,state)=if spine {crate::render_system::shader::translate_spine_material_file(shader_path,&text)?}else if particle {crate::render_system::shader::translate_particle_material_file(shader_path,&text)?}else{crate::render_system::shader::translate_material_file(shader_path,&text)?};
+            let mut uniforms=BTreeMap::new();
+            uniforms.insert("_MainTex_ST".into(),U::Vector([1.0,1.0,0.0,0.0]));
+            uniforms.insert("_LightIntensity".into(),U::Float(0.0));
+            uniforms.insert("_ToneMappingMin".into(),U::Float(0.0));uniforms.insert("_ToneMappingMax".into(),U::Float(1.0));
+            let vector_defaults=regex::Regex::new(r"(?m)^\s*(?:\[\w+\]\s*)?(_\w+)\s*\([^\n]*\)\s*=\s*\(([^)]+)\)").unwrap();
+            for c in vector_defaults.captures_iter(&shader) {
+                let parsed=c[2].split(',').map(|v|v.trim().parse::<f32>().map_err(|_|"Invalid Shader vector default")).collect::<Result<Vec<_>,_>>()?;
+                if !(2..=4).contains(&parsed.len()){return Err("Invalid Shader vector component count".into());}
+                uniforms.insert(c[1].to_owned(),U::Vector(std::array::from_fn(|i|parsed.get(i).copied().unwrap_or(0.0))));
+            }
+            for c in defaults.captures_iter(&shader).chain(values.captures_iter(&text)) {
+                if let Ok(value)=c[2].parse::<f32>() {uniforms.insert(c[1].to_owned(),U::Float(value));}
+            }
+            let vectors=regex::Regex::new(r"(?m)^\s*-\s*(_\w+):\s*\{r:\s*([^,]+),\s*g:\s*([^,]+),\s*b:\s*([^,]+),\s*a:\s*([^}]+)\}").unwrap();
+            for c in vectors.captures_iter(&text) {let values=(1..=4).map(|i|c[i+1].trim().parse::<f32>().map_err(|_|"Invalid material vector")).collect::<Result<Vec<_>,_>>()?;uniforms.insert(c[1].to_owned(),U::Vector(std::array::from_fn(|i|values[i])));}
+            let mut bound_textures=BTreeMap::new();
+            let texture_blocks=regex::Regex::new(r"(?m)^\s*-\s*(_\w+):\s*$").unwrap();
+            let starts:Vec<_>=texture_blocks.captures_iter(&text).map(|c|(c[1].to_owned(),c.get(0).unwrap().end())).collect();
+            for (i,(name,start)) in starts.iter().enumerate() {
+                let block=&text[*start..starts.get(i+1).map_or(text.len(),|(_,p)|*p)];
+                let scale=nested_field(block,"m_Scale").and_then(|v|crate::inline_vector(v,&["x","y"])).unwrap_or(vec![1.0;2]);
+                let offset=nested_field(block,"m_Offset").and_then(|v|crate::inline_vector(v,&["x","y"])).unwrap_or(vec![0.0;2]);
+                uniforms.insert(format!("{name}_ST"),U::Vector([scale[0] as f32,scale[1] as f32,offset[0] as f32,offset[1] as f32]));
+                if name=="_MainTex" && sprite_texture {continue;}
+                let Some(reference)=nested_field(block,"m_Texture") else{continue;};
+                let Some(texture_path)=guid.captures(reference).and_then(|c|catalog.get(&c[1].to_lowercase())) else{continue;};
+                if let Some(texture)=material_sources.get(texture_path) {bound_textures.insert(name.clone(),texture.clone());continue;}
+                let mut reader=image::ImageReader::open(texture_path).map_err(|e|e.to_string())?.with_guessed_format().map_err(|e|e.to_string())?;
+                let mut limits=image::Limits::default();limits.max_image_width=Some(8192);limits.max_image_height=Some(8192);limits.max_alloc=Some(256*1024*1024);reader.limits(limits);
+                let mut image=reader.decode().map_err(|e|e.to_string())?.into_rgba8();
+                *material_source_bytes+=image.len();if *material_source_bytes>64*1024*1024 {return Err("Shared material textures exceed 64 MiB".into());}
+                image::imageops::flip_vertical_in_place(&mut image);
+                let meta=std::fs::read_to_string(format!("{}.meta",texture_path.display())).unwrap_or_default();
+                let fallback_wrap=nested_field(&meta,"wrapMode").and_then(|v|v.parse::<i32>().ok()).unwrap_or(0);
+                let wraps=["wrapU","wrapV"].map(|axis|nested_field(&meta,axis).and_then(|v|v.parse::<i32>().ok()).filter(|v|*v>=0).unwrap_or(fallback_wrap));
+                if wraps.iter().any(|v|!matches!(v,0|1)){return Err("Mirror texture wrapping is not implemented".into());}
+                let repeat=wraps.map(|v|v==0);
+                let texture=rs::Texture{size:[image.width(),image.height()],rgba:Arc::from(image.into_raw()),revision:1,repeat};
+                let texture=Arc::new(texture);material_sources.insert(texture_path.clone(),texture.clone());bound_textures.insert(name.clone(),texture);
+            }
+            for c in regex::Regex::new(r"uniform\s+float\s+(_\w+)\s*;").unwrap().captures_iter(&program.fragment) {
+                if !uniforms.contains_key(&c[1]) && (crate::render_system::shader::scalar_is_referenced(&program.fragment,&c[1]) || crate::render_system::shader::scalar_is_referenced(&program.vertex,&c[1])) {
+                    uniforms.insert(c[1].to_owned(),U::Float(1.0));
+                    warnings.push(format!("{}: unresolved scalar {} defaults to 1 in preview",path.display(),&c[1]));
+                }
+            }
+            if let Some(tail)=text.split_once("- _MainTex:").map(|(_,v)|v) {
+                let scale=nested_field(tail,"m_Scale").and_then(|v|crate::inline_vector(v,&["x","y"])).unwrap_or(vec![1.0;2]);let offset=nested_field(tail,"m_Offset").and_then(|v|crate::inline_vector(v,&["x","y"])).unwrap_or(vec![0.0;2]);
+                uniforms.insert("_MainTex_ST".into(),U::Vector([scale[0] as f32,scale[1] as f32,offset[0] as f32,offset[1] as f32]));
+            }
+            for c in regex::Regex::new(r"uniform\s+sampler2D\s+(_\w+)\s*;").unwrap().captures_iter(&program.fragment) {
+                if &c[1]=="_MainTex" && sprite_texture {continue;}
+                if bound_textures.contains_key(&c[1]) {continue;}
+                let texture_defaults=regex::Regex::new(r#"(_\w+)\s*\("[^"\n]*",\s*2D\s*\)\s*=\s*"(\w+)""#).unwrap();
+                let default=texture_defaults.captures_iter(&shader).find(|v|v[1]==c[1]).map(|v|v[2].to_owned()).ok_or_else(||format!("Missing material texture: {}",&c[1]))?;
+                let pixel=match default.as_str(){"white"=>[255;4],"black"=>[0,0,0,255],"gray"=>[128,128,128,255],"bump"=>[128,128,255,255],_=>return Err(format!("Unsupported Shader default texture: {default}"))};
+                bound_textures.insert(c[1].to_owned(),Arc::new(rs::Texture{size:[1,1],rgba:Arc::from(pixel),revision:1,repeat:[false;2]}));
+            }
+            // Unity sets these through the scene controller, not saved material
+            // properties. Without that controller, use neutral white last.
+            neutral_day_night_colors(&mut uniforms);
+            if regex::Regex::new(r"(?i)\bStencil\s*\{").unwrap().is_match(&shader) {
+                warnings.push(format!("{}: Stencil ignored in preview (mask not reproduced)",path.display()));
+            }
+            Ok(Arc::new(rs::Material { program:Arc::new(program),state,uniforms,textures:bound_textures }))
+
 }

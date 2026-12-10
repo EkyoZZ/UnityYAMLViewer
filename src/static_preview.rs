@@ -1,4 +1,5 @@
 mod canvas_particles;
+mod image_materials;
 use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, mpsc}, time::SystemTime};
 use eframe::egui::{self, Color32, Pos2, Vec2};
 use crate::{Document, localization::tr};
@@ -54,6 +55,7 @@ pub struct Preview {
     world: world::World,
     ui_presence: Option<(usize,usize,usize,bool)>,
     canvas_particles: canvas_particles::Playback,
+    image_materials:image_materials::Cache,
     animation: Option<crate::animation_workspace::Workspace>,
     preview_active_overrides: HashMap<String, bool>,
     activation_documents: Option<(u64, Arc<Vec<Document>>)>,
@@ -222,6 +224,7 @@ fn prepare(documents: &[Document], flags: &HashMap<String,crate::hierarchy_contr
             Err(e)=>{missing+=1;issues.push(format!("{}: {e}",doc.file_id));}
         }
     }
+    let damping_step=particle_damping_reference_step(catalog);
     let mut particles=Vec::new();
     for doc in documents.iter().filter(|d|d.type_name=="ParticleSystem") {
         if !checkpoint(cancelled,paused){return Prepared::default();}
@@ -231,7 +234,12 @@ fn prepare(documents: &[Document], flags: &HashMap<String,crate::hierarchy_contr
         let Some(matrix)=by_object.get(object).and_then(|id| if canvas_particles {Some(Matrix::identity())} else {world(id,&transforms,&objects,&mut HashSet::new())}) else {continue;};
         if particles.len()>=128{issues.push("Particle preview exceeds 128 systems; remaining systems skipped".into());break;}
         match crate::particle_preview::Emitter::parse(renderer.file_id.clone(),&doc.text,&renderer.text,matrix) {
-            Ok(emitter)=>{
+            Ok(mut emitter)=>{
+                emitter.set_damping_reference_step(damping_step);
+                if let Some(transform)=by_object.get(object).and_then(|id|transforms.get(id)){
+                    let scale=vector(&transform.text,"m_LocalScale",&["x","y","z"],&[1.;3]);
+                    emitter.set_local_scale([scale[0],scale[1],scale[2]]);
+                }
                 issues.extend(emitter.warnings.iter().cloned());
                 let radius=emitter.bounds_radius(); let baked=crate::spine_preview::Baked{image:egui::ColorImage::filled([1,1],Color32::TRANSPARENT),region:Region{rect:[0.0,0.0,1.0,1.0],pivot:[0.5;2],ppu:1.0/(radius*2.0),border:[0.0;4]},approximate:false,gpu:None};
                 sprites.push(Sprite{baked:Some(Arc::new(baked)),ui:None,component:renderer.file_id.clone(),selectable:flags.get(object).is_none_or(|f|f.selectable),name:doc.file_id.clone(),path:PathBuf::from(format!("__particle_preview_{}",doc.file_id)),id:"particle".into(),spatial:matrix,matrix:matrix.into(),tint:Color32::WHITE,flip:[false;2],order:renderer_order(renderer,matrix,axis)});
@@ -269,6 +277,23 @@ pub(crate) fn reference(value: &str, name: &str) -> Option<String> {
 pub(crate) fn vector(text: &str, name: &str, axes: &[&str], fallback: &[f64]) -> Vec<f64> {
     field(text,name).and_then(|v| crate::inline_vector(v,axes)).unwrap_or_else(|| fallback.to_vec())
 }
+fn particle_damping_reference_step(catalog:Option<&Arc<HashMap<String,PathBuf>>>)->f64{
+    let Some(catalog)=catalog else{return 0.03;};
+    let mut tried=HashSet::new();
+    for path in catalog.values().take(32){
+        for ancestor in path.ancestors(){
+            if !ancestor.file_name().is_some_and(|n|n=="Assets"||n=="Packages"||n=="Library"){continue;}
+            let Some(root)=ancestor.parent() else{continue;};
+            if !tried.insert(root.to_path_buf()){continue;}
+            let settings=root.join("ProjectSettings/TimeManager.asset");
+            if !std::fs::metadata(&settings).is_ok_and(|m|m.len()<=65536){continue;}
+            if let Ok(text)=std::fs::read_to_string(settings){
+                let step=number(&text,"Maximum Particle Timestep",0.03);
+                return if step.is_finite()&&(0.001..=1.).contains(&step){step}else{0.03};
+            }
+        }
+    }0.03
+}
 pub(crate) fn local(doc: &Document, root: bool) -> Matrix {
     let p=vector(&doc.text,"m_LocalPosition", &["x","y","z"], &[0.0;3]);
     let mut s=vector(&doc.text,"m_LocalScale", &["x","y","z"], &[1.0;3]);
@@ -287,6 +312,11 @@ pub(crate) fn world(id: &str, transforms: &HashMap<&str,&Document>, objects: &Ha
     if !seen.insert(id.into()) {return None}
     let doc=transforms.get(id)?;
     if doc.game_object.as_deref().and_then(|id| objects.get(id)).is_some_and(|go| number(&go.text,"m_IsActive",1.0)==0.0) {return None}
+    if doc.type_name=="RectTransform" {
+        // RectTransform positions are driven by anchors even without a Canvas.
+        // Reuse the UI layout calculation, retaining Z and ancestor transforms.
+        return crate::ui_preview::layout_checked(id,transforms,objects,[100.,100.],&mut HashMap::new(),&mut HashSet::new()).ok().map(|layout|layout.matrix);
+    }
     let parent=doc.parent_transform.as_deref().filter(|id| *id!="0");
     if let Some(parent)=parent {Some(world(parent,transforms,objects,seen)?.mul(local(doc,false)))} else {Some(local(doc,true))}
 }
@@ -535,7 +565,7 @@ fn paint_background(painter:&egui::Painter,rect:egui::Rect,background:&str,rgb:[
 }
 pub(crate) fn background_shape(rect:egui::Rect,background:&str,rgb:[u8;3]) -> egui::Shape {
     if background=="gray" || background=="custom" {
-        let [r,g,b]=if background=="gray" {[128,128,128]} else {rgb};egui::Shape::rect_filled(rect,0.0,Color32::from_rgb(r,g,b))
+        let [r,g,b]=if background=="gray" {crate::theme::UNITY_PREVIEW_BACKGROUND} else {rgb};egui::Shape::rect_filled(rect,0.0,Color32::from_rgb(r,g,b))
     } else {
         let cell=12.0;
         let mut mesh=egui::Mesh::default();
@@ -609,7 +639,7 @@ impl Preview {
         self.animation = None;
         self.clear_activation_overrides();
         self.scene3d=None;
-        self.preparation=None;self.preparation_pending=false;self.world.release();self.canvas_particles=Default::default();
+        self.preparation=None;self.preparation_pending=false;self.world.release();self.canvas_particles=Default::default();self.image_materials=Default::default();
         if self.sdf.has_state() {let sdf=std::mem::take(&mut self.sdf);std::thread::spawn(move || drop(sdf));}
         let prepared=std::mem::take(&mut self.prepared);let textures=std::mem::take(&mut self.textures);
         if !prepared.sprites.is_empty() || !textures.is_empty() {std::thread::spawn(move || {drop(prepared);drop(textures);});}
@@ -785,7 +815,7 @@ impl Preview {
                 // time once it is ready instead of queuing obsolete poses.
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
             }
-            self.scene3d.as_mut().unwrap().1.show_scene(ui,&self.background,self.background_rgb.unwrap_or([0;3]),continuous,refresh_enabled,!self.three_dimensional);
+            self.scene3d.as_mut().unwrap().1.show_scene(ui,&self.background,self.background_rgb.unwrap_or([0;3]),continuous,refresh_enabled,!self.three_dimensional,particle_controls_requested(documents,&selected_components));
             return None;
         }
         if !has_ui {
@@ -995,6 +1025,16 @@ impl Preview {
             let uv=corners.map(|[a,b]|egui::pos2(((x+a*w)/iw) as f32,(1.0-(y+b*h)/ih) as f32));
             quads.push(Quad{texture:handle.id(),points,outline:points,uv,tint:sprite.tint,path:Some(sprite.path.clone()),component:sprite.component.clone(),selectable:sprite.selectable,order:sprite.order});
         }
+        self.image_materials.tick(continuous&&!self.paused.load(std::sync::atomic::Ordering::Relaxed));
+        let mut image_material_items=HashMap::new();
+        if let Some(catalog)=&catalog{
+            let before=issues.len();
+            for (i,quad) in quads.iter().enumerate(){
+                if let Some(doc)=ui_documents.iter().find(|doc|doc.file_id==quad.component)
+                    && let Some(item)=self.image_materials.item(quad,doc,catalog,ui.ctx(),&mut issues){image_material_items.insert(i,item);}
+            }
+            missing+=issues.len()-before;
+        }
         let pending=expanding || self.preparation_pending || loading || self.textures.values().any(|texture|texture.receiver.is_some());
         if pending {ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));}
         let status=tr(if expanding {"正在展开 Prefab…"} else if self.preparation_pending {"正在准备预览…"} else if pending {"正在加载预览资源…"} else {"合成预览已完成"});
@@ -1033,7 +1073,7 @@ impl Preview {
         let (rect,response)=ui.allocate_exact_size(ui.available_size().max(Vec2::splat(1.0)),egui::Sense::click_and_drag());
         let painter=ui.painter_at(rect);
         if self.background == "gray" || self.background == "custom" {
-            let [r,g,b] = if self.background == "gray" {[128,128,128]} else {self.background_rgb.unwrap_or([0;3])};
+            let [r,g,b] = if self.background == "gray" {crate::theme::UNITY_PREVIEW_BACKGROUND} else {self.background_rgb.unwrap_or([0;3])};
             painter.rect_filled(rect, 0.0, Color32::from_rgb(r,g,b));
         } else {
         let cell = 12.0;
@@ -1147,6 +1187,10 @@ impl Preview {
                 }
                 DrawItem::Quad(index)=>{
                     let quad=&quads[index];
+                    if let Some(item)=image_material_items.get(&index){
+                        if let Some(mesh)=batch.take(){painter.add(egui::Shape::mesh(mesh));}
+                        item.paint(&painter,rect,scale,screen,self.canvas_particles.error.clone());continue;
+                    }
                     let points=quad.points.map(screen);
                     if !egui::Rect::from_points(&points).intersects(rect) {continue;}
                     if batch.as_ref().is_some_and(|mesh|mesh.texture_id!=quad.texture) {
@@ -1215,6 +1259,54 @@ impl Preview {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore="Requires UNITY_WATER_TEST_CATALOG and local g003 Prefabs"]
+    fn real_water_mesh_particles_and_trail_materials_are_prepared(){
+        let catalog:HashMap<String,PathBuf>=serde_json::from_str(&std::fs::read_to_string(std::env::var("UNITY_WATER_TEST_CATALOG").unwrap()).unwrap()).unwrap();
+        let catalog=Arc::new(catalog);
+        for name in ["landmap_middehungle_effect_01","chessactor_boat_01_water_effect","board_item_create_effect","board_item_newitem_trail02_effect"]{
+            let docs=crate::parse_unity_yaml(&std::fs::read_to_string(format!("C:/Git/g003_client/Assets/Res/Prefabs/Effect/{name}.prefab")).unwrap());
+            let (_,particles,warnings)=scene_planes(&docs,&HashMap::new(),&catalog,&mut ScenePlaneCache::default()).unwrap();
+            assert!(!particles.is_empty(),"{name}: {warnings:?}");
+            for warning in &warnings{assert!(!warning.contains("particle shape arc is not implemented")&&!warning.contains("Separate-axis particle size")&&!warning.contains("Local-only particle scaling")&&!warning.contains("requires View Billboard"),"{name}: {warning}");}
+            if name=="landmap_middehungle_effect_01"{
+                for id in ["8594523045738773068","2894386251568836603","2228699369892285431"]{assert!(particles.iter().any(|p|p.emitter.id==id),"Missing waterfall renderer {id}: {warnings:?}");}
+            }
+            if name=="chessactor_boat_01_water_effect"{assert!(particles.len()>=12,"{warnings:?}");}
+            if name=="board_item_newitem_trail02_effect"{assert!(particles.iter().any(|p|p.trail_template.is_some()),"{warnings:?}");}
+            println!("{name}: renderers={} mesh_templates={} warnings={warnings:?}",particles.len(),particles.iter().filter(|p|!p.template.vertices.is_empty()).count());
+        }
+    }
+    #[test]
+    fn ui_particle_path_restore_without_script_catalog_keeps_other_branches_disabled(){
+        let source="--- !u!1 &1\nGameObject:\n  m_IsActive: 1\n--- !u!4 &11\nTransform:\n  m_GameObject: {fileID: 1}\n  m_Father: {fileID: 0}\n--- !u!114 &21\nMonoBehaviour:\n  m_GameObject: {fileID: 1}\n  m_Enabled: 1\n  m_Script: {fileID: 11500000, guid: missing}\n  m_Particles: []\n  m_Scale3D: {x: 1, y: 1, z: 1}\n  m_MeshSharing: 0\n  m_IsTrail: 0\n--- !u!4 &12\nTransform:\n  m_GameObject: {fileID: 2}\n  m_Father: {fileID: 11}\n--- !u!198 &22\nParticleSystem:\n  m_GameObject: {fileID: 2}\n--- !u!199 &23\nParticleSystemRenderer:\n  m_GameObject: {fileID: 2}\n  m_Enabled: 0\n--- !u!4 &13\nTransform:\n  m_GameObject: {fileID: 3}\n  m_Father: {fileID: 0}\n--- !u!198 &24\nParticleSystem:\n  m_GameObject: {fileID: 3}\n--- !u!199 &25\nParticleSystemRenderer:\n  m_GameObject: {fileID: 3}\n  m_Enabled: 0\n";
+        let docs=crate::parse_unity_yaml(source);
+        let restored=world_particle_documents(&docs,&HashMap::new());
+        assert!(restored.iter().find(|d|d.file_id=="23").unwrap().text.contains("m_Enabled: 1"));
+        assert!(restored.iter().find(|d|d.file_id=="25").unwrap().text.contains("m_Enabled: 0"));
+        assert!(docs.iter().find(|d|d.file_id=="23").unwrap().text.contains("m_Enabled: 0"));
+        assert!(particle_controls_requested(&docs,&HashSet::new())); // Root object 3 has a system.
+        let child_only:Vec<_>=docs.iter().filter(|d|d.file_id!="24").cloned().collect();
+        assert!(!particle_controls_requested(&child_only,&HashSet::new()));
+        assert!(particle_controls_requested(&child_only,&HashSet::from(["22".into()])));
+        let catalog=HashMap::from([("missing".into(),PathBuf::from("UIParticleOrder.cs"))]);
+        assert!(!is_ui_particle_component(docs.iter().find(|d|d.file_id=="21").unwrap(),Some(&catalog)));
+    }
+    #[test]
+    #[ignore="Requires the local g003 butterfly Prefab"]
+    fn real_butterfly_uiparticle_restores_descendants_and_prepares_hemispheres(){
+        let text=std::fs::read_to_string("C:/Git/g003_client/Assets/Res/Prefabs/Effect/ui_a_new_day_001_aura_butterfly_effect.prefab").unwrap();
+        let docs=crate::parse_unity_yaml(&text);
+        let restored=world_particle_documents(&docs,&HashMap::new());
+        assert!(restored.iter().filter(|d|d.type_name=="ParticleSystemRenderer").all(|d|number(&d.text,"m_Enabled",1.)==1.));
+        let prepared=prepare(&restored,&HashMap::new(),None,&std::sync::atomic::AtomicBool::new(false),1,None,false);
+        assert_eq!(prepared.particles.len(),3,"{:?}",prepared.issues);
+        assert!(prepared.particles.iter().map(|p|p.particle_count()).sum::<usize>()>0);
+        assert!(particle_controls_requested(&docs,&HashSet::new()));
+        let catalog:HashMap<String,PathBuf>=serde_json::from_str(&std::fs::read_to_string(std::env::var("UNITY_BUTTERFLY_TEST_CATALOG").unwrap()).unwrap()).unwrap();
+        let (_,particles,warnings)=scene_planes(&docs,&HashMap::new(),&Arc::new(catalog),&mut ScenePlaneCache::default()).unwrap();
+        assert_eq!(particles.len(),2,"{warnings:?}");
+    }
     #[test]
     fn canvas_view_changes_projection_without_changing_layout(){
         let pivot=Pos2::new(100.,100.);let p=Pos2::new(140.,130.);
@@ -1347,6 +1439,44 @@ mod tests {
         assert_eq!(text_origin(points,right,[1.0,1.0]),Pos2::new(240.0,40.0));
         let oversized=egui::Rect::from_min_max(Pos2::new(-150.0,0.0),Pos2::new(150.0,80.0));
         assert_eq!(text_origin(points,oversized,[0.5,0.5]),Pos2::new(120.0,-10.0));
+    }
+    #[test]
+    fn world_rect_positions_use_anchors_without_canvas(){
+        let docs=crate::parse_unity_yaml("--- !u!224 &1\nRectTransform:\n  m_Father: {fileID: 0}\n  m_SizeDelta: {x: 400, y: 600}\n  m_Pivot: {x: 0.25, y: 0.5}\n--- !u!224 &2\nRectTransform:\n  m_Father: {fileID: 1}\n  m_LocalPosition: {x: 0, y: 0, z: 7}\n  m_AnchorMin: {x: 0.5, y: 0.5}\n  m_AnchorMax: {x: 0.5, y: 0.5}\n  m_AnchoredPosition: {x: 191, y: 417}\n");
+        let transforms=docs.iter().map(|d|(d.file_id.as_str(),d)).collect();
+        let matrix=world("2",&transforms,&HashMap::new(),&mut HashSet::new()).unwrap();
+        assert_eq!([matrix.0[0][3],matrix.0[1][3],matrix.0[2][3]],[291.,417.,7.]);
+    }
+    #[test]
+    fn real_fireworks_preserves_four_anchored_burst_centers(){
+        let path="C:/Git/g003_client/Assets/Res/Prefabs/Effect/ui_common_fireworks_1.prefab";
+        let Ok(text)=std::fs::read_to_string(path) else{return};
+        let docs=crate::parse_unity_yaml(&text);
+        let transforms=docs.iter().filter(|d|matches!(d.type_name.as_str(),"Transform"|"RectTransform")).map(|d|(d.file_id.as_str(),d)).collect();
+        let objects=docs.iter().filter(|d|d.type_name=="GameObject").map(|d|(d.file_id.as_str(),d)).collect();
+        let mut centers=HashSet::new();
+        for doc in docs.iter().filter(|d|d.type_name=="RectTransform"&&d.parent_transform.as_deref().is_some_and(|id|id!="0")){
+            let m=world(&doc.file_id,&transforms,&objects,&mut HashSet::new()).unwrap();
+            centers.insert((m.0[0][3].round() as i32,m.0[1][3].round() as i32));
+        }
+        assert_eq!(centers,HashSet::from([(-303,-275),(-216,597),(191,417),(229,-515)]));
+    }
+    #[test]
+    fn real_aura_light_keeps_three_centers_and_random_delayed_emitters(){
+        let path="C:/Git/g003_client/Assets/Res/Prefabs/Effect/ui_a_new_day_001_aura_light_effect.prefab";
+        let Ok(text)=std::fs::read_to_string(path) else{return};let docs=crate::parse_unity_yaml(&text);
+        let transforms=docs.iter().filter(|d|matches!(d.type_name.as_str(),"Transform"|"RectTransform")).map(|d|(d.file_id.as_str(),d)).collect();
+        let objects=docs.iter().filter(|d|d.type_name=="GameObject").map(|d|(d.file_id.as_str(),d)).collect();
+        for (name,expected) in [("light1",[78.,685.]),("light2",[61.,143.]),("light3",[0.,0.])]{
+            let go=docs.iter().find(|d|d.type_name=="GameObject"&&field(&d.text,"m_Name")==Some(name)).unwrap();
+            let transform=docs.iter().find(|d|d.type_name=="RectTransform"&&d.game_object.as_deref()==Some(go.file_id.as_str())).unwrap();
+            let matrix=world(&transform.file_id,&transforms,&objects,&mut HashSet::new()).unwrap();
+            assert_eq!([matrix.0[0][3],matrix.0[1][3]],expected);
+            let system=docs.iter().find(|d|d.type_name=="ParticleSystem"&&d.game_object==transform.game_object).unwrap();
+            let renderer=docs.iter().find(|d|d.type_name=="ParticleSystemRenderer"&&d.game_object==transform.game_object).unwrap();
+            let mut emitter=crate::particle_preview::Emitter::parse(renderer.file_id.clone(),&system.text,&renderer.text,matrix).unwrap();
+            for _ in 0..120{emitter.advance(1./60.);}assert!(emitter.particle_count()>0,"{name}");
+        }
     }
     fn transform(id: &str, parent: Option<&str>, position: &str, rotation: &str, scale: &str) -> Document {
         Document { file_id: id.into(), type_name: "Transform".into(), start_line: 1, start_offset: 0, game_object: None, parent_transform: parent.map(str::to_owned), text: format!("Transform:\n  m_LocalPosition: {position}\n  m_LocalRotation: {rotation}\n  m_LocalScale: {scale}\n").into() }
@@ -1484,19 +1614,29 @@ impl ScenePlaneCache {
 }
 
 fn world_particle_documents(documents:&[Document],catalog:&HashMap<String,PathBuf>)->Vec<Document>{preview_particle_documents(documents,catalog,false)}
+fn is_ui_particle_component(doc:&Document,catalog:Option<&HashMap<String,PathBuf>>)->bool{
+    if doc.type_name!="MonoBehaviour"||number(&doc.text,"m_Enabled",1.0)==0.0{return false;}
+    let name=field(&doc.text,"m_Script").and_then(|v|reference(v,"guid"))
+        .and_then(|guid|catalog?.get(&guid.to_ascii_lowercase())?.file_stem()?.to_str());
+    if let Some(name)=name{return matches!(name,"UIParticle"|"UIParticleSystem");}
+    // Recognize the serialized UIParticle contract while the script catalog is
+    // unavailable. Do not infer ownership merely from a CanvasRenderer.
+    ["m_Particles","m_Scale3D","m_MeshSharing","m_IsTrail"].iter().all(|key|field(&doc.text,key).is_some())
+}
+
+fn particle_controls_requested(documents:&[Document],selected_components:&HashSet<String>)->bool{
+    let roots:HashSet<_>=documents.iter().filter(|d|matches!(d.type_name.as_str(),"Transform"|"RectTransform")
+        && d.parent_transform.as_deref().is_none_or(|id|id=="0")).filter_map(|d|d.game_object.as_deref()).collect();
+    documents.iter().any(|d|d.type_name=="ParticleSystem"&&(selected_components.contains(&d.file_id)
+        ||d.game_object.as_deref().is_some_and(|id|roots.contains(id))))
+}
 fn preview_particle_documents(documents:&[Document],catalog:&HashMap<String,PathBuf>,canvas_mode:bool)->Vec<Document>{
     let parents: HashMap<_, _> = documents.iter()
         .filter(|doc| matches!(doc.type_name.as_str(), "Transform" | "RectTransform"))
         .map(|doc| (doc.file_id.as_str(), doc)).collect();
     let transforms: HashMap<_, _> = parents.values().filter_map(|doc| Some((doc.game_object.as_deref()?, *doc))).collect();
-    let canvas_owners: HashSet<_> = documents.iter().filter(|doc| doc.type_name == "MonoBehaviour"
-        && number(&doc.text, "m_Enabled", 1.0) != 0.0)
-        .filter_map(|doc| {
-            let guid = reference(field(&doc.text, "m_Script")?, "guid")?;
-            let name = catalog.get(&guid.to_ascii_lowercase())?.file_stem()?.to_str()?;
-            matches!(name, "UIParticle" | "UIParticleSystem" | "UIParticleOrder")
-                .then_some(doc.game_object.as_deref()).flatten()
-        }).collect();
+    let canvas_owners: HashSet<_> = documents.iter().filter(|doc|is_ui_particle_component(doc,Some(catalog)))
+        .filter_map(|doc|doc.game_object.as_deref()).collect();
     let actual_canvases:HashSet<_>=documents.iter().filter(|d|d.type_name=="Canvas").filter_map(|d|d.game_object.as_deref()).collect();
     let mut standalone=HashSet::new();
     let mut result:Vec<Document>=documents.iter().filter(|doc| {
@@ -1528,6 +1668,7 @@ pub(crate) fn scene_planes(documents:&[Document],flags:&HashMap<String,crate::hi
         if let Some(template) = templates.as_ref().and_then(|scene| scene.draws.iter().find(|draw| draw.component.as_ref() == sprite.component))
             && let Some(emitter) = emitters.remove(&sprite.component) {
             particles.push(crate::model_preview::SceneParticle {
+                trail_template:templates.as_ref().and_then(|scene|scene.draws.iter().find(|d|d.component.as_ref()==format!("{}::trail",sprite.component))).cloned(),
                 emitter, template: template.clone(), sorting: (sprite.order.0, sprite.order.1),
                 origin: std::array::from_fn(|axis| sprite.spatial.0[axis][3] as f32),
             });

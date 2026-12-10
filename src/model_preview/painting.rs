@@ -599,7 +599,7 @@ mod tests {
 
     #[test]
     fn painting_mirror_preserves_imported_front_winding_and_vertex_uv_pairs() {
-        let original=Triangle{points:[[-0.5,-0.5,0.0],[0.0,0.5,0.0],[0.5,-0.5,0.0]],uv:[[0.0,0.0],[0.25,1.0],[1.0,0.0]],material:1};
+        let original=Triangle{colors:[[1.0;4];3],uv2:[[0.0;2];3],points:[[-0.5,-0.5,0.0],[0.0,0.5,0.0],[0.5,-0.5,0.0]],uv:[[0.0,0.0],[0.25,1.0],[1.0,0.0]],material:1};
         let mut triangles=vec![original.clone()];
         mirror_for_painting(&mut triangles);
         let winding=|triangle:&Triangle|{
@@ -623,7 +623,7 @@ mod tests {
         let mut surface = Surface {
             model: Model {
                 vertex_count: 3,
-                triangles: vec![Triangle {
+                triangles: vec![Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
                     points: [[-0.5, -0.5, 0.0], [0.5, -0.5, 0.0], [0.0, 0.5, 0.0]],
                     uv: [[0.0; 2]; 3],
                     material: 0,
@@ -693,7 +693,7 @@ mod tests {
         let mut surface = Surface {
             model: Model {
                 vertex_count: 3,
-                triangles: vec![Triangle {
+                triangles: vec![Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
                     points: [[-0.5, -0.5, 0.0], [0.0, 0.5, 0.0], [0.5, -0.5, 0.0]],
                     uv: [[0.0; 2]; 3],
                     material: 0,
@@ -778,12 +778,12 @@ mod tests {
 
     #[test]
     fn folded_uvs_keep_the_shared_outline() {
-        let a = Triangle {
+        let a = Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
             points: [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.]],
             uv: [[0., 0.], [1., 0.], [1., 1.]],
             material: 0,
         };
-        let b = Triangle {
+        let b = Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
             points: [[0., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
             uv: [[0., 0.], [1., 1.], [1., 0.]],
             material: 0,
@@ -793,12 +793,12 @@ mod tests {
 
     #[test]
     fn uv_boundaries_hide_diagonals_and_keep_seams_and_material_borders() {
-        let first = Triangle {
+        let first = Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
             points: [[0., 0., 0.], [1., 0., 0.], [1., 1., 0.]],
             uv: [[0., 0.], [1., 0.], [1., 1.]],
             material: 0,
         };
-        let mut second = Triangle {
+        let mut second = Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
             points: [[0., 0., 0.], [1., 1., 0.], [0., 1., 0.]],
             uv: [[0., 0.], [1., 1.], [0., 1.]],
             material: 0,
@@ -838,7 +838,7 @@ mod tests {
                 boundary_edges: vec![],
                 model: Model {
                     vertex_count: 3,
-                    triangles: vec![Triangle {
+                    triangles: vec![Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
                         points: [[-1., -1., 0.], [1., -1., 0.], [0., 1., 0.]],
                         uv: [[0., 0.], [1., 0.], [0.5, 1.]],
                         material: 0,
@@ -929,7 +929,7 @@ mod tests {
             boundary_edges: vec![],
             model: Model {
                 vertex_count: 3,
-                triangles: vec![Triangle {
+                triangles: vec![Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
                     points: [[-1., -1., 0.], [1., -1., 0.], [0., 1., 0.]],
                     uv: [[0., 0.], [1., 0.], [0.5, 1.]],
                     material: 0,
@@ -1031,7 +1031,7 @@ mod tests {
 
     #[test]
     fn painting_hits_the_visible_material_and_interpolates_uv() {
-        let triangle = |z, material| Triangle {
+        let triangle = |z, material| Triangle {colors:[[1.0;4];3],uv2:[[0.0;2];3],
             points: [[-0.5, -0.5, z], [0.5, -0.5, z], [0., 0.5, z]],
             uv: [[0., 0.], [1., 0.], [0.5, 1.]],
             material,

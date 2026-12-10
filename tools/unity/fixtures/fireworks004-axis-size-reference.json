@@ -1,0 +1,1666 @@
+{
+  "system": "!u!198 &196837937296127219\r\nParticleSystem:\r\n  m_ObjectHideFlags: 0\r\n  m_CorrespondingSourceObject: {fileID: 0}\r\n  m_PrefabInstance: {fileID: 0}\r\n  m_PrefabAsset: {fileID: 0}\r\n  m_GameObject: {fileID: 8847447323514476360}\r\n  serializedVersion: 8\r\n  lengthInSec: 0.05\r\n  simulationSpeed: 1\r\n  stopAction: 0\r\n  cullingMode: 0\r\n  ringBufferMode: 0\r\n  ringBufferLoopRange: {x: 0, y: 1}\r\n  emitterVelocityMode: 1\r\n  looping: 0\r\n  prewarm: 0\r\n  playOnAwake: 1\r\n  useUnscaledTime: 0\r\n  autoRandomSeed: 0\r\n  startDelay:\r\n    serializedVersion: 2\r\n    minMaxState: 3\r\n    scalar: 0.1\r\n    minScalar: 0.05\r\n    maxCurve:\r\n      serializedVersion: 2\r\n      m_Curve:\r\n      - serializedVersion: 3\r\n        time: 0\r\n        value: 0\r\n        inSlope: 0\r\n        outSlope: 0\r\n        tangentMode: 0\r\n        weightedMode: 0\r\n        inWeight: 0.33333334\r\n        outWeight: 0.33333334\r\n      - serializedVersion: 3\r\n        time: 1\r\n        value: 0\r\n        inSlope: 0\r\n        outSlope: 0\r\n        tangentMode: 0\r\n        weightedMode: 0\r\n        inWeight: 0.33333334\r\n        outWeight: 0.33333334\r\n      m_PreInfinity: 2\r\n      m_PostInfinity: 2\r\n      m_RotationOrder: 4\r\n    minCurve:\r\n      serializedVersion: 2\r\n      m_Curve:\r\n      - serializedVersion: 3\r\n        time: 0\r\n        value: 0\r\n        inSlope: 0\r\n        outSlope: 0\r\n        tangentMode: 0\r\n        weightedMode: 0\r\n        inWeight: 0.33333334\r\n        outWeight: 0.33333334\r\n      - serializedVersion: 3\r\n        time: 1\r\n        value: 0\r\n        inSlope: 0\r\n        outSlope: 0\r\n        tangentMode: 0\r\n        weightedMode: 0\r\n        inWeight: 0.33333334\r\n        outWeight: 0.33333334\r\n      m_PreInfinity: 2\r\n      m_PostInfinity: 2\r\n      m_RotationOrder: 4\r\n  moveWithTransform: 0\r\n  moveWithCustomTransform: {fileID: 0}\r\n  scalingMode: 0\r\n  randomSeed: 152617750\r\n  InitialModule:\r\n    serializedVersion: 3\r\n    enabled: 1\r\n    startLifetime:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      scalar: 0.8\r\n      minScalar: 0.3\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    startSpeed:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      scalar: 1500\r\n      minScalar: 500\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    startColor:\r\n      serializedVersion: 2\r\n      minMaxState: 2\r\n      minColor: {r: 0.9907571, g: 1, b: 0, a: 1}\r\n      maxColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n      minGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n    startSize:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      scalar: 70\r\n      minScalar: 30\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    startSizeY:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      scalar: 80\r\n      minScalar: 50\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    startSizeZ:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    startRotationX:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    startRotationY:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    startRotation:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      scalar: 3.4906585\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    randomizeRotationDirection: 0\r\n    gravitySource: 0\r\n    maxNumParticles: 10\r\n    customEmitterVelocity: {x: 0, y: 0, z: 0}\r\n    size3D: 1\r\n    rotation3D: 0\r\n    gravityModifier:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 100\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n  ShapeModule:\r\n    serializedVersion: 6\r\n    enabled: 1\r\n    type: 2\r\n    angle: 71.69\r\n    length: 43.57\r\n    boxThickness: {x: 0, y: 0, z: 0}\r\n    radiusThickness: 0.4\r\n    donutRadius: 0.2\r\n    m_Position: {x: 0, y: 0, z: 0}\r\n    m_Rotation: {x: -63.3, y: 0, z: 0}\r\n    m_Scale: {x: 1, y: 1, z: 1}\r\n    placementMode: 0\r\n    m_MeshMaterialIndex: 0\r\n    m_MeshNormalOffset: 0\r\n    m_MeshSpawn:\r\n      mode: 0\r\n      spread: 0\r\n      speed:\r\n        serializedVersion: 2\r\n        minMaxState: 0\r\n        scalar: 1\r\n        minScalar: 1\r\n        maxCurve:\r\n          serializedVersion: 2\r\n          m_Curve:\r\n          - serializedVersion: 3\r\n            time: 0\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          - serializedVersion: 3\r\n            time: 1\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          m_PreInfinity: 2\r\n          m_PostInfinity: 2\r\n          m_RotationOrder: 4\r\n        minCurve:\r\n          serializedVersion: 2\r\n          m_Curve:\r\n          - serializedVersion: 3\r\n            time: 0\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          - serializedVersion: 3\r\n            time: 1\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          m_PreInfinity: 2\r\n          m_PostInfinity: 2\r\n          m_RotationOrder: 4\r\n    m_Mesh: {fileID: 0}\r\n    m_MeshRenderer: {fileID: 0}\r\n    m_SkinnedMeshRenderer: {fileID: 0}\r\n    m_Sprite: {fileID: 0}\r\n    m_SpriteRenderer: {fileID: 0}\r\n    m_UseMeshMaterialIndex: 0\r\n    m_UseMeshColors: 1\r\n    alignToDirection: 0\r\n    m_Texture: {fileID: 0}\r\n    m_TextureClipChannel: 3\r\n    m_TextureClipThreshold: 0\r\n    m_TextureUVChannel: 0\r\n    m_TextureColorAffectsParticles: 1\r\n    m_TextureAlphaAffectsParticles: 1\r\n    m_TextureBilinearFiltering: 0\r\n    randomDirectionAmount: 0\r\n    sphericalDirectionAmount: 0\r\n    randomPositionAmount: 0\r\n    radius:\r\n      value: 91.87\r\n      mode: 0\r\n      spread: 0\r\n      speed:\r\n        serializedVersion: 2\r\n        minMaxState: 0\r\n        scalar: 1\r\n        minScalar: 1\r\n        maxCurve:\r\n          serializedVersion: 2\r\n          m_Curve:\r\n          - serializedVersion: 3\r\n            time: 0\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          - serializedVersion: 3\r\n            time: 1\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          m_PreInfinity: 2\r\n          m_PostInfinity: 2\r\n          m_RotationOrder: 4\r\n        minCurve:\r\n          serializedVersion: 2\r\n          m_Curve:\r\n          - serializedVersion: 3\r\n            time: 0\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          - serializedVersion: 3\r\n            time: 1\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          m_PreInfinity: 2\r\n          m_PostInfinity: 2\r\n          m_RotationOrder: 4\r\n    arc:\r\n      value: 360\r\n      mode: 0\r\n      spread: 0\r\n      speed:\r\n        serializedVersion: 2\r\n        minMaxState: 0\r\n        scalar: 1\r\n        minScalar: 1\r\n        maxCurve:\r\n          serializedVersion: 2\r\n          m_Curve:\r\n          - serializedVersion: 3\r\n            time: 0\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          - serializedVersion: 3\r\n            time: 1\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          m_PreInfinity: 2\r\n          m_PostInfinity: 2\r\n          m_RotationOrder: 4\r\n        minCurve:\r\n          serializedVersion: 2\r\n          m_Curve:\r\n          - serializedVersion: 3\r\n            time: 0\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          - serializedVersion: 3\r\n            time: 1\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0.33333334\r\n            outWeight: 0.33333334\r\n          m_PreInfinity: 2\r\n          m_PostInfinity: 2\r\n          m_RotationOrder: 4\r\n  EmissionModule:\r\n    enabled: 1\r\n    serializedVersion: 4\r\n    rateOverTime:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 10\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    rateOverDistance:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    m_BurstCount: 1\r\n    m_Bursts:\r\n    - serializedVersion: 2\r\n      time: 0\r\n      countCurve:\r\n        serializedVersion: 2\r\n        minMaxState: 0\r\n        scalar: 20\r\n        minScalar: 30\r\n        maxCurve:\r\n          serializedVersion: 2\r\n          m_Curve:\r\n          - serializedVersion: 3\r\n            time: 0\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0\r\n            outWeight: 0\r\n          - serializedVersion: 3\r\n            time: 1\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0\r\n            outWeight: 0\r\n          m_PreInfinity: 2\r\n          m_PostInfinity: 2\r\n          m_RotationOrder: 4\r\n        minCurve:\r\n          serializedVersion: 2\r\n          m_Curve:\r\n          - serializedVersion: 3\r\n            time: 0\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0\r\n            outWeight: 0\r\n          - serializedVersion: 3\r\n            time: 1\r\n            value: 1\r\n            inSlope: 0\r\n            outSlope: 0\r\n            tangentMode: 0\r\n            weightedMode: 0\r\n            inWeight: 0\r\n            outWeight: 0\r\n          m_PreInfinity: 2\r\n          m_PostInfinity: 2\r\n          m_RotationOrder: 4\r\n      cycleCount: 1\r\n      repeatInterval: 0.01\r\n      probability: 1\r\n  SizeModule:\r\n    enabled: 1\r\n    curve:\r\n      serializedVersion: 2\r\n      minMaxState: 2\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0.26919556\r\n          inSlope: 1.0225239\r\n          outSlope: 1.0225239\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.26258957\r\n        - serializedVersion: 3\r\n          time: 0.8150442\r\n          value: 1\r\n          inSlope: 0.3232289\r\n          outSlope: 0.3232289\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0.37799072\r\n          inSlope: -5.658089\r\n          outSlope: -5.658089\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.21946071\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0.65564156\r\n          inSlope: 1.3541723\r\n          outSlope: 1.3541723\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.18978094\r\n        - serializedVersion: 3\r\n          time: 0.41721198\r\n          value: 1\r\n          inSlope: 0.09409086\r\n          outSlope: 0.09409086\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.3386915\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0.09263295\r\n          inSlope: -1.4131055\r\n          outSlope: -1.4131055\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.13777275\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    y:\r\n      serializedVersion: 2\r\n      minMaxState: 2\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 1\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 1\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    z:\r\n      serializedVersion: 2\r\n      minMaxState: 2\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 1\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 1\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    separateAxes: 0\r\n  RotationModule:\r\n    enabled: 0\r\n    x:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    y:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    curve:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0.7853982\r\n      minScalar: 0.7853982\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    separateAxes: 0\r\n  ColorModule:\r\n    enabled: 1\r\n    gradient:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      minColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 0.8490566, g: 0.59622663, b: 0.26032397, a: 0}\r\n        key1: {r: 0.9056604, g: 0.8565374, b: 0.089711644, a: 1}\r\n        key2: {r: 0.8490566, g: 0.59622663, b: 0.26032397, a: 1}\r\n        key3: {r: 1, g: 0.9684973, b: 0.9481132, a: 0}\r\n        key4: {r: 1, g: 0.14222062, b: 0.06132078, a: 0}\r\n        key5: {r: 0.98039216, g: 0.082352936, b: 0.87376964, a: 0}\r\n        key6: {r: 0.70659614, g: 0.254902, b: 0.94509804, a: 0}\r\n        key7: {r: 0.16470589, g: 0.29659596, b: 0.8980392, a: 0}\r\n        ctime0: 3855\r\n        ctime1: 27949\r\n        ctime2: 64957\r\n        ctime3: 46260\r\n        ctime4: 32575\r\n        ctime5: 44140\r\n        ctime6: 53777\r\n        ctime7: 65535\r\n        atime0: 0\r\n        atime1: 17926\r\n        atime2: 36237\r\n        atime3: 65535\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 3\r\n        m_NumAlphaKeys: 4\r\n      minGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 0}\r\n        key1: {r: 1, g: 1, b: 0.8820755, a: 1}\r\n        key2: {r: 0.9009434, g: 1, b: 0.93142235, a: 1}\r\n        key3: {r: 1, g: 0.9684973, b: 0.9481132, a: 0}\r\n        key4: {r: 1, g: 0.14222062, b: 0.06132078, a: 0}\r\n        key5: {r: 0.98039216, g: 0.082352936, b: 0.87376964, a: 0}\r\n        key6: {r: 0.70659614, g: 0.254902, b: 0.94509804, a: 0}\r\n        key7: {r: 0.16470589, g: 0.29659596, b: 0.8980392, a: 0}\r\n        ctime0: 5012\r\n        ctime1: 22166\r\n        ctime2: 33539\r\n        ctime3: 46260\r\n        ctime4: 32575\r\n        ctime5: 44140\r\n        ctime6: 53777\r\n        ctime7: 65535\r\n        atime0: 0\r\n        atime1: 4626\r\n        atime2: 47031\r\n        atime3: 65535\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 4\r\n        m_NumAlphaKeys: 4\r\n  UVModule:\r\n    serializedVersion: 2\r\n    enabled: 0\r\n    mode: 0\r\n    timeMode: 0\r\n    fps: 30\r\n    frameOverTime:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      scalar: 0.9999\r\n      minScalar: 0.9999\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 1\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 1\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    startFrame:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    speedRange: {x: 0, y: 1}\r\n    tilesX: 1\r\n    tilesY: 1\r\n    animationType: 0\r\n    rowIndex: 0\r\n    cycles: 1\r\n    uvChannelMask: -1\r\n    rowMode: 1\r\n    sprites:\r\n    - sprite: {fileID: 0}\r\n    flipU: 0\r\n    flipV: 0\r\n  VelocityModule:\r\n    enabled: 0\r\n    x:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    y:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    z:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    orbitalX:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    orbitalY:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    orbitalZ:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    orbitalOffsetX:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    orbitalOffsetY:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    orbitalOffsetZ:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    radial:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    speedModifier:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    inWorldSpace: 0\r\n  InheritVelocityModule:\r\n    enabled: 0\r\n    m_Mode: 0\r\n    m_Curve:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n  LifetimeByEmitterSpeedModule:\r\n    enabled: 0\r\n    m_Curve:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: -0.8\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0.2\r\n          inSlope: -0.8\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    m_Range: {x: 0, y: 1}\r\n  ForceModule:\r\n    enabled: 0\r\n    x:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    y:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    z:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    inWorldSpace: 0\r\n    randomizePerFrame: 0\r\n  ExternalForcesModule:\r\n    serializedVersion: 2\r\n    enabled: 0\r\n    multiplierCurve:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    influenceFilter: 0\r\n    influenceMask:\r\n      serializedVersion: 2\r\n      m_Bits: 4294967295\r\n    influenceList: []\r\n  ClampVelocityModule:\r\n    enabled: 1\r\n    x:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    y:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    z:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    magnitude:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    separateAxis: 0\r\n    inWorldSpace: 0\r\n    multiplyDragByParticleSize: 1\r\n    multiplyDragByParticleVelocity: 1\r\n    dampen: 0.15\r\n    drag:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n  NoiseModule:\r\n    enabled: 1\r\n    strength:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    strengthY:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    strengthZ:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    separateAxes: 0\r\n    frequency: 0.5\r\n    damping: 1\r\n    octaves: 1\r\n    octaveMultiplier: 0.5\r\n    octaveScale: 2\r\n    quality: 1\r\n    scrollSpeed:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    remap:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: -1\r\n          inSlope: 0\r\n          outSlope: 2\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 2\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    remapY:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: -1\r\n          inSlope: 0\r\n          outSlope: 2\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 2\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    remapZ:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: -1\r\n          inSlope: 0\r\n          outSlope: 2\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 2\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    remapEnabled: 0\r\n    positionAmount:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    rotationAmount:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    sizeAmount:\r\n      serializedVersion: 2\r\n      minMaxState: 3\r\n      scalar: 2\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n  SizeBySpeedModule:\r\n    enabled: 0\r\n    curve:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 1\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 1\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    y:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 1\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 1\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    z:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 1\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 1\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    range: {x: 0, y: 1}\r\n    separateAxes: 0\r\n  RotationBySpeedModule:\r\n    enabled: 0\r\n    x:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    y:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    curve:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0.7853982\r\n      minScalar: 0.7853982\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    separateAxes: 0\r\n    range: {x: 0, y: 1}\r\n  ColorBySpeedModule:\r\n    enabled: 0\r\n    gradient:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      minColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n      minGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n    range: {x: 0, y: 1}\r\n  CollisionModule:\r\n    enabled: 0\r\n    serializedVersion: 4\r\n    type: 0\r\n    collisionMode: 0\r\n    colliderForce: 0\r\n    multiplyColliderForceByParticleSize: 0\r\n    multiplyColliderForceByParticleSpeed: 0\r\n    multiplyColliderForceByCollisionAngle: 1\r\n    m_Planes: []\r\n    m_Dampen:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    m_Bounce:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    m_EnergyLossOnCollision:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    minKillSpeed: 0\r\n    maxKillSpeed: 10000\r\n    radiusScale: 1\r\n    collidesWith:\r\n      serializedVersion: 2\r\n      m_Bits: 4294967295\r\n    maxCollisionShapes: 256\r\n    quality: 0\r\n    voxelSize: 0.5\r\n    collisionMessages: 0\r\n    collidesWithDynamic: 1\r\n    interiorCollisions: 0\r\n  TriggerModule:\r\n    enabled: 0\r\n    serializedVersion: 2\r\n    inside: 1\r\n    outside: 0\r\n    enter: 0\r\n    exit: 0\r\n    colliderQueryMode: 0\r\n    radiusScale: 1\r\n    primitives: []\r\n  SubModule:\r\n    serializedVersion: 2\r\n    enabled: 0\r\n    subEmitters:\r\n    - serializedVersion: 3\r\n      emitter: {fileID: 0}\r\n      type: 0\r\n      properties: 0\r\n      emitProbability: 1\r\n  LightsModule:\r\n    enabled: 0\r\n    ratio: 0\r\n    light: {fileID: 0}\r\n    randomDistribution: 1\r\n    color: 1\r\n    range: 1\r\n    intensity: 1\r\n    rangeCurve:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    intensityCurve:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    maxLights: 20\r\n  TrailModule:\r\n    enabled: 0\r\n    mode: 0\r\n    ratio: 1\r\n    lifetime:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0.3\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    minVertexDistance: 0\r\n    textureMode: 0\r\n    textureScale: {x: 1, y: 1}\r\n    ribbonCount: 1\r\n    shadowBias: 0.5\r\n    worldSpace: 0\r\n    dieWithParticles: 1\r\n    sizeAffectsWidth: 1\r\n    sizeAffectsLifetime: 1\r\n    inheritParticleColor: 1\r\n    generateLightingData: 0\r\n    splitSubEmitterRibbons: 0\r\n    attachRibbonsToTransform: 0\r\n    colorOverLifetime:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      minColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 0.9684973, b: 0.9481132, a: 0}\r\n        key2: {r: 1, g: 0.9684973, b: 0.9481132, a: 0}\r\n        key3: {r: 1, g: 0.9684973, b: 0.9481132, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 5012\r\n        ctime1: 64186\r\n        ctime2: 46260\r\n        ctime3: 46260\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 2506\r\n        atime1: 65535\r\n        atime2: 65535\r\n        atime3: 65535\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: 0\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n      minGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n    widthOverTrail:\r\n      serializedVersion: 2\r\n      minMaxState: 1\r\n      scalar: 1\r\n      minScalar: 1\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0.6005516\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0.490345\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 1\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    colorOverTrail:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      minColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n      minGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n  CustomDataModule:\r\n    enabled: 0\r\n    mode0: 0\r\n    vectorComponentCount0: 4\r\n    color0:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      minColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n      minGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n    colorLabel0: Color\r\n    vector0_0:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    vectorLabel0_0: X\r\n    vector0_1:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    vectorLabel0_1: Y\r\n    vector0_2:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    vectorLabel0_2: Z\r\n    vector0_3:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    vectorLabel0_3: W\r\n    mode1: 0\r\n    vectorComponentCount1: 4\r\n    color1:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      minColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxColor: {r: 1, g: 1, b: 1, a: 1}\r\n      maxGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n      minGradient:\r\n        serializedVersion: 2\r\n        key0: {r: 1, g: 1, b: 1, a: 1}\r\n        key1: {r: 1, g: 1, b: 1, a: 1}\r\n        key2: {r: 0, g: 0, b: 0, a: 0}\r\n        key3: {r: 0, g: 0, b: 0, a: 0}\r\n        key4: {r: 0, g: 0, b: 0, a: 0}\r\n        key5: {r: 0, g: 0, b: 0, a: 0}\r\n        key6: {r: 0, g: 0, b: 0, a: 0}\r\n        key7: {r: 0, g: 0, b: 0, a: 0}\r\n        ctime0: 0\r\n        ctime1: 65535\r\n        ctime2: 0\r\n        ctime3: 0\r\n        ctime4: 0\r\n        ctime5: 0\r\n        ctime6: 0\r\n        ctime7: 0\r\n        atime0: 0\r\n        atime1: 65535\r\n        atime2: 0\r\n        atime3: 0\r\n        atime4: 0\r\n        atime5: 0\r\n        atime6: 0\r\n        atime7: 0\r\n        m_Mode: 0\r\n        m_ColorSpace: -1\r\n        m_NumColorKeys: 2\r\n        m_NumAlphaKeys: 2\r\n    colorLabel1: Color\r\n    vector1_0:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    vectorLabel1_0: X\r\n    vector1_1:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    vectorLabel1_1: Y\r\n    vector1_2:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    vectorLabel1_2: Z\r\n    vector1_3:\r\n      serializedVersion: 2\r\n      minMaxState: 0\r\n      scalar: 0\r\n      minScalar: 0\r\n      maxCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n      minCurve:\r\n        serializedVersion: 2\r\n        m_Curve:\r\n        - serializedVersion: 3\r\n          time: 0\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        - serializedVersion: 3\r\n          time: 1\r\n          value: 0\r\n          inSlope: 0\r\n          outSlope: 0\r\n          tangentMode: 0\r\n          weightedMode: 0\r\n          inWeight: 0.33333334\r\n          outWeight: 0.33333334\r\n        m_PreInfinity: 2\r\n        m_PostInfinity: 2\r\n        m_RotationOrder: 4\r\n    vectorLabel1_3: W\r\n",
+  "seed": 152617750,
+  "frames": [
+    {
+      "time": 0.0833333358168602,
+      "fixedTimeStep": false,
+      "actualStartDelay": 0,
+      "count": 10,
+      "particles": [
+        {
+          "seed": 1666492235,
+          "lifetime": 0.4456038773059845,
+          "remainingLifetime": 0.44533833861351013,
+          "age": 0.00026553869247436523,
+          "normalizedAge": 0.0005959075060673058,
+          "position": {
+            "x": -44.889312744140625,
+            "y": -9.29594612121582,
+            "z": 76.01310729980469
+          },
+          "velocity": {
+            "x": -571.4114379882812,
+            "y": -118.58784484863281,
+            "z": 967.58203125
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 141.9043731689453
+          },
+          "currentSize3D": {
+            "x": 12.239850997924805,
+            "y": 26.630342483520508,
+            "z": 0.3436322510242462
+          },
+          "startSize": 35.619041442871094,
+          "currentSize": 12.239850997924805,
+          "bakedSize": {
+            "x": 12.128898620605469,
+            "y": 12.46941089630127
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 106,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 232,
+            "g": 196,
+            "b": 60,
+            "a": 1
+          }
+        },
+        {
+          "seed": 1775080318,
+          "lifetime": 0.5334495306015015,
+          "remainingLifetime": 0.5331839919090271,
+          "age": 0.00026553869247436523,
+          "normalizedAge": 0.000497776607517153,
+          "position": {
+            "x": -55.24263381958008,
+            "y": 13.62893295288086,
+            "z": 55.48577880859375
+          },
+          "velocity": {
+            "x": -920.4541015625,
+            "y": 226.82667541503906,
+            "z": 924.490234375
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 155.95655822753906
+          },
+          "currentSize3D": {
+            "x": 31.388763427734375,
+            "y": 47.843528747558594,
+            "z": 0.6415682435035706
+          },
+          "startSize": 48.92505645751953,
+          "currentSize": 31.388763427734375,
+          "bakedSize": {
+            "x": 36.274288177490234,
+            "y": 45.92983627319336
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 134,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 244,
+            "g": 227,
+            "b": 107,
+            "a": 1
+          }
+        },
+        {
+          "seed": 1343794318,
+          "lifetime": 0.4724899232387543,
+          "remainingLifetime": 0.4722243845462799,
+          "age": 0.00026553869247436523,
+          "normalizedAge": 0.0005619986332021654,
+          "position": {
+            "x": 29.51833724975586,
+            "y": 62.81998062133789,
+            "z": -56.29076385498047
+          },
+          "velocity": {
+            "x": 363.7353515625,
+            "y": 773.8358764648438,
+            "z": -693.628173828125
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 25.205568313598633
+          },
+          "currentSize3D": {
+            "x": 13.02927017211914,
+            "y": 21.08026885986328,
+            "z": 0.37621378898620605
+          },
+          "startSize": 34.63262176513672,
+          "currentSize": 13.02927017211914,
+          "bakedSize": {
+            "x": 0,
+            "y": 12.329361915588379
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 165,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 237,
+            "g": 209,
+            "b": 110,
+            "a": 2
+          }
+        },
+        {
+          "seed": 1450142842,
+          "lifetime": 0.31667035818099976,
+          "remainingLifetime": 0.3164048194885254,
+          "age": 0.00026553869247436523,
+          "normalizedAge": 0.0008385334513150156,
+          "position": {
+            "x": 45.17304992675781,
+            "y": -19.518632888793945,
+            "z": 43.69215393066406
+          },
+          "velocity": {
+            "x": 435.9740295410156,
+            "y": -188.64418029785156,
+            "z": 421.6842346191406
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 163.90670776367188
+          },
+          "currentSize3D": {
+            "x": 37.21883010864258,
+            "y": 45.44070053100586,
+            "z": 0.5938345193862915
+          },
+          "startSize": 62.67542266845703,
+          "currentSize": 37.21883010864258,
+          "bakedSize": {
+            "x": 30.601667404174805,
+            "y": 120.5716781616211
+          },
+          "startColor": {
+            "r": 253,
+            "g": 255,
+            "b": 9,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 237,
+            "g": 212,
+            "b": 6,
+            "a": 2
+          }
+        },
+        {
+          "seed": 1522302701,
+          "lifetime": 0.5860118865966797,
+          "remainingLifetime": 0.5857463479042053,
+          "age": 0.00026553869247436523,
+          "normalizedAge": 0.0004531285085249692,
+          "position": {
+            "x": 41.60453414916992,
+            "y": 35.49144744873047,
+            "z": 44.781028747558594
+          },
+          "velocity": {
+            "x": 620.3400268554688,
+            "y": 528.9302978515625,
+            "z": 667.7105712890625
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 187.50938415527344
+          },
+          "currentSize3D": {
+            "x": 17.964881896972656,
+            "y": 25.609514236450195,
+            "z": 0.34885141253471375
+          },
+          "startSize": 51.497230529785156,
+          "currentSize": 17.964881896972656,
+          "bakedSize": {
+            "x": 22.883039474487305,
+            "y": 40.094688415527344
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 120,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 225,
+            "g": 176,
+            "b": 52,
+            "a": 0
+          }
+        },
+        {
+          "seed": 3715820328,
+          "lifetime": 0.7518394589424133,
+          "remainingLifetime": 0.751573920249939,
+          "age": 0.00026553869247436523,
+          "normalizedAge": 0.00035318537265993655,
+          "position": {
+            "x": 25.159425735473633,
+            "y": 3.9173598289489746,
+            "z": 62.71418380737305
+          },
+          "velocity": {
+            "x": 444.96337890625,
+            "y": 69.01494598388672,
+            "z": 1109.1563720703125
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 132.4285888671875
+          },
+          "currentSize3D": {
+            "x": 31.039844512939453,
+            "y": 30.372819900512695,
+            "z": 0.5321100950241089
+          },
+          "startSize": 58.333499908447266,
+          "currentSize": 31.039844512939453,
+          "bakedSize": {
+            "x": 36.07419204711914,
+            "y": 57.793312072753906
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 208,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 230,
+            "g": 187,
+            "b": 105,
+            "a": 0
+          }
+        },
+        {
+          "seed": 2186676263,
+          "lifetime": 0.6585254669189453,
+          "remainingLifetime": 0.6582598686218262,
+          "age": 0.0002655982971191406,
+          "normalizedAge": 0.0004033227451145649,
+          "position": {
+            "x": 12.992230415344238,
+            "y": 88.01912689208984,
+            "z": -1.556126356124878
+          },
+          "velocity": {
+            "x": 90.22457122802734,
+            "y": 610.952392578125,
+            "z": -10.804619789123535
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 142.54283142089844
+          },
+          "currentSize3D": {
+            "x": 35.56025314331055,
+            "y": 31.454408645629883,
+            "z": 0.573070764541626
+          },
+          "startSize": 62.0521125793457,
+          "currentSize": 35.56025314331055,
+          "bakedSize": {
+            "x": 7.965073585510254,
+            "y": 16.924022674560547
+          },
+          "startColor": {
+            "r": 253,
+            "g": 255,
+            "b": 25,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 237,
+            "g": 211,
+            "b": 17,
+            "a": 1
+          }
+        },
+        {
+          "seed": 3321551701,
+          "lifetime": 0.5312602519989014,
+          "remainingLifetime": 0.530994713306427,
+          "age": 0.00026553869247436523,
+          "normalizedAge": 0.0004998279036954045,
+          "position": {
+            "x": 38.110774993896484,
+            "y": 21.631738662719727,
+            "z": 48.955360412597656
+          },
+          "velocity": {
+            "x": 420.87744140625,
+            "y": 238.62879943847656,
+            "z": 540.6334838867188
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 14.376737594604492
+          },
+          "currentSize3D": {
+            "x": 13.385356903076172,
+            "y": 16.729459762573242,
+            "z": 0.30853337049484253
+          },
+          "startSize": 43.38382339477539,
+          "currentSize": 13.385356903076172,
+          "bakedSize": {
+            "x": 13.347655296325684,
+            "y": 16.729171752929688
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 150,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 228,
+            "g": 185,
+            "b": 74,
+            "a": 1
+          }
+        },
+        {
+          "seed": 304482177,
+          "lifetime": 0.782361626625061,
+          "remainingLifetime": 0.7820960283279419,
+          "age": 0.0002655982971191406,
+          "normalizedAge": 0.0003394827654119581,
+          "position": {
+            "x": -57.50987243652344,
+            "y": 47.42302322387695,
+            "z": -14.428479194641113
+          },
+          "velocity": {
+            "x": -506.3343811035156,
+            "y": 417.2778015136719,
+            "z": -127.03893280029297
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 144.13479614257812
+          },
+          "currentSize3D": {
+            "x": 40.095767974853516,
+            "y": 49.62745666503906,
+            "z": 0.6436046361923218
+          },
+          "startSize": 62.29875564575195,
+          "currentSize": 40.095767974853516,
+          "bakedSize": {
+            "x": 0,
+            "y": 3.3436429500579834
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 207,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 223,
+            "g": 167,
+            "b": 76,
+            "a": 0
+          }
+        },
+        {
+          "seed": 2250113935,
+          "lifetime": 0.7503534555435181,
+          "remainingLifetime": 0.7500878572463989,
+          "age": 0.0002655982971191406,
+          "normalizedAge": 0.00035396424937061965,
+          "position": {
+            "x": -16.91655158996582,
+            "y": 51.468387603759766,
+            "z": 28.91054916381836
+          },
+          "velocity": {
+            "x": -292.90130615234375,
+            "y": 890.9088134765625,
+            "z": 500.599609375
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 132.0261993408203
+          },
+          "currentSize3D": {
+            "x": 38.2652587890625,
+            "y": 30.933250427246094,
+            "z": 0.5514214038848877
+          },
+          "startSize": 69.39385986328125,
+          "currentSize": 38.2652587890625,
+          "bakedSize": {
+            "x": 0,
+            "y": 74.057861328125
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 227,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 236,
+            "g": 205,
+            "b": 145,
+            "a": 1
+          }
+        }
+      ],
+      "bakedMeshVertices": [],
+      "bakedUV": []
+    },
+    {
+      "time": 0.20000000298023224,
+      "fixedTimeStep": false,
+      "actualStartDelay": 0,
+      "count": 10,
+      "particles": [
+        {
+          "seed": 1666492235,
+          "lifetime": 0.4456038773059845,
+          "remainingLifetime": 0.3286716639995575,
+          "age": 0.116932213306427,
+          "normalizedAge": 0.2624129056930542,
+          "position": {
+            "x": -94.7713851928711,
+            "y": -25.464672088623047,
+            "z": 160.37062072753906
+          },
+          "velocity": {
+            "x": -323.4912109375,
+            "y": -152.6807403564453,
+            "z": 548.3143920898438
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 141.9043731689453
+          },
+          "currentSize3D": {
+            "x": 22.289203643798828,
+            "y": 48.49480056762695,
+            "z": 0.6257665157318115
+          },
+          "startSize": 35.619041442871094,
+          "currentSize": 22.289203643798828,
+          "bakedSize": {
+            "x": 7.887880802154541,
+            "y": 30.398805618286133
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 106,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 237,
+            "g": 217,
+            "b": 51,
+            "a": 249
+          }
+        },
+        {
+          "seed": 1775080318,
+          "lifetime": 0.5334495306015015,
+          "remainingLifetime": 0.4165172874927521,
+          "age": 0.11693224310874939,
+          "normalizedAge": 0.21920019388198853,
+          "position": {
+            "x": -135.51223754882812,
+            "y": 27.599624633789062,
+            "z": 136.15072631835938
+          },
+          "velocity": {
+            "x": -521.4425659179688,
+            "y": 42.92662048339844,
+            "z": 523.5136108398438
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 155.95655822753906
+          },
+          "currentSize3D": {
+            "x": 43.420257568359375,
+            "y": 66.18223571777344,
+            "z": 0.8874850869178772
+          },
+          "startSize": 48.92505645751953,
+          "currentSize": 43.420257568359375,
+          "bakedSize": {
+            "x": 54.87803268432617,
+            "y": 74.16571044921875
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 134,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 245,
+            "g": 235,
+            "b": 98,
+            "a": 241
+          }
+        },
+        {
+          "seed": 1343794318,
+          "lifetime": 0.4724899232387543,
+          "remainingLifetime": 0.35555770993232727,
+          "age": 0.116932213306427,
+          "normalizedAge": 0.2474808543920517,
+          "position": {
+            "x": 61.254547119140625,
+            "y": 124.4477310180664,
+            "z": -116.76847076416016
+          },
+          "velocity": {
+            "x": 206.01849365234375,
+            "y": 353.1149597167969,
+            "z": -393.0768127441406
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 25.205568313598633
+          },
+          "currentSize3D": {
+            "x": 22.279638290405273,
+            "y": 36.04658889770508,
+            "z": 0.6433136463165283
+          },
+          "startSize": 34.63262176513672,
+          "currentSize": 22.279638290405273,
+          "bakedSize": {
+            "x": 12.401118278503418,
+            "y": 50.575050354003906
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 165,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 240,
+            "g": 224,
+            "b": 97,
+            "a": 244
+          }
+        },
+        {
+          "seed": 1450142842,
+          "lifetime": 0.31667035818099976,
+          "remainingLifetime": 0.19973814487457275,
+          "age": 0.116932213306427,
+          "normalizedAge": 0.36925530433654785,
+          "position": {
+            "x": 83.19850158691406,
+            "y": -41.734432220458984,
+            "z": 80.47607421875
+          },
+          "velocity": {
+            "x": 247.1435089111328,
+            "y": -192.77809143066406,
+            "z": 239.01893615722656
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 163.90670776367188
+          },
+          "currentSize3D": {
+            "x": 58.7748908996582,
+            "y": 71.75862884521484,
+            "z": 0.9377661943435669
+          },
+          "startSize": 62.67542266845703,
+          "currentSize": 58.7748908996582,
+          "bakedSize": {
+            "x": 45.623069763183594,
+            "y": 137.3162841796875
+          },
+          "startColor": {
+            "r": 253,
+            "g": 255,
+            "b": 9,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 239,
+            "g": 235,
+            "b": 5,
+            "a": 255
+          }
+        },
+        {
+          "seed": 1522302701,
+          "lifetime": 0.5860118865966797,
+          "remainingLifetime": 0.4690796434879303,
+          "age": 0.11693224310874939,
+          "normalizedAge": 0.19953903555870056,
+          "position": {
+            "x": 95.6689453125,
+            "y": 75.7936019897461,
+            "z": 103.0242691040039
+          },
+          "velocity": {
+            "x": 351.6708984375,
+            "y": 214.19717407226562,
+            "z": 378.2749938964844
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 187.50938415527344
+          },
+          "currentSize3D": {
+            "x": 29.142955780029297,
+            "y": 41.54421615600586,
+            "z": 0.5659130811691284
+          },
+          "startSize": 51.497230529785156,
+          "currentSize": 29.142955780029297,
+          "bakedSize": {
+            "x": 8.532060623168945,
+            "y": 21.504356384277344
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 120,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 229,
+            "g": 195,
+            "b": 44,
+            "a": 202
+          }
+        },
+        {
+          "seed": 3715820328,
+          "lifetime": 0.7518394589424133,
+          "remainingLifetime": 0.6349072456359863,
+          "age": 0.116932213306427,
+          "normalizedAge": 0.15552817285060883,
+          "position": {
+            "x": 63.97801208496094,
+            "y": 4.098911285400391,
+            "z": 159.42422485351562
+          },
+          "velocity": {
+            "x": 252.019775390625,
+            "y": -46.340911865234375,
+            "z": 628.469482421875
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 132.4285888671875
+          },
+          "currentSize3D": {
+            "x": 41.54290771484375,
+            "y": 40.65018081665039,
+            "z": 0.7121620774269104
+          },
+          "startSize": 58.333499908447266,
+          "currentSize": 41.54290771484375,
+          "bakedSize": {
+            "x": 33.56522750854492,
+            "y": 61.38227462768555
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 208,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 232,
+            "g": 198,
+            "b": 97,
+            "a": 182
+          }
+        },
+        {
+          "seed": 2186676263,
+          "lifetime": 0.6585254669189453,
+          "remainingLifetime": 0.5415932536125183,
+          "age": 0.116932213306427,
+          "normalizedAge": 0.17756672203540802,
+          "position": {
+            "x": 20.824857711791992,
+            "y": 135.48960876464844,
+            "z": -2.48467755317688
+          },
+          "velocity": {
+            "x": 51.34608459472656,
+            "y": 260.8637390136719,
+            "z": -6.195552825927734
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 142.54283142089844
+          },
+          "currentSize3D": {
+            "x": 48.26054382324219,
+            "y": 42.68830490112305,
+            "z": 0.7777421474456787
+          },
+          "startSize": 62.0521125793457,
+          "currentSize": 48.26054382324219,
+          "bakedSize": {
+            "x": 3.69836163520813,
+            "y": 38.757144927978516
+          },
+          "startColor": {
+            "r": 253,
+            "g": 255,
+            "b": 25,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 238,
+            "g": 220,
+            "b": 15,
+            "a": 217
+          }
+        },
+        {
+          "seed": 3321551701,
+          "lifetime": 0.5312602519989014,
+          "remainingLifetime": 0.414328008890152,
+          "age": 0.11693224310874939,
+          "normalizedAge": 0.22010350227355957,
+          "position": {
+            "x": 74.82301330566406,
+            "y": 36.615928649902344,
+            "z": 96.0882797241211
+          },
+          "velocity": {
+            "x": 238.54519653320312,
+            "y": 49.753055572509766,
+            "z": 306.54638671875
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 14.376737594604492
+          },
+          "currentSize3D": {
+            "x": 23.69118309020996,
+            "y": 29.61001968383789,
+            "z": 0.5460833311080933
+          },
+          "startSize": 43.38382339477539,
+          "currentSize": 23.69118309020996,
+          "bakedSize": {
+            "x": 23.783870697021484,
+            "y": 29.726619720458984
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 150,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 232,
+            "g": 204,
+            "b": 63,
+            "a": 221
+          }
+        },
+        {
+          "seed": 304482177,
+          "lifetime": 0.782361626625061,
+          "remainingLifetime": 0.665429413318634,
+          "age": 0.116932213306427,
+          "normalizedAge": 0.149460569024086,
+          "position": {
+            "x": -101.68416595458984,
+            "y": 77.90914916992188,
+            "z": -25.45184898376465
+          },
+          "velocity": {
+            "x": -286.9957580566406,
+            "y": 151.44677734375,
+            "z": -72.30460357666016
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 144.13479614257812
+          },
+          "currentSize3D": {
+            "x": 51.3023796081543,
+            "y": 63.49813461303711,
+            "z": 0.8234896063804626
+          },
+          "startSize": 62.29875564575195,
+          "currentSize": 51.3023796081543,
+          "bakedSize": {
+            "x": 42.326499938964844,
+            "y": 57.071075439453125
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 207,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 225,
+            "g": 181,
+            "b": 68,
+            "a": 156
+          }
+        },
+        {
+          "seed": 2250113935,
+          "lifetime": 0.7503534555435181,
+          "remainingLifetime": 0.6334211826324463,
+          "age": 0.11693227291107178,
+          "normalizedAge": 0.15583625435829163,
+          "position": {
+            "x": -42.472713470458984,
+            "y": 123.35993194580078,
+            "z": 72.52682495117188
+          },
+          "velocity": {
+            "x": -165.90492248535156,
+            "y": 419.2026062011719,
+            "z": 283.8569030761719
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 132.0261993408203
+          },
+          "currentSize3D": {
+            "x": 50.85538101196289,
+            "y": 41.11097717285156,
+            "z": 0.7328513264656067
+          },
+          "startSize": 69.39385986328125,
+          "currentSize": 50.85538101196289,
+          "bakedSize": {
+            "x": 11.18334674835205,
+            "y": 14.586413383483887
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 227,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 238,
+            "g": 213,
+            "b": 136,
+            "a": 201
+          }
+        }
+      ],
+      "bakedMeshVertices": [],
+      "bakedUV": []
+    },
+    {
+      "time": 0.5,
+      "fixedTimeStep": false,
+      "actualStartDelay": 0,
+      "count": 9,
+      "particles": [
+        {
+          "seed": 1666492235,
+          "lifetime": 0.4456038773059845,
+          "remainingLifetime": 0.02867147885262966,
+          "age": 0.4169324040412903,
+          "normalizedAge": 0.9356570243835449,
+          "position": {
+            "x": -144.76290893554688,
+            "y": -77.78742218017578,
+            "z": 245.1698455810547
+          },
+          "velocity": {
+            "x": -75.37042999267578,
+            "y": -187.38540649414062,
+            "z": 127.43404388427734
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 141.9043731689453
+          },
+          "currentSize3D": {
+            "x": 21.82147216796875,
+            "y": 47.47715377807617,
+            "z": 0.6126350164413452
+          },
+          "startSize": 35.619041442871094,
+          "currentSize": 21.82147216796875,
+          "bakedSize": {
+            "x": 12.713321685791016,
+            "y": 69.16328430175781
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 106,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 233,
+            "g": 196,
+            "b": 57,
+            "a": 46
+          }
+        },
+        {
+          "seed": 1775080318,
+          "lifetime": 0.5334495306015015,
+          "remainingLifetime": 0.1165173351764679,
+          "age": 0.41693219542503357,
+          "normalizedAge": 0.7815775871276855,
+          "position": {
+            "x": -216.13087463378906,
+            "y": 5.481625556945801,
+            "z": 217.13002014160156
+          },
+          "velocity": {
+            "x": -121.27748107910156,
+            "y": -141.70028686523438,
+            "z": 121.55951690673828
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 155.95655822753906
+          },
+          "currentSize3D": {
+            "x": 25.60465431213379,
+            "y": 39.02724838256836,
+            "z": 0.5233443975448608
+          },
+          "startSize": 48.92505645751953,
+          "currentSize": 25.60465431213379,
+          "bakedSize": {
+            "x": 28.267589569091797,
+            "y": 40.93174362182617
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 134,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 245,
+            "g": 228,
+            "b": 99,
+            "a": 178
+          }
+        },
+        {
+          "seed": 1343794318,
+          "lifetime": 0.4724899232387543,
+          "remainingLifetime": 0.05555792525410652,
+          "age": 0.41693198680877686,
+          "normalizedAge": 0.8824145793914795,
+          "position": {
+            "x": 93.11907196044922,
+            "y": 150.32455444335938,
+            "z": -177.64175415039062
+          },
+          "velocity": {
+            "x": 48.09210968017578,
+            "y": -69.67790222167969,
+            "z": -91.37798309326172
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 25.205568313598633
+          },
+          "currentSize3D": {
+            "x": 25.653541564941406,
+            "y": 41.50528335571289,
+            "z": 0.7407334446907043
+          },
+          "startSize": 34.63262176513672,
+          "currentSize": 25.653541564941406,
+          "bakedSize": {
+            "x": 16.704761505126953,
+            "y": 31.974767684936523
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 165,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 238,
+            "g": 210,
+            "b": 103,
+            "a": 89
+          }
+        },
+        {
+          "seed": 2250113935,
+          "lifetime": 0.7503534555435181,
+          "remainingLifetime": 0.33342117071151733,
+          "age": 0.41693228483200073,
+          "normalizedAge": 0.5556478500366211,
+          "position": {
+            "x": -68.2150650024414,
+            "y": 159.43283081054688,
+            "z": 116.45106506347656
+          },
+          "velocity": {
+            "x": -38.436363220214844,
+            "y": -54.07754898071289,
+            "z": 66.35746765136719
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 132.0261993408203
+          },
+          "currentSize3D": {
+            "x": 62.0897102355957,
+            "y": 50.19269561767578,
+            "z": 0.8947435617446899
+          },
+          "startSize": 69.39385986328125,
+          "currentSize": 62.0897102355957,
+          "bakedSize": {
+            "x": 8.180961608886719,
+            "y": 165.58067321777344
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 227,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 232,
+            "g": 229,
+            "b": 123,
+            "a": 254
+          }
+        },
+        {
+          "seed": 1522302701,
+          "lifetime": 0.5860118865966797,
+          "remainingLifetime": 0.16907952725887299,
+          "age": 0.4169323444366455,
+          "normalizedAge": 0.7114742398262024,
+          "position": {
+            "x": 150.00845336914062,
+            "y": 80.19295501708984,
+            "z": 161.5254669189453
+          },
+          "velocity": {
+            "x": 82.23780822753906,
+            "y": -102.09064483642578,
+            "z": 88.20718383789062
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 187.50938415527344
+          },
+          "currentSize3D": {
+            "x": 45.91840744018555,
+            "y": 65.45816040039062,
+            "z": 0.8916674852371216
+          },
+          "startSize": 51.497230529785156,
+          "currentSize": 45.91840744018555,
+          "bakedSize": {
+            "x": 58.59105682373047,
+            "y": 83.75869750976562
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 120,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 230,
+            "g": 199,
+            "b": 42,
+            "a": 186
+          }
+        },
+        {
+          "seed": 3715820328,
+          "lifetime": 0.7518394589424133,
+          "remainingLifetime": 0.33490753173828125,
+          "age": 0.4169319272041321,
+          "normalizedAge": 0.5545491576194763,
+          "position": {
+            "x": 102.9349594116211,
+            "y": -31.799619674682617,
+            "z": 256.6476135253906
+          },
+          "velocity": {
+            "x": 58.671024322509766,
+            "y": -162.57791137695312,
+            "z": 145.93606567382812
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 132.4285888671875
+          },
+          "currentSize3D": {
+            "x": 52.02578353881836,
+            "y": 50.90779113769531,
+            "z": 0.8918680548667908
+          },
+          "startSize": 58.333499908447266,
+          "currentSize": 52.02578353881836,
+          "bakedSize": {
+            "x": 12.906515121459961,
+            "y": 17.755077362060547
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 208,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 230,
+            "g": 220,
+            "b": 83,
+            "a": 254
+          }
+        },
+        {
+          "seed": 2186676263,
+          "lifetime": 0.6585254669189453,
+          "remainingLifetime": 0.24159327149391174,
+          "age": 0.41693219542503357,
+          "normalizedAge": 0.6331299543380737,
+          "position": {
+            "x": 28.888591766357422,
+            "y": 147.1267852783203,
+            "z": -3.4812333583831787
+          },
+          "velocity": {
+            "x": 11.83027172088623,
+            "y": -91.17829895019531,
+            "z": -1.3161486387252808
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 142.54283142089844
+          },
+          "currentSize3D": {
+            "x": 50.922054290771484,
+            "y": 45.04251480102539,
+            "z": 0.8206337094306946
+          },
+          "startSize": 62.0521125793457,
+          "currentSize": 50.922054290771484,
+          "bakedSize": {
+            "x": 34.20940017700195,
+            "y": 114.92112731933594
+          },
+          "startColor": {
+            "r": 253,
+            "g": 255,
+            "b": 25,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 235,
+            "g": 226,
+            "b": 15,
+            "a": 235
+          }
+        },
+        {
+          "seed": 3321551701,
+          "lifetime": 0.5312602519989014,
+          "remainingLifetime": 0.11432822048664093,
+          "age": 0.41693204641342163,
+          "normalizedAge": 0.7847981452941895,
+          "position": {
+            "x": 111.69482421875,
+            "y": 15.55698013305664,
+            "z": 143.50108337402344
+          },
+          "velocity": {
+            "x": 55.858333587646484,
+            "y": -140.33987426757812,
+            "z": 71.63249206542969
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 14.376737594604492
+          },
+          "currentSize3D": {
+            "x": 40.77165985107422,
+            "y": 50.957759857177734,
+            "z": 0.9397894144058228
+          },
+          "startSize": 43.38382339477539,
+          "currentSize": 40.77165985107422,
+          "bakedSize": {
+            "x": 40.66110610961914,
+            "y": 50.94692611694336
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 150,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 231,
+            "g": 198,
+            "b": 65,
+            "a": 145
+          }
+        },
+        {
+          "seed": 304482177,
+          "lifetime": 0.782361626625061,
+          "remainingLifetime": 0.3654293715953827,
+          "age": 0.41693225502967834,
+          "normalizedAge": 0.5329149961471558,
+          "position": {
+            "x": -146.061279296875,
+            "y": 72.56671905517578,
+            "z": -36.67041778564453
+          },
+          "velocity": {
+            "x": -67.41879272460938,
+            "y": -116.60604095458984,
+            "z": -16.795074462890625
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 144.13479614257812
+          },
+          "currentSize3D": {
+            "x": 58.32263946533203,
+            "y": 72.1872787475586,
+            "z": 0.9361766576766968
+          },
+          "startSize": 62.29875564575195,
+          "currentSize": 58.32263946533203,
+          "bakedSize": {
+            "x": 139.76658630371094,
+            "y": 140.1416473388672
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 207,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 229,
+            "g": 213,
+            "b": 50,
+            "a": 255
+          }
+        }
+      ],
+      "bakedMeshVertices": [],
+      "bakedUV": []
+    },
+    {
+      "time": 0.6000000238418579,
+      "fixedTimeStep": false,
+      "actualStartDelay": 0,
+      "count": 7,
+      "particles": [
+        {
+          "seed": 304482177,
+          "lifetime": 0.782361626625061,
+          "remainingLifetime": 0.26542940735816956,
+          "age": 0.5169322490692139,
+          "normalizedAge": 0.6607331037521362,
+          "position": {
+            "x": -151.2917022705078,
+            "y": 59.112144470214844,
+            "z": -38.02288818359375
+          },
+          "velocity": {
+            "x": -41.572731018066406,
+            "y": -148.2168426513672,
+            "z": -10.111723899841309
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 144.13479614257812
+          },
+          "currentSize3D": {
+            "x": 46.9868278503418,
+            "y": 58.15667724609375,
+            "z": 0.7542177438735962
+          },
+          "startSize": 62.29875564575195,
+          "currentSize": 46.9868278503418,
+          "bakedSize": {
+            "x": 63.426883697509766,
+            "y": 68.94548797607422
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 207,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 229,
+            "g": 200,
+            "b": 58,
+            "a": 203
+          }
+        },
+        {
+          "seed": 1775080318,
+          "lifetime": 0.5334495306015015,
+          "remainingLifetime": 0.01651751808822155,
+          "age": 0.5169320106506348,
+          "normalizedAge": 0.9690364003181458,
+          "position": {
+            "x": -225.5409393310547,
+            "y": -9.980894088745117,
+            "z": 226.58010864257812
+          },
+          "velocity": {
+            "x": -74.68096923828125,
+            "y": -163.23587036132812,
+            "z": 74.76470184326172
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 155.95655822753906
+          },
+          "currentSize3D": {
+            "x": 7.582314968109131,
+            "y": 11.55715274810791,
+            "z": 0.15497815608978271
+          },
+          "startSize": 48.92505645751953,
+          "currentSize": 7.582314968109131,
+          "bakedSize": {
+            "x": 8.767518997192383,
+            "y": 10.12471866607666
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 134,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 244,
+            "g": 222,
+            "b": 102,
+            "a": 25
+          }
+        },
+        {
+          "seed": 3321551701,
+          "lifetime": 0.5312602519989014,
+          "remainingLifetime": 0.014328294433653355,
+          "age": 0.51693195104599,
+          "normalizedAge": 0.973029613494873,
+          "position": {
+            "x": 116.02140045166016,
+            "y": 0.23489820957183838,
+            "z": 149.0608367919922
+          },
+          "velocity": {
+            "x": 34.45690155029297,
+            "y": -162.64865112304688,
+            "z": 44.131317138671875
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 14.376737594604492
+          },
+          "currentSize3D": {
+            "x": 21.1171932220459,
+            "y": 26.392963409423828,
+            "z": 0.4867527186870575
+          },
+          "startSize": 43.38382339477539,
+          "currentSize": 21.1171932220459,
+          "bakedSize": {
+            "x": 21.102439880371094,
+            "y": 26.292083740234375
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 150,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 228,
+            "g": 183,
+            "b": 71,
+            "a": 18
+          }
+        },
+        {
+          "seed": 2250113935,
+          "lifetime": 0.7503534555435181,
+          "remainingLifetime": 0.23342110216617584,
+          "age": 0.5169323682785034,
+          "normalizedAge": 0.6889184713363647,
+          "position": {
+            "x": -71.18121337890625,
+            "y": 150.80032348632812,
+            "z": 121.61737823486328
+          },
+          "velocity": {
+            "x": -23.81835174560547,
+            "y": -109.62459564208984,
+            "z": 40.89614486694336
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 132.0261993408203
+          },
+          "currentSize3D": {
+            "x": 52.84884262084961,
+            "y": 42.72247314453125,
+            "z": 0.7615780830383301
+          },
+          "startSize": 69.39385986328125,
+          "currentSize": 52.84884262084961,
+          "bakedSize": {
+            "x": 26.60140609741211,
+            "y": 186.7344512939453
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 227,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 239,
+            "g": 219,
+            "b": 128,
+            "a": 217
+          }
+        },
+        {
+          "seed": 1522302701,
+          "lifetime": 0.5860118865966797,
+          "remainingLifetime": 0.0690794587135315,
+          "age": 0.5169324278831482,
+          "normalizedAge": 0.882119357585907,
+          "position": {
+            "x": 156.45974731445312,
+            "y": 67.78276062011719,
+            "z": 168.43258666992188
+          },
+          "velocity": {
+            "x": 50.34122085571289,
+            "y": -138.83169555664062,
+            "z": 54.056888580322266
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 187.50938415527344
+          },
+          "currentSize3D": {
+            "x": 40.41182327270508,
+            "y": 57.60834884643555,
+            "z": 0.7847378253936768
+          },
+          "startSize": 51.497230529785156,
+          "currentSize": 40.41182327270508,
+          "bakedSize": {
+            "x": 41.65373992919922,
+            "y": 49.71074676513672
+          },
+          "startColor": {
+            "r": 254,
+            "g": 255,
+            "b": 120,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 226,
+            "g": 184,
+            "b": 47,
+            "a": 76
+          }
+        },
+        {
+          "seed": 3715820328,
+          "lifetime": 0.7518394589424133,
+          "remainingLifetime": 0.23490765690803528,
+          "age": 0.5169317722320557,
+          "normalizedAge": 0.6875560283660889,
+          "position": {
+            "x": 107.49403381347656,
+            "y": -48.80894470214844,
+            "z": 267.9997863769531
+          },
+          "velocity": {
+            "x": 36.0928955078125,
+            "y": -176.4437713623047,
+            "z": 89.71639251708984
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 132.4285888671875
+          },
+          "currentSize3D": {
+            "x": 45.230743408203125,
+            "y": 44.25876998901367,
+            "z": 0.7753819823265076
+          },
+          "startSize": 58.333499908447266,
+          "currentSize": 45.230743408203125,
+          "bakedSize": {
+            "x": 8.949478149414062,
+            "y": 81.95218658447266
+          },
+          "startColor": {
+            "r": 255,
+            "g": 255,
+            "b": 208,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 234,
+            "g": 208,
+            "b": 90,
+            "a": 204
+          }
+        },
+        {
+          "seed": 2186676263,
+          "lifetime": 0.6585254669189453,
+          "remainingLifetime": 0.14159296452999115,
+          "age": 0.516932487487793,
+          "normalizedAge": 0.784984827041626,
+          "position": {
+            "x": 29.89931297302246,
+            "y": 135.5373077392578,
+            "z": -3.603877544403076
+          },
+          "velocity": {
+            "x": 6.845290184020996,
+            "y": -132.10499572753906,
+            "z": -0.7113460302352905
+          },
+          "rotation3D": {
+            "x": 0,
+            "y": 0,
+            "z": 142.54283142089844
+          },
+          "currentSize3D": {
+            "x": 37.4420051574707,
+            "y": 33.118892669677734,
+            "z": 0.6033961176872253
+          },
+          "startSize": 62.0521125793457,
+          "currentSize": 37.4420051574707,
+          "bakedSize": {
+            "x": 17.647611618041992,
+            "y": 42.941402435302734
+          },
+          "startColor": {
+            "r": 253,
+            "g": 255,
+            "b": 25,
+            "a": 255
+          },
+          "currentColor": {
+            "r": 239,
+            "g": 216,
+            "b": 15,
+            "a": 163
+          }
+        }
+      ],
+      "bakedMeshVertices": [],
+      "bakedUV": []
+    }
+  ]
+}

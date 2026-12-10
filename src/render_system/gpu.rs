@@ -214,10 +214,10 @@ impl Gpu {
             let vbo=match gl.create_buffer(){Ok(v)=>v,Err(e)=>{gl.delete_vertex_array(vao);return Err(e);}};
             let ebo=match gl.create_buffer(){Ok(v)=>v,Err(e)=>{gl.delete_buffer(vbo);gl.delete_vertex_array(vao);return Err(e);}};
             gl.bind_vertex_array(Some(vao));gl.bind_buffer(glow::ARRAY_BUFFER,Some(vbo));gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER,Some(ebo));
-            let vertex_bytes:Vec<u8>=draw.vertices.iter().flat_map(|v|v.position.into_iter().chain(v.uv).chain(v.color).chain(v.normal).chain(v.tangent)).flat_map(f32::to_ne_bytes).collect();
+            let vertex_bytes:Vec<u8>=draw.vertices.iter().flat_map(|v|v.position.into_iter().chain(v.uv).chain(v.color).chain(v.normal).chain(v.tangent).chain(v.uv2)).flat_map(f32::to_ne_bytes).collect();
             let index_bytes:Vec<u8>=draw.indices.iter().flat_map(|i|i.to_ne_bytes()).collect();
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER,&vertex_bytes,glow::STATIC_DRAW);gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER,&index_bytes,glow::STATIC_DRAW);
-            for (slot,count,offset) in [(0,3,0),(1,2,12),(2,4,20),(3,3,36),(4,4,48)]{gl.enable_vertex_attrib_array(slot);gl.vertex_attrib_pointer_f32(slot,count,glow::FLOAT,false,64,offset);}
+            for (slot,count,offset) in [(0,3,0),(1,2,12),(2,4,20),(3,3,36),(4,4,48),(5,2,64)]{gl.enable_vertex_attrib_array(slot);gl.vertex_attrib_pointer_f32(slot,count,glow::FLOAT,false,72,offset);}
             self.meshes.insert(key,CachedMesh{vertices:draw.vertices.clone(),indices:draw.indices.clone(),vao,vbo,ebo});
             Ok(vao)
         }

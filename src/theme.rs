@@ -1,6 +1,7 @@
 use eframe::egui::{self, Color32, RichText, Stroke};
 
 pub(crate) const BLUE: Color32 = Color32::from_rgb(0, 127, 255);
+pub(crate) const UNITY_PREVIEW_BACKGROUND: [u8;3] = [0x22,0x3b,0x54];
 
 pub(crate) fn menu_no_wrap(ui: &mut egui::Ui) {
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
@@ -142,7 +143,8 @@ pub(crate) fn image_scale_selector(ui: &mut egui::Ui, fit: &mut bool) -> bool {
 }
 
 pub fn background_selector(ui: &mut egui::Ui, preference: &mut String) {
-    selector_inner(ui, preference, true, [("", "棋盘格"), ("gray", "灰色"), ("custom", "自定义")]);
+    // Keep the persisted gray key so existing preferences select the new preset.
+    selector_inner(ui, preference, true, [("", "棋盘格"), ("gray", "Unity"), ("custom", "自定义")]);
 }
 
 /// Filled toolbar actions use the same height and text padding as theme tabs.

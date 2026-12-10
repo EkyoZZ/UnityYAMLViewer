@@ -100,7 +100,7 @@ pub(crate) fn bake(component: &str, catalog: &HashMap<String,PathBuf>, cancelled
         if gpu_vertices>1_000_000 {return Err("Spine GPU geometry exceeds 1,000,000 vertices".into());}
         if let Some(&slot)=page_slots.get(path).filter(|slot|**slot!=usize::MAX) {
             if mesh.vertices.len()!=mesh.uvs.len() || mesh.indices.iter().any(|i|*i as usize>=mesh.vertices.len()) {return Err("Invalid Spine GPU geometry".into());}
-            let vertices=mesh.vertices.iter().zip(&mesh.uvs).map(|(p,uv)|crate::render_system::scene::Vertex{position:[p[0],p[1],0.0],uv:*uv,color:[c.r,c.g,c.b,c.a],normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect::<Vec<_>>();
+            let vertices=mesh.vertices.iter().zip(&mesh.uvs).map(|(p,uv)|crate::render_system::scene::Vertex{uv2:[0.0;2],position:[p[0],p[1],0.0],uv:*uv,color:[c.r,c.g,c.b,c.a],normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect::<Vec<_>>();
             gpu.push(GpuPart{path:path.clone(),slot,vertices:Arc::from(vertices),indices:Arc::from(mesh.indices.iter().map(|i|*i as u32).collect::<Vec<_>>())});
         }else{gpu_valid=false;}
         let byte=|v:f32|(v.clamp(0.0,1.0)*255.0).round() as u8;
@@ -273,7 +273,7 @@ impl Preview {
                 if mesh.blend_mode!=spine38::BlendMode::Normal || mesh.dark_color.r!=0.0 || mesh.dark_color.g!=0.0 || mesh.dark_color.b!=0.0 {return Err("Spine special blend / two-color tint uses ordinary preview".into());}
                 let pointer=mesh.attachment_renderer_object.ok_or("Missing Spine atlas page")?;let path=unsafe {&*pointer.cast::<PathBuf>()};
                 let slot=*page_slots.get(path).filter(|slot|**slot!=usize::MAX).ok_or("Spine atlas material mapping unavailable or ambiguous")?;let c=mesh.color;
-                let vertices=mesh.vertices.iter().zip(&mesh.uvs).map(|(p,uv)|crate::render_system::scene::Vertex{position:[p[0],p[1],0.0],uv:*uv,color:[c.r,c.g,c.b,c.a],normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect::<Vec<_>>();
+                let vertices=mesh.vertices.iter().zip(&mesh.uvs).map(|(p,uv)|crate::render_system::scene::Vertex{uv2:[0.0;2],position:[p[0],p[1],0.0],uv:*uv,color:[c.r,c.g,c.b,c.a],normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect::<Vec<_>>();
                 parts.push(GpuPart{path:path.clone(),slot,vertices:Arc::from(vertices),indices:Arc::from(mesh.indices.iter().map(|i|*i as u32).collect::<Vec<_>>())});
             }
             let paths=parts.iter().map(|p|p.path.clone()).collect::<Vec<_>>();
@@ -543,7 +543,7 @@ impl Preview {
                 let Some((material,texture))=self.gpu_resources.get(path) else {supported=false;break;};
                 if mesh.vertices.len()!=mesh.uvs.len() || mesh.indices.iter().any(|i|*i as usize>=mesh.vertices.len()) {supported=false;break;}
                 let c=mesh.color;let color=if material.state.source==crate::render_system::scene::BlendFactor::One {[c.r*c.a,c.g*c.a,c.b*c.a,c.a]}else{[c.r,c.g,c.b,c.a]};
-                let vertices=mesh.vertices.iter().zip(&mesh.uvs).map(|(p,uv)|crate::render_system::scene::Vertex{position:[p[0],p[1],0.0],uv:*uv,color,normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect::<Vec<_>>();
+                let vertices=mesh.vertices.iter().zip(&mesh.uvs).map(|(p,uv)|crate::render_system::scene::Vertex{uv2:[0.0;2],position:[p[0],p[1],0.0],uv:*uv,color,normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect::<Vec<_>>();
                 draws.push(crate::render_system::scene::Draw{strict_shader:false,component:Arc::from("spine-preview"),vertices:Arc::from(vertices),indices:Arc::from(mesh.indices.iter().map(|i|*i as u32).collect::<Vec<_>>()),object_to_world:[[1.0,0.0,0.0,0.0],[0.0,1.0,0.0,0.0],[0.0,0.0,1.0,0.0],[0.0,0.0,0.0,1.0]],material:material.clone(),main_texture:texture.clone()});
             }
             let fallback = !supported || draws.is_empty();

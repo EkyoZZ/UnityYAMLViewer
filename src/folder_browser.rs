@@ -1,4 +1,4 @@
-use std::{path::{Path, PathBuf}, sync::mpsc};
+use std::{path::{Path, PathBuf}, sync::{mpsc,Arc,atomic::{AtomicBool,Ordering}}};
 use eframe::egui;
 use crate::localization::tr;
 
@@ -8,6 +8,74 @@ pub struct FolderBrowser {
     saved: Vec<SavedRoot>,
     save_error: Option<String>,
     locate_root: Option<PathBuf>,
+    filter:String,
+    rows:Vec<Row>,
+    rows_valid:bool,
+    rows_filter:String,
+    pending_routes:Vec<Vec<usize>>,
+    index:Option<IndexJob>,
+    indexed:Option<Vec<IndexedFile>>,
+    scan_errors:usize,
+}
+
+#[derive(Clone)]
+enum Row{Node{route:Vec<usize>,depth:usize},Status{depth:usize,text:String},File{root:usize,path:PathBuf,label:String}}
+struct IndexedFile{root:usize,path:PathBuf,name:String,label:String}
+struct IndexJob{cancel:Arc<AtomicBool>,receiver:mpsc::Receiver<(Vec<IndexedFile>,usize)>}
+impl Drop for IndexJob{fn drop(&mut self){self.cancel.store(true,Ordering::Relaxed);}}
+
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]
+    fn filename_filter_matches_substrings_unicode_terms_and_restores_tree(){
+        assert!(filename_matches("board_item_create_effect.prefab","create effect"));
+        assert!(filename_matches("蝴蝶粒子特效.prefab","蝴蝶 特效"));
+        assert!(!filename_matches("蝴蝶粒子特效.prefab","蝴粒效"));
+        assert!(!filename_matches("board_item_create_effect.prefab","boat"));
+        assert!(filename_matches("chessactor_boat_01_water_effect.prefab","boat"));
+        assert!(!filename_matches("board_item_create_effect.prefab","water"));
+        let mut root=Node::new(PathBuf::from("Effect"),true);root.expanded=Some(true);
+        root.children=Some(vec![Node::new(PathBuf::from("Effect/a.prefab"),false),Node::new(PathBuf::from("Effect/b.meta"),false)]);
+        root.ignored="*.meta".into();
+        let mut browser=FolderBrowser{roots:vec![root],..Default::default()};
+        let ctx=egui::Context::default();browser.prepare_rows(&ctx);assert_eq!(browser.rows.len(),2);
+        browser.indexed=Some(vec![
+            IndexedFile{root:0,path:"Effect/sub/water.prefab".into(),name:"water.prefab".into(),label:"sub/water.prefab".into()},
+            IndexedFile{root:0,path:"Effect/board_item.prefab".into(),name:"board_item.prefab".into(),label:"board_item.prefab".into()},
+            IndexedFile{root:0,path:"Effect/chessactor_boat.prefab".into(),name:"chessactor_boat.prefab".into(),label:"chessactor_boat.prefab".into()},
+        ]);
+        browser.filter="WATER".into();browser.prepare_rows(&ctx);
+        assert!(matches!(&browser.rows[1],Row::File{label,..} if label=="sub/water.prefab"));
+        browser.filter="boat".into();browser.prepare_rows(&ctx);assert_eq!(browser.rows.len(),2);
+        assert!(matches!(&browser.rows[1],Row::File{label,..} if label=="chessactor_boat.prefab"));
+        browser.filter.clear();browser.prepare_rows(&ctx);
+        assert!(matches!(&browser.rows[1],Row::Node{route,..} if route.as_slice()==[0,0]));
+        assert_eq!(browser.roots[0].expanded,Some(true));
+        assert_eq!(browser.roots[0].children.as_ref().unwrap().len(),2);
+    }
+    #[test]
+    fn large_directory_reuses_cached_rows_between_frames(){
+        let mut root=Node::new(PathBuf::from("Effect"),true);
+        root.children=Some((0..20000).map(|i|Node::new(PathBuf::from(format!("Effect/{i}.prefab")),false)).collect());
+        let mut browser=FolderBrowser{roots:vec![root],..Default::default()};
+        let ctx=egui::Context::default();browser.prepare_rows(&ctx);assert_eq!(browser.rows.len(),20001);
+        let pointer=browser.rows.as_ptr();browser.prepare_rows(&ctx);assert_eq!(browser.rows.as_ptr(),pointer);
+        browser.roots[0].expanded=Some(false);browser.rows_valid=false;browser.prepare_rows(&ctx);assert_eq!(browser.rows.len(),1);
+    }
+    #[test]
+    fn virtual_list_does_not_expand_the_directory_panel(){
+        let mut root=Node::new(PathBuf::from("Effect"),true);
+        root.children=Some((0..100).map(|i|Node::new(PathBuf::from(format!("Effect/very_long_particle_filename_for_panel_width_regression_{i}.prefab")),false)).collect());
+        let mut browser=FolderBrowser{roots:vec![root],saved:vec![SavedRoot{path:"Effect".into(),ignored:String::new()}],..Default::default()};
+        let ctx=egui::Context::default();let mut width=Some(230.);
+        ctx.global_style_mut(|style|{style.visuals.widgets.inactive.bg_stroke=egui::Stroke::new(1.,egui::Color32::GRAY);style.visuals.selection.stroke=egui::Stroke::new(1.,egui::Color32::WHITE);});
+        for _ in 0..100{
+            let input=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1000.,700.))),..Default::default()};
+            let _=crate::egui_compat::run_headless(&ctx,input,|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{browser.show(ui,None,&mut width);});});
+        }
+        assert!(width.unwrap()<=235.,"Directory panel unexpectedly widened to {width:?}");
+    }
 }
 
 #[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -28,80 +96,67 @@ struct Node {
     pending: Option<mpsc::Receiver<Result<Vec<Node>, String>>>,
     error: Option<String>,
     ignored: String,
+    expanded:Option<bool>,
+}
+
+fn filename_matches(name:&str,query:&str)->bool{
+    query.split_whitespace().all(|word|name.contains(word))
+}
+fn rules(text:&str)->Vec<String>{text.split([';',',','\n']).map(str::trim).filter(|v|!v.is_empty()).map(str::to_lowercase).collect()}
+fn ignored_file(path:&Path,ignored:&[String])->bool{let name=path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();ignored.iter().any(|rule|wildcard_matches(rule,&name))}
+fn node_at<'a>(roots:&'a mut [Node],route:&[usize])->Option<&'a mut Node>{let (&first,tail)=route.split_first()?;let node=roots.get_mut(first)?;if tail.is_empty(){Some(node)}else{node_at(node.children.as_mut()?,tail)}}
+fn flatten(node:&mut Node,route:&mut Vec<usize>,depth:usize,ignored:&[String],ctx:&egui::Context,rows:&mut Vec<Row>,pending:&mut Vec<Vec<usize>>){
+    if !node.directory&&ignored_file(&node.path,ignored){return;}
+    rows.push(Row::Node{route:route.clone(),depth});
+    if !node.directory||!node.expanded.unwrap_or(depth==0){return;}
+    node.poll(ctx);
+    if node.pending.is_some(){pending.push(route.clone());}
+    if let Some(children)=&mut node.children{
+        if children.is_empty(){rows.push(Row::Status{depth:depth+1,text:tr("空目录").into()});}
+        for (index,child) in children.iter_mut().enumerate(){route.push(index);flatten(child,route,depth+1,ignored,ctx,rows,pending);route.pop();}
+    }else{rows.push(Row::Status{depth:depth+1,text:if node.error.is_some(){tr("目录扫描失败")}else{tr("正在扫描目录…")}.into()});}
 }
 
 impl Node {
+    fn poll(&mut self,ctx:&egui::Context)->bool{
+        let mut changed=false;
+        if let Some(receiver)=&self.pending{
+            match receiver.try_recv(){
+                Ok(result)=>{self.pending=None;changed=true;match result{Ok(children)=>self.children=Some(children),Err(error)=>self.error=Some(error)}},
+                Err(mpsc::TryRecvError::Disconnected)=>{self.pending=None;self.error=Some(tr("目录扫描失败").into());changed=true;},
+                Err(mpsc::TryRecvError::Empty)=>{},
+            }
+        }
+        if self.children.is_none()&&self.pending.is_none()&&self.error.is_none(){
+            let (sender,receiver)=mpsc::channel();self.pending=Some(receiver);let path=self.path.clone();let ctx=ctx.clone();
+            std::thread::spawn(move||{let _=sender.send(read_directory(&path));ctx.request_repaint();});
+        }
+        changed
+    }
     fn new(path: PathBuf, directory: bool) -> Self {
-        Self { path, directory, children: None, pending: None, error: None, ignored: String::new() }
+        Self { path, directory, children: None, pending: None, error: None, ignored: String::new(),expanded:None }
     }
 
-    fn show(&mut self, ui: &mut egui::Ui, active: Option<&Path>, open: &mut Option<PathBuf>, root: bool, ignored: &[String], locate: bool) -> bool {
-        let name = self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy().into_owned();
-        let icon_size = ui.text_style_height(&egui::TextStyle::Button);
-        let settings_width = if root { icon_size + ui.spacing().item_spacing.x } else { 0.0 };
-        if !self.directory {
-            if ui.selectable_label(active == Some(self.path.as_path()), name)
-                .on_hover_text(self.path.display().to_string()).clicked() {
-                *open = Some(self.path.clone());
-            }
-            return false;
-        }
-        let title: egui::WidgetText = name.into();
-        let title = title.into_galley(ui, Some(egui::TextWrapMode::Truncate),
-            (ui.available_width() - ui.spacing().indent - ui.spacing().button_padding.x * 2.0 - settings_width).max(0.0),
-            egui::TextStyle::Button);
-        let root_background = root.then(|| (ui.painter().add(egui::Shape::Noop), ui.available_rect_before_wrap()));
-        let response = egui::CollapsingHeader::new(title).id_salt(&self.path).default_open(root).open(locate.then_some(true)).show(ui, |ui| {
-            let line_top = ui.cursor().top();
-            if let Some(receiver) = &self.pending {
-                match receiver.try_recv() {
-                    Ok(result) => {
-                        self.pending = None;
-                        match result {
-                            Ok(children) => self.children = Some(children),
-                            Err(error) => self.error = Some(error),
-                        }
-                    }
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        self.pending = None;
-                        self.error = Some(tr("目录扫描失败").into());
-                    }
-                    Err(mpsc::TryRecvError::Empty) => {}
-                }
-            }
-            if self.children.is_none() && self.pending.is_none() && self.error.is_none() {
-                let path = self.path.clone();
-                let context = ui.ctx().clone();
-                let (sender, receiver) = mpsc::channel();
-                self.pending = Some(receiver);
-                std::thread::spawn(move || {
-                    let _ = sender.send(read_directory(&path));
-                    context.request_repaint();
-                });
-            }
-            if let Some(error) = &self.error {
-                ui.label(tr("目录扫描失败")).on_hover_text(error);
-            } else if let Some(children) = &mut self.children {
-                if children.is_empty() { ui.label(tr("空目录")); }
-                for child in children {
-                    let hidden = !child.directory && child.path.file_name().is_some_and(|name| {
-                        let name = name.to_string_lossy().to_lowercase();
-                        ignored.iter().any(|pattern| wildcard_matches(pattern, &name))
-                    });
-                    if !hidden { child.show(ui, active, open, false, ignored, false); }
-                }
-            } else { ui.spinner(); }
-            paint_hierarchy_line(ui, line_top);
-        }).header_response.on_hover_text(self.path.display().to_string());
-        if locate { response.scroll_to_me(Some(egui::Align::Center)); }
-        if let Some((shape, bounds)) = root_background {
-            let row = egui::Rect::from_min_max(
-                egui::pos2(bounds.left(), response.rect.top()),
-                egui::pos2(bounds.right(), response.rect.bottom()));
-            let color = if ui.visuals().dark_mode {
-                egui::Color32::from_white_alpha(14)
-            } else { egui::Color32::from_black_alpha(12) };
-            ui.painter().set(shape, egui::Shape::rect_filled(row, 3.0, color));
+    fn show_row(&mut self,ui:&mut egui::Ui,active:Option<&Path>,open:&mut Option<PathBuf>,depth:usize,height:f32,filtering:bool)->(bool,bool){
+        let root=depth==0;
+        let icon_size=ui.text_style_height(&egui::TextStyle::Button);
+        let settings_width=if root{icon_size+ui.spacing().item_spacing.x}else{0.};
+        let name=self.path.file_name().unwrap_or(self.path.as_os_str()).to_string_lossy();
+        let mut changed=false;
+        let root_background=root.then(||(ui.painter().add(egui::Shape::Noop),ui.available_rect_before_wrap()));
+        let response=ui.horizontal(|ui|{
+            ui.spacing_mut().item_spacing.x=2.;
+            if self.directory{
+                let expanded=self.expanded.get_or_insert(root);
+                if ui.add_enabled(!filtering,egui::Button::new(if *expanded||filtering{"▼"}else{"▶"}).frame(false).min_size(egui::vec2(14.,height))).clicked(){*expanded=!*expanded;changed=true;}
+            }else if depth>1{ui.add_space(16.);}
+            let response=ui.add_sized([(ui.available_width()-settings_width).max(1.),height],egui::Button::selectable(active==Some(self.path.as_path()),"").left_text(name.into_owned()).wrap_mode(egui::TextWrapMode::Truncate));
+            if response.clicked(){if self.directory{if !filtering{let expanded=self.expanded.get_or_insert(root);*expanded=!*expanded;changed=true;}}else{*open=Some(self.path.clone());}}
+            response.on_hover_text(self.path.display().to_string())
+        }).inner;
+        if let Some((shape,bounds))=root_background{
+            let row=egui::Rect::from_min_max(egui::pos2(bounds.left(),response.rect.top()),egui::pos2(bounds.right(),response.rect.bottom()));
+            ui.painter().set(shape,egui::Shape::rect_filled(row,3.,if ui.visuals().dark_mode{egui::Color32::from_white_alpha(14)}else{egui::Color32::from_black_alpha(12)}));
         }
         let mut remove = false;
         if root {
@@ -129,7 +184,7 @@ impl Node {
                 }
             });
         }
-        remove
+        (remove,changed)
     }
 
     fn settings_ui(&mut self, ui: &mut egui::Ui) -> bool {
@@ -145,20 +200,6 @@ impl Node {
                 if remove { ui.close(); }
                 remove
     }
-}
-
-fn paint_hierarchy_line(ui: &egui::Ui, top: f32) {
-    let clip = ui.clip_rect();
-    let scale = ui.ctx().pixels_per_point();
-    let x = ((ui.min_rect().left() - ui.spacing().indent * 0.5) * scale).round() / scale;
-    let top = (top.max(clip.top()) * scale).ceil() / scale;
-    let bottom = ((ui.min_rect().bottom() - 2.0).min(clip.bottom()) * scale).floor() / scale;
-    if bottom <= top || x + 1.0 / scale < clip.left() || x > clip.right() { return; }
-    // Bound geometry before tessellation: a large directory can be hundreds of thousands
-    // of logical pixels tall. A one-physical-pixel filled strip avoids thin-line AA jitter.
-    ui.painter().rect_filled(
-        egui::Rect::from_min_max(egui::pos2(x, top), egui::pos2(x + 1.0 / scale, bottom)),
-        0.0, ui.visuals().widgets.noninteractive.bg_stroke.color);
 }
 
 // Wildcard matching with backtracking to the most recent star.
@@ -207,6 +248,40 @@ fn read_directory(path: &Path) -> Result<Vec<Node>, String> {
 }
 
 impl FolderBrowser {
+    fn invalidate_rows(&mut self){self.rows_valid=false;self.pending_routes.clear();self.index=None;self.indexed=None;self.scan_errors=0;}
+    fn prepare_rows(&mut self,ctx:&egui::Context){
+        for route in std::mem::take(&mut self.pending_routes){if let Some(node)=node_at(&mut self.roots,&route){if node.poll(ctx){self.rows_valid=false;}if node.pending.is_some(){self.pending_routes.push(route);}}}
+        if !self.filter.trim().is_empty()&&self.indexed.is_none()&&self.index.is_none(){
+            let roots:Vec<_>=self.roots.iter().map(|root|(root.path.clone(),rules(&root.ignored))).collect();let (sender,receiver)=mpsc::channel();let cancel=Arc::new(AtomicBool::new(false));let worker_cancel=cancel.clone();let ctx=ctx.clone();
+            self.index=Some(IndexJob{cancel,receiver});
+            std::thread::spawn(move||{
+                let mut files=Vec::new();let mut errors=0;
+                for (root,(path,ignored)) in roots.into_iter().enumerate(){let mut stack=vec![path.clone()];while let Some(directory)=stack.pop(){
+                    if worker_cancel.load(Ordering::Relaxed){return;}
+                    match read_directory(&directory){Ok(children)=>for node in children{if worker_cancel.load(Ordering::Relaxed){return;}if node.directory{stack.push(node.path);}else if !ignored_file(&node.path,&ignored){let label=node.path.strip_prefix(&path).unwrap_or(&node.path).display().to_string();let name=node.path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();files.push(IndexedFile{root,path:node.path,name,label});}},Err(_)=>errors+=1}
+                }}
+                files.sort_by_cached_key(|file|(file.root,file.label.to_lowercase()));
+                if !worker_cancel.load(Ordering::Relaxed){let _=sender.send((files,errors));ctx.request_repaint();}
+            });
+        }
+        if let Some(job)=&self.index{match job.receiver.try_recv(){Ok((files,errors))=>{self.indexed=Some(files);self.scan_errors=errors;self.index=None;self.rows_valid=false;},Err(mpsc::TryRecvError::Disconnected)=>{self.index=None;self.indexed=Some(Vec::new());self.scan_errors+=1;self.rows_valid=false;},Err(mpsc::TryRecvError::Empty)=>{}}}
+        if self.rows_filter!=self.filter{self.rows_valid=false;}
+        if self.rows_valid{return;}
+        self.rows.clear();self.rows_filter=self.filter.clone();
+        if self.filter.trim().is_empty(){
+            self.pending_routes.clear();
+            for (index,root) in self.roots.iter_mut().enumerate(){let ignored=rules(&root.ignored);flatten(root,&mut vec![index],0,&ignored,ctx,&mut self.rows,&mut self.pending_routes);}
+        }else if let Some(files)=&self.indexed{
+            let query=self.filter.to_lowercase();let mut last_root=None;
+            for file in files.iter().filter(|file|filename_matches(&file.name,&query)){
+                if last_root!=Some(file.root){self.rows.push(Row::Node{route:vec![file.root],depth:0});last_root=Some(file.root);}
+                self.rows.push(Row::File{root:file.root,path:file.path.clone(),label:file.label.clone()});
+            }
+            if self.rows.is_empty(){self.rows.push(Row::Status{depth:0,text:tr("没有匹配的文件").into()});}
+            if self.scan_errors>0{self.rows.push(Row::Status{depth:0,text:tr("部分目录无法读取，请刷新重试").into()});}
+        }else{self.rows.push(Row::Status{depth:0,text:tr("正在扫描目录…").into()});}
+        self.rows_valid=true;
+    }
     pub fn load() -> Self {
         let saved = config_path().and_then(|path| std::fs::read(path).ok())
             .and_then(|bytes| serde_json::from_slice::<Vec<SavedRoot>>(&bytes).ok()).unwrap_or_default();
@@ -235,6 +310,7 @@ impl FolderBrowser {
             std::fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
             Ok(())
         })();
+        self.invalidate_rows();
         self.saved = current;
         self.save_error = result.err();
     }
@@ -247,6 +323,7 @@ impl FolderBrowser {
             self.roots.push(Node::new(path.clone(), true));
             self.persist_if_changed();
         }
+        self.filter.clear();self.rows_valid=false;
         self.locate_root = Some(path.clone());
         path
     }
@@ -292,6 +369,7 @@ impl FolderBrowser {
                     response
                 };
                 if refresh.on_hover_text(tr("刷新目录")).clicked() {
+                    self.invalidate_rows();
                     for root in &mut self.roots {
                         root.children = None;
                         root.pending = None;
@@ -299,22 +377,48 @@ impl FolderBrowser {
                     }
                 }
             });
-            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
-            // Bound the viewport even when deep indentation or long file names
-            // exceed a narrow panel; content must not widen the panel itself.
-            egui::ScrollArea::both().id_salt("folder_tree_scroll").auto_shrink([false, false])
-                .min_scrolled_width(0.0)
-                .max_height(ui.available_height()).show(ui, |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                ui.visuals_mut().indent_has_left_vline = false;
-                for (index, root) in self.roots.iter_mut().enumerate() {
-                    let ignored: Vec<String> = root.ignored.split([';', ',', '\n']).map(str::trim)
-                        .filter(|rule| !rule.is_empty()).map(str::to_lowercase).collect();
-                    let mut selected_file = None;
-                    let locate = locate_root.as_ref() == Some(&root.path);
-                    if root.show(ui, active, &mut selected_file, true, &ignored, locate) { remove = Some(index); }
-                    if let Some(path) = selected_file { open = Some((path, root.path.clone())); }
-                }
+            let width=ui.available_width();let input_id=ui.id().with("directory_filter");
+            let frame=egui::Frame::NONE.fill(ui.visuals().extreme_bg_color)
+                .stroke(if ui.memory(|m|m.has_focus(input_id)){ui.visuals().selection.stroke}else{ui.visuals().widgets.inactive.bg_stroke})
+                .corner_radius(ui.visuals().widgets.inactive.corner_radius).inner_margin(egui::Margin::symmetric(4,2));
+            let inner_width=(width-8.-frame.stroke.width*2.).max(1.);
+            frame.show(ui,|ui|{ui.set_width(inner_width);ui.spacing_mut().item_spacing.x=1.;ui.horizontal(|ui|{
+                let input=ui.add(egui::TextEdit::singleline(&mut self.filter).id(input_id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).hint_text(tr("关键词查找")).desired_width((inner_width-19.).max(1.)));
+                let clear=ui.add_enabled(!self.filter.is_empty(),egui::Button::new("").frame(false).min_size(egui::vec2(18.,18.)));
+                crate::icons::paint(ui,crate::icons::Icon::Close,clear.rect.shrink(3.),ui.visuals().text_color());
+                if clear.on_hover_text(tr("清除当前搜索")).clicked(){self.filter.clear();input.request_focus();}
+            });});
+            let filtering=!self.filter.trim().is_empty();let changed=self.rows_filter!=self.filter;
+            if let Some(path)=&locate_root{if let Some(root)=self.roots.iter_mut().find(|root|&root.path==path){root.expanded=Some(true);self.rows_valid=false;}}
+            self.prepare_rows(ctx);
+            ui.spacing_mut().scroll=egui::style::ScrollStyle::solid();
+            let height=ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Button)+ui.spacing().button_padding.y*2.);
+            let locate=locate_root.as_ref().and_then(|path|self.roots.iter().position(|root|&root.path==path))
+                .and_then(|index|self.rows.iter().position(|row|matches!(row,Row::Node{route,..} if route.as_slice()==[index])));
+            let mut scroll=egui::ScrollArea::both().id_salt(("folder_tree_scroll",filtering)).auto_shrink([false,false]).min_scrolled_width(0.).max_height(ui.available_height());
+            if let Some(row)=locate{scroll=scroll.vertical_scroll_offset(row as f32*(height+ui.spacing().item_spacing.y));}
+            else if filtering&&changed{scroll=scroll.vertical_scroll_offset(0.);}
+            let viewport_width=ui.available_width();
+            scroll.show_rows(ui,height,self.rows.len(),|ui,range|{
+                // Horizontal scrolling gives its content an unbounded width.
+                // Full-row buttons must use the viewport, not that content width.
+                ui.set_width(viewport_width.min(ui.clip_rect().width()));
+                ui.style_mut().wrap_mode=Some(egui::TextWrapMode::Truncate);
+                for index in range{match self.rows[index].clone(){
+                    Row::Node{route,depth}=>{
+                        let root=route[0];let root_path=self.roots[root].path.clone();
+                        if let Some(node)=node_at(&mut self.roots,&route){
+                            let id=node.path.clone();let mut selected_file=None;
+                            let (removed,toggled)=ui.push_id(&id,|ui|ui.horizontal(|ui|{if depth>1{ui.add_space((depth-1) as f32*ui.spacing().indent);}node.show_row(ui,active,&mut selected_file,depth,height,filtering)}).inner).inner;
+                            if removed{remove=Some(root);}if toggled{self.rows_valid=false;}
+                            if let Some(path)=selected_file{open=Some((path,root_path));}
+                        }
+                    },
+                    Row::File{root,path,label}=>{ui.push_id(&path,|ui|{ui.horizontal(|ui|{
+                        if ui.add_sized([ui.available_width().max(1.),height],egui::Button::selectable(active==Some(path.as_path()),"").left_text(label).wrap_mode(egui::TextWrapMode::Truncate)).on_hover_text(path.display().to_string()).clicked(){open=Some((path.clone(),self.roots[root].path.clone()));}
+                    });});},
+                    Row::Status{depth,text}=>{ui.horizontal(|ui|{if depth>1{ui.add_space((depth-1) as f32*ui.spacing().indent);}ui.add_sized([ui.available_width().max(1.),height],egui::Label::new(text).truncate());});},
+                }}
             });
         });
         if ctx.input(|input|input.viewport().minimized!=Some(true)&&input.viewport().fullscreen!=Some(true)){

@@ -25,6 +25,7 @@ pub(super) struct Item {
 }
 
 impl Item {
+    pub(super) fn image(draw:Draw,time:f32)->Self{Self{order:(0,0,0),draw,masks:Vec::new(),time,selectable:false}}
     pub fn hit(&self, pointer: Pos2, screen: impl Fn([f64; 2]) -> Pos2) -> Option<String> {
         if !self.selectable || self.masks.iter().any(|mask| !egui::Rect::from_points(&mask.map(&screen)).contains(pointer)) { return None; }
         self.draw.vertices.chunks_exact(4).any(|quad| {
@@ -72,7 +73,9 @@ impl Playback {
             .and_then(|doc| doc.game_object.as_deref()).or(selected);
         let selected_object = documents.iter().find(|doc| doc.type_name == "ParticleSystem"
             && (doc.game_object.as_deref() == explicit_object || selected_components.contains(&doc.file_id)))
-            .and_then(|doc| doc.game_object.as_deref());
+            .and_then(|doc| doc.game_object.as_deref()).or_else(||documents.iter().find(|doc|doc.type_name=="ParticleSystem"
+                && transforms.values().any(|t|t.game_object==doc.game_object&&t.parent_transform.as_deref().is_none_or(|id|id=="0")))
+                .and_then(|doc|doc.game_object.as_deref()));
         let selected_system = selected_object.is_some();
         let now = Instant::now();
         let dt = self.last.replace(now).map_or(0.0, |last| (now-last).as_secs_f64().min(0.1));
@@ -104,7 +107,7 @@ impl Playback {
                     for component in parts.iter().filter(|doc| number(&doc.text,"m_Enabled",1.0) != 0.0) {
                         let script = field(&component.text, "m_Script").and_then(|value| reference(value,"guid"));
                         let name = script.as_ref().and_then(|guid| catalog?.get(&guid.to_ascii_lowercase())?.file_stem()?.to_str());
-                        if owner.is_none() && matches!(name, Some("UIParticle" | "UIParticleSystem" | "UIParticleOrder")) {
+                        if owner.is_none() && is_ui_particle_component(component,catalog) {
                             owner = doc.game_object.as_deref();
                             maskable = number(&component.text, "m_Maskable", 1.0) != 0.0;
                         }
@@ -133,17 +136,20 @@ impl Playback {
             let alpha = crate::ui_preview::opacity(transform,documents,transforms) as f32;
             if alpha <= 0.0 { continue; }
             emitter.canvas_transform(layout.matrix);
-            let mut draw = emitter.draw(template);
+            let main=emitter.draw(template);
+            let trail=templates.get(format!("{}::trail",emitter.id).as_str()).map(|template|emitter.draw_trails(template,[[1.,0.,0.],[0.,1.,0.]]));
+            for mut draw in std::iter::once(main).chain(trail){
             if alpha < 1.0 { for vertex in Arc::make_mut(&mut draw.vertices) { vertex.color[3] *= alpha; } }
             vertices += draw.vertices.len();
             if vertices > 262144 { break; }
             items.push(Item {
                 order: (1_000_000_000, *order.get(owner.unwrap_or(object)).unwrap_or(&0),
                     number(&renderer.text,"m_SortingOrder",0.0) as i64),
-                draw, masks: if maskable {masks} else {Vec::new()},
+                draw, masks: if maskable {masks.clone()} else {Vec::new()},
                 time: emitter.elapsed(),
                 selectable: prepared.sprites.iter().any(|s| s.component == emitter.id && s.selectable),
             });
+            }
         }
         items
     }

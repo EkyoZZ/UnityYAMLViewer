@@ -79,7 +79,7 @@ fn preview_background(ui: &egui::Ui,rect: egui::Rect,background: &super::ImageBa
             mesh.add_colored_rect(tile,Color32::from_gray(if (x+y)%2==0 {100}else{140}));
         }}
     }else{
-        let [r,g,b]=if *background==super::ImageBackground::Gray {[128,128,128]}else{custom.unwrap_or([0;3])};
+        let [r,g,b]=if *background==super::ImageBackground::Unity {crate::theme::UNITY_PREVIEW_BACKGROUND}else{custom.unwrap_or([0;3])};
         mesh.add_colored_rect(rect,Color32::from_rgb(r,g,b));
     }
     painter.add(egui::Shape::mesh(mesh));

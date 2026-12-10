@@ -12,7 +12,7 @@ pub(crate) struct Mesh {
 
 pub(crate) fn quad()->Mesh {
     Mesh { vertices:[[-0.5,-0.5],[0.5,-0.5],[0.5,0.5],[-0.5,0.5]].into_iter().zip([[0.0,0.0],[1.0,0.0],[1.0,1.0],[0.0,1.0]])
-        .map(|(p,uv)|Vertex{position:[p[0],p[1],0.0],uv,color:[1.0;4],normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect(),submeshes:vec![vec![0,2,1,0,3,2]] }
+        .map(|(p,uv)|Vertex{uv2:[0.0;2],position:[p[0],p[1],0.0],uv,color:[1.0;4],normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect(),submeshes:vec![vec![0,2,1,0,3,2]] }
 }
 pub(crate) fn fbx(path:&std::path::Path)->Result<Mesh,String> {
     if std::fs::metadata(path).map_err(|e|e.to_string())?.len()>64*1024*1024{return Err("FBX exceeds 64 MiB".into());}
@@ -37,7 +37,8 @@ pub(crate) fn fbx(path:&std::path::Path)->Result<Mesh,String> {
             let uv=if mesh.vertex_uv.exists{let v=mesh.vertex_uv[index as usize];[v.x as f32,v.y as f32]}else{[0.0;2]};
             let normal=if mesh.vertex_normal.exists{let n=ufbx::transform_direction(&node.geometry_to_node,mesh.vertex_normal[index as usize]);[-n.x as f32,n.y as f32,n.z as f32]}else{[0.0,0.0,-1.0]};
             let color=if mesh.vertex_color.exists{let c=mesh.vertex_color[index as usize];[c.x as f32,c.y as f32,c.z as f32,c.w as f32]}else{[1.0;4]};
-            let vertex=Vertex{position:[(-p.x*scale) as f32,(p.y*scale) as f32,(p.z*scale) as f32],uv,color,normal,tangent:[1.0,0.0,0.0,1.0]};
+            let uv2=mesh.uv_sets.get(1).filter(|set|set.vertex_uv.exists).map_or([0.0;2],|set|{let uv=set.vertex_uv[index as usize];[uv.x as f32,uv.y as f32]});
+            let vertex=Vertex{uv2,position:[(-p.x*scale) as f32,(p.y*scale) as f32,(p.z*scale) as f32],uv,color,normal,tangent:[1.0,0.0,0.0,1.0]};
             if vertex.position.iter().chain(vertex.uv.iter()).chain(vertex.color.iter()).chain(vertex.normal.iter()).any(|v|!v.is_finite()){return Err("FBX has non-finite vertex data".into());}
             slots[slot].push(vertices.len() as u32);vertices.push(vertex);
         }
@@ -92,7 +93,7 @@ pub(crate) fn decode(text:&str)->Result<Mesh,String> {
             let value=if format==0 {f32::from_le_bytes(bytes.get(index..index+4).ok_or("Mesh vertex channel exceeds buffer")?.try_into().unwrap())}else{*bytes.get(index).ok_or("Mesh vertex channel exceeds buffer")? as f32/255.0};
             if !value.is_finite(){return Err("Non-finite Mesh vertex channel".into());}Ok(value)
         };
-        vertices.push(Vertex{position:[read(0,0,0.0)?,read(0,1,0.0)?,read(0,2,0.0)?],uv:[read(4,0,0.0)?,read(4,1,0.0)?],color:[read(3,0,1.0)?,read(3,1,1.0)?,read(3,2,1.0)?,read(3,3,1.0)?],normal:[read(1,0,0.0)?,read(1,1,0.0)?,read(1,2,-1.0)?],tangent:[read(2,0,1.0)?,read(2,1,0.0)?,read(2,2,0.0)?,read(2,3,1.0)?]});
+        vertices.push(Vertex{uv2:[read(5,0,0.0)?,read(5,1,0.0)?],position:[read(0,0,0.0)?,read(0,1,0.0)?,read(0,2,0.0)?],uv:[read(4,0,0.0)?,read(4,1,0.0)?],color:[read(3,0,1.0)?,read(3,1,1.0)?,read(3,2,1.0)?,read(3,3,1.0)?],normal:[read(1,0,0.0)?,read(1,1,0.0)?,read(1,2,-1.0)?],tangent:[read(2,0,1.0)?,read(2,1,0.0)?,read(2,2,0.0)?,read(2,3,1.0)?]});
     }
     let index_bytes=hex(field(text,"m_IndexBuffer").ok_or("Missing index buffer")?)?;
     let index_size=match number(text,"m_IndexFormat")?{0=>2,1=>4,_=>return Err("Unsupported index format".into())};
@@ -127,6 +128,17 @@ pub(crate) fn decode_reference(text:&str,file_id:&str)->Result<Mesh,String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore="Requires the local g003 project; bounds checked against Unity Mesh Inspector"]
+    fn real_boat_mesh_bounds_match_unity_imported_dimensions(){
+        let mesh=super::fbx(std::path::Path::new("C:/Git/g003_client/Assets/Res/Mesh/Effect/water002.fbx")).unwrap();
+        for (axis,expected) in [(0,7.874f32),(1,3.302f32)]{
+            let min=mesh.vertices.iter().map(|v|v.position[axis]).fold(f32::INFINITY,f32::min);
+            let max=mesh.vertices.iter().map(|v|v.position[axis]).fold(f32::NEG_INFINITY,f32::max);
+            assert!((max-min-expected).abs()<1e-4);
+            assert!((max+min).abs()<1e-4);
+        }
+    }
     #[test]
     fn empty_mesh_is_valid_but_nonempty_buffers_are_not() {
         let empty="Mesh:\n  m_MeshCompression: 0\n  m_VertexCount: 0\n  m_DataSize: 0\n  _typelessdata: \n  m_IndexBuffer: \n  indexCount: 0\n";

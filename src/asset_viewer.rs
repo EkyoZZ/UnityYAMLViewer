@@ -214,13 +214,13 @@ impl Channel {
 }
 type Loaded = Result<(Arc<image::RgbaImage>, egui::ColorImage), String>;
 #[derive(Clone, Default, Debug, PartialEq, Eq)]
-enum ImageBackground { #[default] Checkerboard, Gray, Custom }
+enum ImageBackground { #[default] Checkerboard, Unity, Custom }
 impl ImageBackground {
     fn controls(&mut self, ui: &mut egui::Ui, color:&mut Option<[u8;3]>) {
-        let mut mode=match self {Self::Checkerboard=>"",Self::Gray=>"gray",Self::Custom=>"custom"}.to_owned();
+        let mut mode=match self {Self::Checkerboard=>"",Self::Unity=>"gray",Self::Custom=>"custom"}.to_owned();
         let mut rgb=color.unwrap_or([0;3]);
         crate::theme::shared_preview_background(ui,&mut mode,&mut rgb);
-        *self=match mode.as_str() {"gray"=>Self::Gray,"custom"=>Self::Custom,_=>Self::Checkerboard};
+        *self=match mode.as_str() {"gray"=>Self::Unity,"custom"=>Self::Custom,_=>Self::Checkerboard};
         *color=Some(rgb);
     }
 }
@@ -307,7 +307,7 @@ impl ImageCanvas {
                 }
                 painter.add(egui::Shape::mesh(background));
             } else {
-                let color=if self.background==ImageBackground::Gray {[128,128,128]}else{self.background_color.unwrap_or([0;3])};
+                let color=if self.background==ImageBackground::Unity {crate::theme::UNITY_PREVIEW_BACKGROUND}else{self.background_color.unwrap_or([0;3])};
                 let mut background=egui::Mesh::default();
                 background.add_colored_rect(visible,Color32::from_rgb(color[0],color[1],color[2]));
                 painter.add(egui::Shape::mesh(background));

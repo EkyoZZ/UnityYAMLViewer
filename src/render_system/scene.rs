@@ -12,6 +12,7 @@ pub(crate) struct Vertex {
     pub color: [f32; 4],
     pub normal: [f32;3],
     pub tangent: [f32;4],
+    pub uv2: [f32;2],
 }
 
 #[derive(Clone, Debug)]

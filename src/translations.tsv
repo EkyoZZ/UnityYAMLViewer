@@ -2996,3 +2996,11 @@ Node.js 已就绪	Node.js 已就緒	Node.js is ready	Node.js は使用可能で�
 
 UI Canvas GPU 视图 · 左键旋转 · 右键平移 · 滚轮缩放	UI Canvas GPU 視圖 · 左鍵旋轉 · 右鍵平移 · 滾輪縮放	UI Canvas GPU view · Left drag orbit · Right drag pan · Wheel zoom	UI Canvas GPU · 左ドラッグ回転 · 右ドラッグ移動 · ホイール拡縮	UI Canvas GPU · 왼쪽 회전 · 오른쪽 이동 · 휠 확대	UI Canvas GPU · Links drehen · Rechts verschieben · Mausrad zoomen	Canvas GPU · Glisser à gauche pour tourner · À droite pour déplacer · Molette pour zoomer
 UI Canvas GPU 视图 · 固定正交视角 · 拖动平移 · 滚轮缩放	UI Canvas GPU 視圖 · 固定正交視角 · 拖動平移 · 滾輪縮放	UI Canvas GPU view · Fixed orthographic · Drag pan · Wheel zoom	UI Canvas GPU · 固定正投影 · ドラッグ移動 · ホイール拡縮	UI Canvas GPU · 고정 직교 · 드래그 이동 · 휠 확대	UI Canvas GPU · Feste Orthogonalansicht · Ziehen zum Verschieben · Mausrad zoomen	Canvas GPU · Vue orthogonale fixe · Glisser pour déplacer · Molette pour zoomer
+
+关键词查找	關鍵字搜尋	Keyword search	キーワード検索	키워드 검색	Stichwortsuche	Recherche par mots-clés
+没有匹配的文件	沒有符合的檔案	No matching files	一致するファイルがありません	일치하는 파일이 없습니다	Keine passenden Dateien	Aucun fichier correspondant
+正在扫描目录…	正在掃描目錄…	Scanning folders…	フォルダーを走査中…	폴더 검색 중…	Ordner werden durchsucht…	Analyse des dossiers…
+部分目录无法读取，请刷新重试	部分目錄無法讀取，請重新整理後重試	Some folders could not be read; refresh to retry	一部のフォルダーを読み取れません。更新して再試行してください	일부 폴더를 읽을 수 없습니다. 새로 고침 후 다시 시도하세요	Einige Ordner konnten nicht gelesen werden; bitte aktualisieren	Certains dossiers sont illisibles ; actualisez pour réessayer
+节点或父级未激活；可在 Inspector 中临时激活查看效果	節點或父層未啟用；可在 Inspector 中暫時啟用查看效果	Node or parent is inactive; temporarily activate it in Inspector to preview	ノードまたは親が無効です。Inspector で一時的に有効化して確認できます	노드 또는 부모가 비활성 상태입니다. Inspector에서 임시로 활성화하여 미리 보세요	Knoten oder Elternobjekt ist inaktiv; zur Vorschau im Inspector vorübergehend aktivieren	Le nœud ou son parent est inactif ; activez-le temporairement dans Inspector pour prévisualiser
+
+Unity	Unity	Unity	Unity	Unity	Unity	Unity

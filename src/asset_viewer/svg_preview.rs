@@ -128,7 +128,7 @@ impl Preview {
         let visible = rect.intersect(canvas).intersect(ui.clip_rect());
         if visible.is_positive() {
             if self.background == "gray" || self.background == "custom" {
-                let rgb=if self.background == "gray" {[128;3]} else {self.background_rgb.unwrap_or([0;3])};
+                let rgb=if self.background == "gray" {crate::theme::UNITY_PREVIEW_BACKGROUND} else {self.background_rgb.unwrap_or([0;3])};
                 painter.rect_filled(visible,0.0,Color32::from_rgb(rgb[0],rgb[1],rgb[2]));
             } else {
             for y in 0..(visible.height() / 12.0).ceil() as i32 {

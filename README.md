@@ -12,8 +12,8 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 **Unity 相关**
 
 - **资源查看与编辑**：浏览 Prefab、Scene、Asset 的层级和引用，预览 Prefab 动画，编辑已识别属性并校验、保存与撤销修改。
-- **材质与场景预览**：查看材质、Shader、场景、模型、Spine 和部分粒子效果，支持粒子播放控制与时间回放，以及正交／旋转预览视角。独立 FBX 按模型记住贴图设置和动作列表，支持后加子骨骼播放旧动作。 Model 和 Image 共用贴图图层与撤销记录，引用同一贴图的材质槽共享编辑，不同贴图独立编辑，可加载带 UV 的 FBX / OBJ，支持透明与单双面预览、模型线框、UV 边界预览与 UV 图层及二维与模型分屏编辑，保存分层 PSD 或导出 PNG、TGA。
-- **目录与图片浏览**：多根目录、同目录等比缩略图和自动居中切图，自动恢复目录并保留页签修改。
+- **材质与场景预览**：查看材质、Shader、场景、模型、Spine 和部分粒子效果，支持粒子播放控制与时间回放、兼容 UI 图片材质的 UV 动画与扰动、网格材质 UV 动画与顶点色，以及正交／旋转预览视角。独立 FBX 按模型记住贴图设置和动作列表，支持后加子骨骼播放旧动作。 Model 和 Image 共用贴图图层与撤销记录，引用同一贴图的材质槽共享编辑，不同贴图独立编辑，可加载带 UV 的 FBX / OBJ，支持透明与单双面预览、模型线框、UV 边界预览与 UV 图层及二维与模型分屏编辑，保存分层 PSD 或导出 PNG、TGA。
+- **目录与图片浏览**：多根目录与文件名模糊筛选、同目录等比缩略图和自动居中切图，自动恢复目录并保留页签修改。
 - **动画优化**：预览与对比受支持的 FBX／`.anim` 减键，支持原位替换或另存，界面原位保存后自动刷新已载动作。可在界面或 CLI 批量处理文件与目录，生成逐 Clip 减键及文件大小报告。
 - **序列与精灵图集**：拆分或合成序列，制作支持矩形和多边形排布的 `.uyatlas` 工程，可查看精灵轮廓，开启凹多边形后会简化轮廓近点，并可将小图排进凹口。导出 PNG 时可设置透明像素的颜色处理，并生成 Unity TexturePacker Importer 使用的 `.tpsheet`。
 - **图片工具**：按倍率自动调整预览采样，支持通道查看、PNG／TGA 原位 Alpha Bleed、九宫格、Sprite Border、去底色、多格式导出和 PNG 批量优化。
@@ -61,8 +61,8 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 **Unity features**
 
 - **Asset browsing and editing**: Inspect Prefab, Scene and Asset hierarchies and references, preview Prefab animations, and edit recognized properties with validation, saving and undo.
-- **Materials and scenes**: View materials, shaders, scenes, models, Spine and supported particle effects with playback controls, time scrubbing, and fixed orthographic or rotatable preview views. Standalone FBX previews remember texture settings and motion lists per model, and play older clips on skeletons with added child bones. Model and Image share texture layers and undo history, with shared editing for material slots referencing the same texture and independent editing for different textures, loading FBX / OBJ models with UVs, transparent/opaque and single/double-sided previews, model wireframes, UV border previews and UV layers, side-by-side 2D and model editing, layered PSD saves, and PNG or TGA export.
-- **Folders and images**: Browse multiple roots, browse proportional thumbnails and recenter images when switching, and restore folders while retaining tab edits.
+- **Materials and scenes**: View materials, shaders, scenes, models, Spine and supported particle effects with playback controls, time scrubbing, UV animation and distortion for compatible UI Image materials, and UV animation and vertex colors for supported mesh materials, and fixed orthographic or rotatable preview views. Standalone FBX previews remember texture settings and motion lists per model, and play older clips on skeletons with added child bones. Model and Image share texture layers and undo history, with shared editing for material slots referencing the same texture and independent editing for different textures, loading FBX / OBJ models with UVs, transparent/opaque and single/double-sided previews, model wireframes, UV border previews and UV layers, side-by-side 2D and model editing, layered PSD saves, and PNG or TGA export.
+- **Folders and images**: Browse multiple roots with fuzzy filename filtering, browse proportional thumbnails and recenter images when switching, and restore folders while retaining tab edits.
 - **Animation optimization**: Preview and compare supported FBX/`.anim` keyframe reduction, with in-place replacement or export, refreshing loaded actions after GUI replacements. Process files and directories in batches through the GUI or CLI with per-Clip keyframe and file-size reports.
 - **Sequences and sprite atlases**: Split or combine frames, pack sprites into `.uyatlas` projects using rectangles or polygons, and inspect sprite outlines. Concave packing simplifies closely spaced corners and fits smaller sprites into notches. PNG export includes transparent pixel handling and optional `.tpsheet` metadata for TexturePacker Importer for Unity.
 - **Image tools**: Previews adjust filtering to the zoom level. Inspect channels, apply Alpha Bleed in place to PNG and TGA files, use nine-slice and Sprite Border, remove backgrounds, export in multiple formats and optimize PNGs in batches.

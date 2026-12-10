@@ -635,7 +635,7 @@ fn prepare(
         ([1., 1., 0.], [1., 1.]),
         ([-1., 1., 0.], [0., 1.]),
     ]
-    .map(|(position, uv)| rs::Vertex {
+    .map(|(position, uv)| rs::Vertex {uv2:[0.0;2],
         position,
         uv,
         color: [1.; 4],

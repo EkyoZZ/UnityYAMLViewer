@@ -234,7 +234,7 @@ pub(crate) fn translate(source: &str) -> Result<(Program, RenderState), String> 
         for field in valid.captures_iter(&fields) {
             let ty=gl_type(&field[1])?;let id=&field[2];let semantic=&field[3];
             if name==&input {
-                let value=match semantic {"POSITION" if ty=="vec4"=>"vec4(a_position,1.0)","POSITION" if ty=="vec3"=>"a_position","COLOR" if ty=="vec4"=>"a_color","TEXCOORD0" if ty=="vec2"=>"a_uv","TEXCOORD0" if ty=="vec4"=>"vec4(a_uv,0.0,0.0)","TEXCOORD1" | "TEXCOORD2" if ty=="float"=>"0.0","TEXCOORD1" | "TEXCOORD2" if ty=="vec2"=>"vec2(0.0)","TEXCOORD1" | "TEXCOORD2" if ty=="vec3"=>"vec3(0.0)","TEXCOORD1" | "TEXCOORD2" if ty=="vec4"=>"vec4(0.0)","NORMAL" if ty=="vec3"=>"a_normal","TANGENT" if ty=="vec4"=>"a_tangent",_=>return Err(format!("Unsupported input semantic {semantic} / {ty}"))};
+                let value=match semantic {"POSITION" if ty=="vec4"=>"vec4(a_position,1.0)","POSITION" if ty=="vec3"=>"a_position","COLOR" if ty=="vec4"=>"a_color","TEXCOORD0" if ty=="vec2"=>"a_uv","TEXCOORD0" if ty=="vec4"=>"vec4(a_uv,0.0,0.0)","TEXCOORD1" | "TEXCOORD2" if ty=="float"=>"0.0","TEXCOORD1" if ty=="vec2"=>"a_uv2","TEXCOORD2" if ty=="vec2"=>"vec2(0.0)","TEXCOORD1" | "TEXCOORD2" if ty=="vec3"=>"vec3(0.0)","TEXCOORD1" | "TEXCOORD2" if ty=="vec4"=>"vec4(0.0)","NORMAL" if ty=="vec3"=>"a_normal","TANGENT" if ty=="vec4"=>"a_tangent",_=>return Err(format!("Unsupported input semantic {semantic} / {ty}"))};
                 vertex_assignments.push_str(&format!("i.{id}={value};"));
             } else if semantic=="SV_POSITION" {
                 position=Some(id.to_owned());fragment_assignments.push_str(&format!("i.{id}=gl_FragCoord;"));
@@ -312,7 +312,7 @@ pub(crate) fn translate(source: &str) -> Result<(Program, RenderState), String> 
         vertex_clip.push_str(&format!("void unity_compat_clip({ty} v){{}}\n"));
         fragment_clip.push_str(&format!("void unity_compat_clip({ty} v){{if(any(lessThan(v,{ty}(0.0))))discard;}}\n"));
     }
-    let vs = format!("{prefix}{vertex_clip}{code}\nlayout(location=0) in vec3 a_position;\nlayout(location=1) in vec2 a_uv;\nlayout(location=2) in vec4 a_color;\nlayout(location=3) in vec3 a_normal;\nlayout(location=4) in vec4 a_tangent;\n{vertex_varyings}void main() {{ {input} i; {vertex_assignments} {output} o={vertex}(i); gl_Position=o.{position}; {output_assignments} }}");
+    let vs = format!("{prefix}{vertex_clip}{code}\nlayout(location=0) in vec3 a_position;\nlayout(location=1) in vec2 a_uv;\nlayout(location=2) in vec4 a_color;\nlayout(location=3) in vec3 a_normal;\nlayout(location=4) in vec4 a_tangent;\nlayout(location=5) in vec2 a_uv2;\n{vertex_varyings}void main() {{ {input} i; {vertex_assignments} {output} o={vertex}(i); gl_Position=o.{position}; {output_assignments} }}");
     let fs = format!("{prefix}{fragment_clip}{code}\n{fragment_varyings}out vec4 output_color;\nvoid main() {{ {output} i; {fragment_assignments} output_color={fragment}(i); }}");
     Ok((Program { pipeline: UnityPipeline::BuiltIn, vertex: Arc::from(vs), fragment: Arc::from(fs), revision: 1 },state))
 }
@@ -384,7 +384,24 @@ fn explicit_vector_initializers(code:&str)->String {
         let mut depth=1usize;let mut end=None;
         for (offset,ch) in output[start..].char_indices(){if ch=='{'{depth+=1;}else if ch=='}'{depth-=1;if depth==0{end=Some(start+offset);break;}}}
         let Some(end)=end else{continue;};
-        let narrowed=re(r"\bvec([234])\s+(\w+)\s*=\s*(\w+)\.(\w+)\s*;").replace_all(&output[start..end],|c:&regex::Captures|{
+        // HLSL also truncates assignments to struct members (for example
+        // particle worldPosition.xyz from an appdata POSITION float4).
+        // Resolve both objects by type, including local output structs.
+        let mut objects=parameters.clone();
+        let body=&output[start..end];
+        for declaration in re(r"\b(\w+)\s+(\w+)\s*;").captures_iter(body) {
+            if fields.contains_key(&declaration[1]) {
+                objects.insert(declaration.get(2).unwrap().as_str(),declaration.get(1).unwrap().as_str());
+            }
+        }
+        let assignments=re(r"\b(\w+)\.(\w+)\s*=\s*(\w+)\.(\w+)\s*;").replace_all(body,|c:&regex::Captures|{
+            let width=|object:&str,member:&str|objects.get(object).and_then(|ty|fields.get(*ty)).and_then(|members|members.get(member)).copied();
+            match (width(&c[1],&c[2]),width(&c[3],&c[4])) {
+                (Some(target),Some(source)) if source>target=>format!("{}.{} = {}.{}.{};",&c[1],&c[2],&c[3],&c[4],&"xyzw"[..target]),
+                _=>c[0].to_owned(),
+            }
+        }).into_owned();
+        let narrowed=re(r"\bvec([234])\s+(\w+)\s*=\s*(\w+)\.(\w+)\s*;").replace_all(&assignments,|c:&regex::Captures|{
             let target=c[1].parse::<usize>().unwrap();
             let source=parameters.get(&c[3]).and_then(|ty|fields.get(*ty)).and_then(|members|members.get(&c[4]));
             if source.is_some_and(|source|*source>target) {
@@ -599,6 +616,18 @@ mod tests {
         let converted=explicit_vector_initializers("uniform float _Brightness; vec4 ColorA(vec4 c){vec3 finalColor = c * _Brightness; return c;} vec4 Other(vec4 c, vec4 factor){vec3 t = c * factor; return c;}");
         assert!(converted.contains("vec3 finalColor = (c * _Brightness).xyz;"));
         assert!(converted.contains("vec3 t = c * factor;"));
+    }
+    #[test]
+    fn particle_position_assignment_truncates_to_destination_field_width() {
+        let source=SAMPLE.replace("struct v2f {", "struct v2f { float3 worldPosition : TEXCOORD1;")
+            .replace("o.vertex = UnityObjectToClipPos(v.vertex);", "o.worldPosition = v.vertex; o.vertex = UnityObjectToClipPos(v.vertex);");
+        let (program,_)=translate(&source).unwrap();
+        assert!(program.vertex.contains("o.worldPosition = v.vertex.xyz;"));
+        let code="struct A { vec4 p; }; struct B { vec3 p; }; struct C { vec2 p; }; void first(A v){ B o; o.p = v.p; } void second(C v){ C o; o.p = v.p; } void third(B v, C o){ o.p = v.p; }";
+        let converted=explicit_vector_initializers(code);
+        assert!(converted.contains("o.p = v.p.xyz;"));
+        assert!(converted.contains("second(C v){ C o; o.p = v.p; }"));
+        assert!(converted.contains("third(B v, C o){ o.p = v.p.xy; }"));
     }
     #[test]
     fn translates_referenced_shader_without_substituting_fragment_math() {

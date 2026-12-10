@@ -614,11 +614,16 @@ impl ViewerApp {
 
     fn search_field(&mut self, ui: &mut egui::Ui) {
         ui.spacing_mut().item_spacing.x = 2.0;
-        let width = (ui.available_width() - 28.0 - ui.spacing().item_spacing.x).clamp(32.0, 420.0);
+        let width = ui.available_width().clamp(60.0, 450.0);
         let response = ui.add_sized([width, 28.0], TextEdit::singleline(&mut self.query).vertical_align(egui::Align::Center)
+            .margin(egui::Margin {left:4,right:28,top:2,bottom:2})
             .hint_text(localization::tr("名称、组件、字段值、fileID 或 GUID")));
-        let clear = icons::button(ui, icons::Icon::Close, localization::tr("清除查找")).clicked();
-        if clear { self.query.clear(); }
+        let clear_rect=egui::Rect::from_center_size(egui::pos2(response.rect.right()-14.0,response.rect.center().y),egui::vec2(24.0,24.0));
+        let clear_response=ui.put(clear_rect,egui::Button::new("").frame(false));
+        icons::paint(ui,icons::Icon::Close,clear_response.rect.shrink(5.0),ui.visuals().text_color());
+        clear_response.widget_info(||egui::WidgetInfo::labeled(egui::Role::Button,clear_response.enabled(),localization::tr("清除查找")));
+        let clear=clear_response.on_hover_text(localization::tr("清除查找")).clicked();
+        if clear { self.query.clear();response.request_focus(); }
         if response.changed() || clear {
             let query = self.query.trim().to_lowercase();
             if query.is_empty() {
@@ -4555,7 +4560,35 @@ fn build_tree(
         });
     }
     roots.sort_unstable();
+    // Unity's sibling order is stored on the parent, not in YAML object order.
+    for (parent_go,list) in &mut children {
+        let Some(parent)=transforms.values().find(|doc|doc.game_object.as_deref()==Some(parent_go.as_str())) else{continue;};
+        let mut order=HashMap::new();let mut reading=false;
+        for line in parent.text.lines(){
+            if line.trim_start().starts_with("m_Children:"){reading=true;continue;}
+            if !reading{continue;}
+            let trimmed=line.trim();
+            if !trimmed.is_empty()&&!trimmed.starts_with('-'){break;}
+            if let Some(id)=static_preview::reference(trimmed.trim_start_matches('-').trim(),"fileID")
+                && let Some(go)=transform_to_go.get(&id){let next=order.len();order.entry(go.as_str()).or_insert(next);}
+        }
+        list.sort_by_key(|index|order.get(docs[*index].file_id.as_str()).copied().unwrap_or(usize::MAX));
+    }
     (roots, children, components, unlinked)
+}
+
+#[cfg(test)]
+mod hierarchy_order_tests {
+    use super::*;
+    #[test]
+    fn real_climb_water_children_follow_parent_serialized_order(){
+        let path="C:/Git/g003_client/Assets/Res/Prefabs/Effect/ui_climb_water_effect.prefab";
+        let Ok(text)=std::fs::read_to_string(path) else{return};let docs=parse_unity_yaml(&text);
+        let (_,children,_,_)=build_tree(&docs);
+        let effect=docs.iter().find(|d|d.type_name=="GameObject"&&static_preview::field(&d.text,"m_Name")==Some("effect")).unwrap();
+        let names=children[&effect.file_id].iter().map(|i|static_preview::field(&docs[*i].text,"m_Name").unwrap()).collect::<Vec<_>>();
+        assert_eq!(names,["mesh01","mesh02","mesh_01","mesh_02","mesh_03","shuizhu"]);
+    }
 }
 
 fn hierarchy_default_open(preference: &str, depth: usize) -> bool {

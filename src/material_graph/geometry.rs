@@ -12,7 +12,7 @@ pub(super) enum Shape {
 type Mesh = (Arc<[rs::Vertex]>, Arc<[u32]>);
 
 fn vertex(position: [f32; 3], normal: [f32; 3], uv: [f32; 2], tangent: [f32; 3]) -> rs::Vertex {
-    rs::Vertex {
+    rs::Vertex {uv2:[0.0;2],
         position,
         normal,
         uv,
