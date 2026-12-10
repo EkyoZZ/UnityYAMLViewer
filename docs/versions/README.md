@@ -4,7 +4,7 @@
 
 | 版本 | 记录 |
 | --- | --- |
-| 1.4.6 | [egui 升级与 Unity 粒子预览对齐（开发版，尚未发布）](1.4.6.md) · [发布说明草稿](../releases/1.4.6.md) |
+| 1.4.6 | [egui 升级与 Unity 粒子预览对齐（已正式发布）](1.4.6.md) · [发布说明](../releases/1.4.6.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.6) |
 | 1.4.5 | [影视筛选、播放兼容与剧集分组（已正式发布）](1.4.5.md) · [发布说明](../releases/1.4.5.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.5) |
 | 1.4.4 | [视频播放与影视体验完善（已正式发布）](1.4.4.md) · [发布说明](../releases/1.4.4.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.4) |
 | 1.4.3 | [TvBox、网络播放与 Clip 批量优化（已正式发布）](1.4.3.md) · [发布说明](../releases/1.4.3.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.3) |

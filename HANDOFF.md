@@ -6859,3 +6859,11 @@ TvBox 新增跨站并发搜索、当前来源优先、左侧来源筛选、带�
 - 全部发布验证已通过，发布附件副本及正文已准备，尚未创建标签或Release。
 - 自动审批拒绝代理创建并推送测试固定样本/验证文档提交：原因是用户授权发布，但此前说明由用户自行提交Git，尚未明确授权代理提交推送这批后续文件。命令未执行，HEAD仍b44e014，5项修改仍在工作区。
 - 不通过替代命令绕过。需用户自行提交推送后通知，或明确授权代理提交并推送这5项修改后继续发布。正式核验记录target/v1.4.6-final-validation.json，待发布正文target/v1.4.6-release-body.md。
+
+### 2026-12-10 v1.4.6正式发布完成
+- 用户自行补交并推送c32521018965db977bbb3d1695a97d6996f8189f（补交用例），工作区干净后继续发布；代理未提交或推送Git。
+- 北京时间2026-12-10 21:47:10正式发布https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.6，Release ID476736505，标题/标签v1.4.6，目标提交c325210，主程序Latest，非草稿、非预发布。
+- 附件仅UnityYAMLViewer-v1.4.6-windows-x64.exe，ID860587619，48516608字节，uploaded。GitHub digest与本地SHA-256一致：1138D26C107A04421FFC243FD3B4730F1076E9FB904FA93F7E44B818079DB747。未上传重复SHA256SUMS。
+- 发布后再次核对标题、标签提交、Latest及附件元数据通过；PS插件ps-v0.1.0 ID451041187的名称/草稿/预发布/发布时间等状态前后未变。
+- 产物沿用已核验1.4.6，无新生产代码或嵌入资源变化，不重复构建/测试。正式验证Rust975通过40忽略，Python43通过1跳过，Node7通过，FFmpeg两组通过；限制及GUI未覆盖事项见docs/releases/1.4.6.md。
+- 发布记录target/v1.4.6-release-published.json、附件记录target/v1.4.6-release-asset.json。已回填版本/发布文档、版本索引、CHANGELOG和本交接；这些发布后文档尚未提交，交由用户按此前约定处理。

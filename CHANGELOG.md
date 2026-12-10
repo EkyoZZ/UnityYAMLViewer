@@ -2,7 +2,7 @@
 
 各版本完整功能、修复、限制及验证状态分别记录在 [版本记录目录](docs/versions/README.md)。正式发布时从对应记录整理 Release 更新日志。
 
-- [1.4.6：egui 升级与 Unity 粒子预览对齐（开发版，尚未发布）](docs/versions/1.4.6.md) · [发布说明草稿](docs/releases/1.4.6.md)
+- [1.4.6：egui 升级与 Unity 粒子预览对齐（已正式发布）](docs/versions/1.4.6.md) · [发布说明](docs/releases/1.4.6.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.6)
 
 - [1.4.5：影视筛选、播放兼容与剧集分组（已正式发布）](docs/versions/1.4.5.md) · [发布说明](docs/releases/1.4.5.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.5)
 
