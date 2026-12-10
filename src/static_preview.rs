@@ -1448,10 +1448,11 @@ mod tests {
         assert_eq!([matrix.0[0][3],matrix.0[1][3],matrix.0[2][3]],[291.,417.,7.]);
     }
     #[test]
-    fn real_fireworks_preserves_four_anchored_burst_centers(){
-        let path="C:/Git/g003_client/Assets/Res/Prefabs/Effect/ui_common_fireworks_1.prefab";
-        let Ok(text)=std::fs::read_to_string(path) else{return};
-        let docs=crate::parse_unity_yaml(&text);
+    fn fireworks_preserves_four_anchored_burst_centers(){
+        // Fixed regression layout: local Unity assets can be edited independently
+        // of this repository and must not redefine this test's expected centers.
+        let text=include_str!("../tools/unity/fixtures/fireworks-anchored-burst-centers.prefab");
+        let docs=crate::parse_unity_yaml(text);
         let transforms=docs.iter().filter(|d|matches!(d.type_name.as_str(),"Transform"|"RectTransform")).map(|d|(d.file_id.as_str(),d)).collect();
         let objects=docs.iter().filter(|d|d.type_name=="GameObject").map(|d|(d.file_id.as_str(),d)).collect();
         let mut centers=HashSet::new();
