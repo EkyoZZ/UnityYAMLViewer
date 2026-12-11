@@ -1,4 +1,7 @@
 //! External FFmpeg decoding with bounded frame/audio queues. No codec is bundled.
+mod lyrics;
+pub(crate) mod audio_mini;
+pub(crate) fn load_lyrics_text(source:&str)->Result<String,String>{lyrics::load_text(source)}
 use crate::network_video::{Format as NetworkFormat, Input as NetworkInput};
 use std::{io::{Read,BufRead}, path::{Path,PathBuf}, process::{Child,Stdio}, sync::{Arc,Mutex,mpsc,atomic::{AtomicBool,AtomicU32,Ordering}}, time::{Duration,Instant}};
 use eframe::egui;
@@ -422,7 +425,7 @@ fn probe_with_live(path: &Path, video_input: Option<NetworkInput>, audio_input: 
     let subtitle_cache_identity=if subtitle_cache_source.is_file(){crate::live_subtitle_cache::identity(subtitle_cache_source,subtitle_cache_input,duration)}else{None};
     Ok(Info {subtitle_cache_identity,network_video:video_input,network_audio:audio_input,variants,stream_title,audio_tags,video_details,reported_fps,subtitles,gif:if video_codec=="gif" {Some(crate::gif_playback::read(path)?)}else{None},ffmpeg,ffprobe,start_time,duration:if duration.is_finite(){duration.max(0.0)}else{0.0},video,audio,channels,sample_rate,bits,source_channels,file_size,fps,audio_tracks,video_codec,pixel_format,container,bit_rate,subtitle_count,sample_aspect,video_bits,dynamic_range,color_transfer})
 }
-struct Control { stream_duration:f64, stream_buffer_used:AtomicBool, stream_buffer:Arc<stream_buffer::Pool>, decoder_errors:Mutex<Vec<String>>, speed:f64, recovery:Mutex<buffering::Recovery>,buffering:AtomicBool, network_buffer:bool, video_fps:f64, video_queue:Arc<buffering::QueueState>, audio_queue:Arc<buffering::QueueState>,audio_written:std::sync::atomic::AtomicU64, live_subtitle:Mutex<Option<crate::live_subtitle::Tap>>, stop:AtomicBool, volume:AtomicU32, children:Mutex<Vec<Child>>, clock:Mutex<Option<Instant>>,video_ready:AtomicBool,paused:AtomicBool,pause_at:Mutex<Option<Instant>>,receive_rate:Option<Arc<receive_rate::Meter>>, audio_samples:Option<Arc<std::sync::atomic::AtomicU64>>,audio_ended:AtomicBool,video_progress:Mutex<f64>,video_ended:AtomicBool,network_video:bool,last_video:Mutex<Instant> }
+struct Control { audio_peaks:Arc<[AtomicU32;2]>, stream_duration:f64, stream_buffer_used:AtomicBool, stream_buffer:Arc<stream_buffer::Pool>, decoder_errors:Mutex<Vec<String>>, speed:f64, recovery:Mutex<buffering::Recovery>,buffering:AtomicBool, network_buffer:bool, video_fps:f64, video_queue:Arc<buffering::QueueState>, audio_queue:Arc<buffering::QueueState>,audio_written:std::sync::atomic::AtomicU64, live_subtitle:Mutex<Option<crate::live_subtitle::Tap>>, stop:AtomicBool, volume:AtomicU32, children:Mutex<Vec<Child>>, clock:Mutex<Option<Instant>>,video_ready:AtomicBool,paused:AtomicBool,pause_at:Mutex<Option<Instant>>,receive_rate:Option<Arc<receive_rate::Meter>>, audio_samples:Option<Arc<std::sync::atomic::AtomicU64>>,audio_ended:AtomicBool,video_progress:Mutex<f64>,video_ended:AtomicBool,network_video:bool,last_video:Mutex<Instant> }
 impl Control {
     fn decode_error(&self, message: &str) -> String {
         let errors=self.decoder_errors.lock().unwrap();
@@ -482,7 +485,7 @@ impl Control {
         !self.buffering.load(Ordering::Relaxed) && self.network_video && !self.video_ended.load(Ordering::Relaxed) && self.elapsed()>*self.video_progress.lock().unwrap()+0.2
     }
 }
-struct ProgressAudio {source:rodio::buffer::SamplesBuffer<i16>,samples:Arc<std::sync::atomic::AtomicU64>}
+struct ProgressAudio {peaks:Arc<[AtomicU32;2]>,channel:usize,source:rodio::buffer::SamplesBuffer<i16>,samples:Arc<std::sync::atomic::AtomicU64>}
 fn network_video_stalled(since_frame:Duration,ended:bool,duration:f64,decoded:f64)->bool {
     if media_end_reached(decoded,Some(duration)){return false;}
     since_frame>=Duration::from_secs(if ended{2}else{8})
@@ -498,7 +501,7 @@ fn audio_eof_error(any:bool,network:bool,position:f64,end:Option<f64>)->Option<&
 }
 impl Iterator for ProgressAudio {
     type Item=i16;
-    fn next(&mut self)->Option<i16>{let sample=self.source.next()?;self.samples.fetch_add(1,Ordering::Relaxed);Some(sample)}
+    fn next(&mut self)->Option<i16>{let sample=self.source.next()?;self.peaks[self.channel].fetch_max((sample as i32).unsigned_abs(),Ordering::Relaxed);self.channel^=1;self.samples.fetch_add(1,Ordering::Relaxed);Some(sample)}
 }
 impl rodio::Source for ProgressAudio {
     fn current_frame_len(&self)->Option<usize>{rodio::Source::current_frame_len(&self.source)}
@@ -584,7 +587,7 @@ fn start(info:&Info,path:&Path,position:f64,speed:f64,stream_buffer:Arc<stream_b
     let audio_override=audio_override.filter(|_|editing);
     let audio_track=audio_override.map(|source|source.index).or(audio_track);
     let track_rate=remote_input(path,info.network_video.as_ref()) || info.network_audio.as_ref().is_some_and(|input|remote_input(&input.path,Some(input)));
-    let control=Arc::new(Control {stream_duration:info.duration,stream_buffer_used:AtomicBool::new(false),stream_buffer:stream_buffer.clone(),decoder_errors:Mutex::new(Vec::new()),speed,recovery:Mutex::new(Default::default()),buffering:AtomicBool::new(track_rate&&!editing),network_buffer:track_rate&&!editing,video_fps:info.fps,video_queue:Arc::new(Default::default()),audio_queue:Arc::new(Default::default()),audio_written:std::sync::atomic::AtomicU64::new(0),live_subtitle:Mutex::new(None),stop:AtomicBool::new(false),volume:AtomicU32::new(volume.to_bits()),children:Mutex::new(Vec::new()),clock:Mutex::new(None),video_ready:AtomicBool::new(info.video.is_none()),paused:AtomicBool::new(false),pause_at:Mutex::new((track_rate&&!editing).then(Instant::now)),receive_rate:track_rate.then(||Arc::new(receive_rate::Meter::default())),audio_samples:audio_track.map(|_|Arc::new(std::sync::atomic::AtomicU64::new(0))),audio_ended:AtomicBool::new(false),video_progress:Mutex::new(0.0),video_ended:AtomicBool::new(false),network_video:remote_input(path,info.network_video.as_ref())&&info.video.is_some(),last_video:Mutex::new(Instant::now())});
+    let control=Arc::new(Control {audio_peaks:Arc::new([AtomicU32::new(0),AtomicU32::new(0)]),stream_duration:info.duration,stream_buffer_used:AtomicBool::new(false),stream_buffer:stream_buffer.clone(),decoder_errors:Mutex::new(Vec::new()),speed,recovery:Mutex::new(Default::default()),buffering:AtomicBool::new(track_rate&&!editing),network_buffer:track_rate&&!editing,video_fps:info.fps,video_queue:Arc::new(Default::default()),audio_queue:Arc::new(Default::default()),audio_written:std::sync::atomic::AtomicU64::new(0),live_subtitle:Mutex::new(None),stop:AtomicBool::new(false),volume:AtomicU32::new(volume.to_bits()),children:Mutex::new(Vec::new()),clock:Mutex::new(None),video_ready:AtomicBool::new(info.video.is_none()),paused:AtomicBool::new(false),pause_at:Mutex::new((track_rate&&!editing).then(Instant::now)),receive_rate:track_rate.then(||Arc::new(receive_rate::Meter::default())),audio_samples:audio_track.map(|_|Arc::new(std::sync::atomic::AtomicU64::new(0))),audio_ended:AtomicBool::new(false),video_progress:Mutex::new(0.0),video_ended:AtomicBool::new(false),network_video:remote_input(path,info.network_video.as_ref())&&info.video.is_some(),last_video:Mutex::new(Instant::now())});
     if control.network_buffer{control.recovery.lock().unwrap().start(Instant::now(),true);}
     let (frame_tx,frames)=mpsc::sync_channel(2);let (error_tx,errors)=mpsc::channel();
     let done=Arc::new(AtomicBool::new(false));
@@ -725,7 +728,7 @@ fn start(info:&Info,path:&Path,position:f64,speed:f64,stream_buffer:Arc<stream_b
                     if let Some(tap)=tap {let mono=subtitle_resampler.convert(&samples);tap.send(position+audio_frames as f64/48000.0*speed,&mono);}
                     audio_frames+=frames as u64;
                     control.audio_written.fetch_add((frames*2) as u64,Ordering::Relaxed);
-                    sink.append(ProgressAudio{source:rodio::buffer::SamplesBuffer::new(2,48000,samples),samples:control.audio_samples.as_ref().unwrap().clone()});
+                    sink.append(ProgressAudio{peaks:control.audio_peaks.clone(),channel:0,source:rodio::buffer::SamplesBuffer::new(2,48000,samples),samples:control.audio_samples.as_ref().unwrap().clone()});
                     while !control.video_ready.load(Ordering::Relaxed) && !control.stop.load(Ordering::Relaxed){std::thread::sleep(Duration::from_millis(2));}
                     if control.stop.load(Ordering::Relaxed){sink.stop();return Ok(());}
                     control.clock.lock().unwrap().get_or_insert_with(Instant::now);
@@ -1064,10 +1067,10 @@ fn pump_recorded_video_editors(ctx:&egui::Context) {
     });
 }
 
-pub struct Preview { unresolved:bool, subtitle_overlay_revision:Option<u64>,subtitle_overlay:subtitle_overlay::Overlay,refreshing_info:bool,network_refresh_pending:bool,stream_buffer:Arc<stream_buffer::Pool>, episode_controls:bool, episode_retry:bool, playback_speed:f64, network_recovery:buffering::RetryBudget,inactive:Option<(Instant,bool,bool)>,gpu_video:bool,video_frame:Option<Arc<crate::render_system::video::Frame>>,yuv_error:Arc<Mutex<Option<String>>>,live_subtitle:crate::live_subtitle::Live, subtitle_translation:crate::subtitle_translation::Translator, auto_subtitle:crate::auto_subtitle::Generator, subtitles:crate::subtitle_player::Subtitles,subtitle_revision:u64,gif_loop:crate::gif_playback::State,edit_clip:Option<Arc<crate::audio_edit::Clip>>,trim:crate::media_trim::Trim,trim_preview_end:Option<f64>,trim_preview_next:Option<(f64,f64)>,trim_scrub:Option<f64>,trim_manual_position:bool,overlay_interactive:bool,sidebar_width:f32,overlay_rect:Option<egui::Rect>,canvas_rect:Option<egui::Rect>,sidebar_rect:Option<egui::Rect>,playlist_mode:bool,playlist_previous:bool,playlist_previous_available:bool,playlist_sources:Option<(usize,Vec<(usize,String)>)>,playlist_source_pick:Option<usize>,playlist_next:bool,playlist_ended:bool,initial_seek:Option<f64>,history_file:Option<(PathBuf,crate::media_history::Identity)>,history_error:Option<String>,autoplay_pending:bool,meter_trails:[f32;2],video_gesture:Option<VideoGesture>,info:Option<Info>,probe:Option<mpsc::Receiver<Result<Info,String>>>,network:Option<(NetworkInput,Option<NetworkInput>)>,discover_network:bool,network_tab:bool,initial_audio:Option<usize>,playback:Option<Playback>,texture:Option<egui::TextureHandle>,poster:Option<egui::ColorImage>,error:Option<String>,position:f64,started:Option<Instant>,volume:f32,remembered_volume:f32,volume_hover:Option<Instant>,
+pub struct Preview { pub(crate) audio_mini:audio_mini::State, lyrics:lyrics::Lyrics, unresolved:bool, subtitle_overlay_revision:Option<u64>,subtitle_overlay:subtitle_overlay::Overlay,refreshing_info:bool,network_refresh_pending:bool,stream_buffer:Arc<stream_buffer::Pool>, episode_controls:bool, episode_retry:bool, playback_speed:f64, network_recovery:buffering::RetryBudget,inactive:Option<(Instant,bool,bool)>,gpu_video:bool,video_frame:Option<Arc<crate::render_system::video::Frame>>,yuv_error:Arc<Mutex<Option<String>>>,live_subtitle:crate::live_subtitle::Live, subtitle_translation:crate::subtitle_translation::Translator, auto_subtitle:crate::auto_subtitle::Generator, subtitles:crate::subtitle_player::Subtitles,subtitle_revision:u64,gif_loop:crate::gif_playback::State,edit_clip:Option<Arc<crate::audio_edit::Clip>>,trim:crate::media_trim::Trim,trim_preview_end:Option<f64>,trim_preview_next:Option<(f64,f64)>,trim_scrub:Option<f64>,trim_manual_position:bool,overlay_interactive:bool,sidebar_width:f32,overlay_rect:Option<egui::Rect>,canvas_rect:Option<egui::Rect>,sidebar_rect:Option<egui::Rect>,playlist_mode:bool,playlist_previous:bool,playlist_previous_available:bool,playlist_sources:Option<(usize,Vec<(usize,String)>)>,playlist_source_pick:Option<usize>,playlist_next:bool,playlist_ended:bool,initial_seek:Option<f64>,history_file:Option<(PathBuf,crate::media_history::Identity)>,history_error:Option<String>,autoplay_pending:bool,meter_trails:[f32;2],video_gesture:Option<VideoGesture>,info:Option<Info>,probe:Option<mpsc::Receiver<Result<Info,String>>>,network:Option<(NetworkInput,Option<NetworkInput>)>,discover_network:bool,network_tab:bool,initial_audio:Option<usize>,playback:Option<Playback>,texture:Option<egui::TextureHandle>,poster:Option<egui::ColorImage>,error:Option<String>,position:f64,started:Option<Instant>,volume:f32,remembered_volume:f32,volume_hover:Option<Instant>,
     waveform:Option<Vec<Vec<f32>>>,wave_job:Option<WaveJob>,wave_error:Option<String>,scale_mode:String,display_aspect:u8,zoom:Option<f32>,pan:egui::Vec2,flip_x:bool,flip_y:bool,decoder:String,
     frame_times:Option<Arc<Vec<f64>>>,index_job:Option<IndexJob>,index_error:Option<String>,frame_job:Option<FrameJob>,current_frame:Option<usize>,selected_audio:Option<u64>,edit_audio:Option<edit_audio::Source>,edit_audio_muted:bool,edit_subtitle:Option<edit_audio::Source>,seek_drag:Option<(f64,bool)>,cache:Arc<Mutex<FrameCache>>,playback_origin:f64,resume_position:Option<f64>,keyboard_seek:Option<f64>,keyboard_seek_hint:Option<(f64,Instant)>,keyboard_volume_hint:Option<Instant> }
-impl Default for Preview {fn default()->Self {let preference=*volume_preference().lock().unwrap();Self {unresolved:false,subtitle_overlay_revision:None,subtitle_overlay:Default::default(),refreshing_info:false,network_refresh_pending:false,stream_buffer:Arc::new(Default::default()),episode_controls:false,episode_retry:false,playback_speed:1.0,network_recovery:Default::default(),inactive:None,gpu_video:true,video_frame:None,yuv_error:Arc::new(Mutex::new(None)),live_subtitle:Default::default(),subtitle_translation:Default::default(),auto_subtitle:Default::default(),subtitles:Default::default(),subtitle_revision:0,gif_loop:Default::default(),edit_clip:None,trim:crate::media_trim::Trim::default(),trim_preview_end:None,trim_preview_next:None,trim_scrub:None,trim_manual_position:false,overlay_interactive:false,sidebar_width:0.0,overlay_rect:None,canvas_rect:None,sidebar_rect:None,playlist_mode:false,playlist_previous:false,playlist_previous_available:false,playlist_sources:None,playlist_source_pick:None,playlist_next:false,playlist_ended:false,initial_seek:None,history_file:None,history_error:None,autoplay_pending:false,meter_trails:[0.0;2],video_gesture:None,info:None,probe:None,network:None,discover_network:false,network_tab:false,initial_audio:None,playback:None,texture:None,poster:None,error:None,position:0.0,started:None,volume:preference.volume,remembered_volume:preference.remembered,volume_hover:None,waveform:None,wave_job:None,wave_error:None,scale_mode:"fit".into(),display_aspect:0,zoom:None,pan:egui::Vec2::ZERO,flip_x:false,flip_y:false,decoder:"auto".into(),frame_times:None,index_job:None,index_error:None,frame_job:None,current_frame:None,selected_audio:None,edit_audio:None,edit_audio_muted:false,edit_subtitle:None,seek_drag:None,cache:Arc::new(Mutex::new(FrameCache::default())),playback_origin:0.0,resume_position:None,keyboard_seek:None,keyboard_seek_hint:None,keyboard_volume_hint:None}}}
+impl Default for Preview {fn default()->Self {let preference=*volume_preference().lock().unwrap();Self {audio_mini:Default::default(),lyrics:Default::default(),unresolved:false,subtitle_overlay_revision:None,subtitle_overlay:Default::default(),refreshing_info:false,network_refresh_pending:false,stream_buffer:Arc::new(Default::default()),episode_controls:false,episode_retry:false,playback_speed:1.0,network_recovery:Default::default(),inactive:None,gpu_video:true,video_frame:None,yuv_error:Arc::new(Mutex::new(None)),live_subtitle:Default::default(),subtitle_translation:Default::default(),auto_subtitle:Default::default(),subtitles:Default::default(),subtitle_revision:0,gif_loop:Default::default(),edit_clip:None,trim:crate::media_trim::Trim::default(),trim_preview_end:None,trim_preview_next:None,trim_scrub:None,trim_manual_position:false,overlay_interactive:false,sidebar_width:0.0,overlay_rect:None,canvas_rect:None,sidebar_rect:None,playlist_mode:false,playlist_previous:false,playlist_previous_available:false,playlist_sources:None,playlist_source_pick:None,playlist_next:false,playlist_ended:false,initial_seek:None,history_file:None,history_error:None,autoplay_pending:false,meter_trails:[0.0;2],video_gesture:None,info:None,probe:None,network:None,discover_network:false,network_tab:false,initial_audio:None,playback:None,texture:None,poster:None,error:None,position:0.0,started:None,volume:preference.volume,remembered_volume:preference.remembered,volume_hover:None,waveform:None,wave_job:None,wave_error:None,scale_mode:"fit".into(),display_aspect:0,zoom:None,pan:egui::Vec2::ZERO,flip_x:false,flip_y:false,decoder:"auto".into(),frame_times:None,index_job:None,index_error:None,frame_job:None,current_frame:None,selected_audio:None,edit_audio:None,edit_audio_muted:false,edit_subtitle:None,seek_drag:None,cache:Arc::new(Mutex::new(FrameCache::default())),playback_origin:0.0,resume_position:None,keyboard_seek:None,keyboard_seek_hint:None,keyboard_volume_hint:None}}}
 impl Preview {
     fn burned_subtitle(&self)->Option<crate::subtitle_player::Render>{
         if self.trim.is_open(){self.subtitles.render()}else{None}
@@ -1138,7 +1141,15 @@ impl Preview {
     pub fn playlist_position(&self)->f64 {self.position_now()}
     pub(crate) fn playback_speed(&self)->f64 {self.playback_speed}
     pub(crate) fn inherit_playback_speed(&mut self, speed:f64){self.playback_speed=if speed.is_finite(){speed.clamp(1.0,4.0)}else{1.0};}
+    pub(crate) fn set_lyrics(&mut self,source:Option<&str>,ctx:&egui::Context){self.lyrics.update(source,ctx);}
+    pub(crate) fn set_cached_lyrics(&mut self,path:&Path,ctx:&egui::Context){self.lyrics.update_local(path,ctx);}
+    pub(crate) fn is_audio_presentation(&self)->bool{self.audio_only_codec().is_some()||self.audio_mini.known_audio}
     pub fn playlist_duration(&self)->Option<f64> {self.info.as_ref().map(|i|i.duration)}
+    pub(crate) fn audio_only_codec(&self)->Option<String>{
+        let info=self.info.as_ref()?;
+        if info.video.is_some()||!info.audio{return None;}
+        info.audio_tracks.iter().find(|track|Some(track.index)==self.selected_audio).or_else(||info.audio_tracks.first()).map(|track|track.codec.clone())
+    }
     pub fn playlist_playing(&self)->bool {self.is_playing()}
     pub fn playlist_failed(&self)->bool {self.error.is_some()}
     pub(crate) fn take_episode_retry(&mut self)->bool { std::mem::take(&mut self.episode_retry) }
@@ -1305,6 +1316,7 @@ impl Preview {
         preview.autoplay_pending = previous.is_none_or(|previous| previous.autoplay_pending || previous.is_playing());
         if let Some(previous) = previous {
             // Same-media URL refresh keeps presentation while fresh metadata is probed.
+            preview.audio_mini=previous.audio_mini.clone();preview.audio_mini.pick=None;preview.audio_mini.mode_changed=false;
             preview.info=previous.info.clone();preview.refreshing_info=preview.info.is_some();
             if let Some(info)=&mut preview.info {
                 info.network_video=preview.network.as_ref().map(|(video,_)|video.clone());
@@ -1426,11 +1438,13 @@ impl Preview {
     pub(crate) fn set_display_aspect(&mut self,aspect:u8){self.display_aspect=aspect.min(2);}
     pub fn file_size(&self)->Option<u64> {self.info.as_ref().map(|info|info.file_size)}
     pub fn trim_entry_button(&mut self,ui:&mut egui::Ui,path:&Path) {
+        if !self.network_tab {self.lyrics.update_local(path,ui.ctx());}
         let duration=self.info.as_ref().map_or(0.0,|info|info.duration);
         let label=if self.info.as_ref().is_some_and(|info|info.video.is_some()){"视频编辑"}else{"音频编辑"};
         if ui.add_enabled(duration>0.0,egui::Button::new(crate::localization::tr(label))).clicked() {
             self.open_trim_editor(ui,path,duration);
         }
+        if !self.has_video(){self.lyrics.tabs(ui);}
     }
     fn open_trim_editor(&mut self,ui:&egui::Ui,path:&Path,duration:f64) {
             self.autoplay_pending=false;self.initial_seek=None;self.stop_playback();
@@ -1765,6 +1779,7 @@ impl Preview {
     }
 
     pub(crate) fn show_with_video_actions(&mut self,ui:&mut egui::Ui,path:&Path,mut video_actions:Option<&mut dyn FnMut(&mut egui::Ui)>) {
+        if !self.network_tab {self.lyrics.update_local(path,ui.ctx());}
         if self.unresolved{
             let position=ui.available_rect_before_wrap().min;
             egui::Area::new(egui::Id::new(("unresolved_error_overlay",ui.ctx().viewport_id(),path)))
@@ -1802,7 +1817,7 @@ impl Preview {
         let fullscreen=is_fullscreen(ui.ctx()) || floating;
         let external_exclusion=ui.ctx().data(|data|data.get_temp::<egui::Rect>(egui::Id::new("media_overlay_exclusion")));
         let mut overlay_exclusion=external_exclusion;
-        let controls_visible=!fullscreen||fullscreen_controls_visible(ui.ctx());
+        let controls_visible=!fullscreen||self.info.as_ref().is_some_and(|info|info.video.is_none()&&info.audio)||fullscreen_controls_visible(ui.ctx());
         if fullscreen&&!controls_visible{ui.ctx().set_cursor_icon(egui::CursorIcon::None);}
         let previous_volume=(self.volume,self.remembered_volume);
         let television_volume_changed=self.television_keyboard(ui);
@@ -1825,7 +1840,10 @@ impl Preview {
             Ok(result)=>{self.probe=None;let result=result.and_then(|info|if self.episode_controls&&placeholder_video(&info){Err(crate::localization::tr("播放地址返回占位图片，未取得有效视频").to_owned())}else{Ok(info)});match result {Ok(info)=>{self.position=if self.playlist_mode&&info.duration<=0.0{0.0}else{crate::media_history::restore_position(self.position,info.duration)};self.selected_audio=self.initial_audio.take().and_then(|index|info.audio_tracks.get(index)).or_else(||info.audio_tracks.iter().find(|t|t.default)).or_else(||info.audio_tracks.first()).map(|t|t.index);if info.stream_title.is_some() { ui.ctx().request_repaint(); }self.info=Some(info);if self.autoplay_pending && !(self.discover_network && self.info.as_ref().is_some_and(|info| !info.variants.0.is_empty())) {self.autoplay_pending=false;self.play(ui.ctx(),path);}},Err(error)=>self.error=Some(error)}},
             Err(mpsc::TryRecvError::Disconnected)=>{self.probe=None;self.error=Some("媒体信息读取失败".into());},Err(mpsc::TryRecvError::Empty)=>{}
         }}
-        if self.probe.is_some() && self.info.is_none() {self.pending_video(ui,fullscreen,true);return;}
+        if self.probe.is_some() && self.info.is_none() {
+            if floating&&self.audio_mini.known_audio{audio_mini::render(self,ui,path);}else{self.pending_video(ui,fullscreen,true);}
+            return;
+        }
         if self.autoplay_pending && self.probe.is_none() && self.info.is_some() && self.error.is_none() {
             self.autoplay_pending = false;
             if self.info.as_ref().is_some_and(|info| info.duration > 0.0 && self.position >= info.duration) { self.position = 0.0; }
@@ -1865,7 +1883,9 @@ impl Preview {
                 egui::Area::new(egui::Id::new(("media_error_overlay",ui.ctx().viewport_id(),path))).order(egui::Order::Foreground).fixed_pos(position).show(ui.ctx(),|ui|self.error_controls(ui,path));
             }
             self.pending_video(ui,fullscreen,false);return;
-        }let Some(info)=&self.info else{return};let duration=info.duration;
+        }
+        if floating && self.audio_only_codec().is_some(){audio_mini::render(self,ui,path);return;}
+        let Some(info)=&self.info else{return};let duration=info.duration;
         if !hls && info.video.is_some() && self.texture.is_none() && self.video_frame.is_none() && !self.is_playing() {
             if let Some(poster)=&self.poster {present_playback_frame(&mut self.texture,&mut self.video_frame,PlaybackFrame::Rgba(poster.clone()),self.gpu_video,ui.ctx());}
             else if self.frame_job.is_none() && self.error.is_none() {
@@ -1883,7 +1903,7 @@ impl Preview {
             Ok(result)=>{self.frame_job=None;match result {Ok((index,frame))=>{self.poster=Some(frame.clone());self.video_frame=None;self.current_frame=Some(index);self.position=self.initial_seek.unwrap_or_else(||self.frame_times.as_ref().and_then(|times|times.get(index)).copied().unwrap_or(self.position));present_playback_frame(&mut self.texture,&mut self.video_frame,PlaybackFrame::Rgba(frame),self.gpu_video,ui.ctx());},Err(error)=>self.error=Some(error)}},
             Err(mpsc::TryRecvError::Disconnected)=>{self.frame_job=None;self.error=Some("逐帧解码失败".into());},Err(mpsc::TryRecvError::Empty)=>{}
         }}
-        if !hls && info.video.is_none() && self.waveform.is_none() && self.wave_job.is_none() && self.wave_error.is_none() {
+        if !self.network_tab && !self.lyrics.selected() && !self.lyrics.resolving() && !hls && info.video.is_none() && self.waveform.is_none() && self.wave_job.is_none() && self.wave_error.is_none() {
             if duration>0.0 {self.wave_job=Some(waveform(info,path,ui.ctx()));}else{self.wave_error=Some("媒体时长未知，无法生成完整波形。".into());}
         }
         if let Some(job)=&self.wave_job {match job.receiver.try_recv(){
@@ -1967,9 +1987,16 @@ impl Preview {
             ui.ctx().data_mut(|d|d.insert_temp(id,height));
         }
         if edit_video {self.open_trim_editor(ui,path,duration);}
+        if !fullscreen && !self.network_tab && !self.playlist_mode && self.audio_only_codec().is_some(){ui.horizontal(|ui|self.trim_entry_button(ui,path));}
         if let Some(job)=&self.playback {job.control.volume.store(self.volume.to_bits(),Ordering::Relaxed);let fps=self.info.as_ref().map_or(30.0,|i|i.fps);ui.ctx().request_repaint_after(Duration::from_secs_f64((0.5/fps).clamp(0.001,0.03)));}
         if self.info.as_ref().is_some_and(|i|i.video.is_none()) {
-            paint_level_meter(ui,self.waveform.as_deref(),position,duration,&mut self.meter_trails);
+            if self.network_tab {
+                let mut peaks=[0.;2];
+                if let Some(playback)=&self.playback {for (i,peak) in peaks.iter_mut().enumerate(){*peak=playback.control.audio_peaks[i].swap(0,Ordering::Relaxed) as f32/32768.;}}
+                let channels=self.info.as_ref().map_or(2,|info|info.channels);
+                let wave=if channels==1 {vec![vec![peaks[0].max(peaks[1])]]}else{vec![vec![peaks[0]],vec![peaks[1]]]};
+                paint_level_meter(ui,Some(&wave),0.,1.,&mut self.meter_trails);
+            } else if self.waveform.is_some(){paint_level_meter(ui,self.waveform.as_deref(),position,duration,&mut self.meter_trails);}
         }
         if self.info.as_ref().is_some_and(|i|i.video.is_some()) {
             let mut step=0i32;
@@ -1994,7 +2021,8 @@ impl Preview {
         if self.playlist_mode&&self.overlay_interactive{overlay_exclusion=self.overlay_rect;}
         let (video_clicked,previous_audio,wave_seek)=ui.scope_builder(egui::UiBuilder::new().max_rect(canvas),|ui|{
             ui.set_clip_rect(canvas.intersect(ui.clip_rect()));
-        let wave_seek=self.waveform.as_ref().and_then(|wave|ui.push_id(path,|ui|paint_waveform(ui,wave,position,duration,self.is_playing())).inner);
+        let show_lyrics=self.lyrics.selected()&&!self.has_video();
+        let wave_seek=if show_lyrics{None}else{self.waveform.as_ref().and_then(|wave|ui.push_id(path,|ui|paint_waveform(ui,wave,position,duration,self.is_playing())).inner)};
         if let Some(gesture)=&wave_seek {
             if gesture.started {self.pause();self.frame_job=None;self.seek_drag=Some((gesture.position,true));}
             position=gesture.position;
@@ -2087,7 +2115,14 @@ impl Preview {
             }
             if let Some(info)=&self.info {response.context_menu(|ui|{crate::theme::menu_no_wrap(ui);display_menu(ui,&mut self.display_aspect,&mut self.flip_x,&mut self.flip_y);audio_menu(ui,info,&mut self.selected_audio,self.network_tab);self.live_subtitle.show(ui,self.selected_audio.is_some());self.live_subtitle.status(ui);if !hls && info.gif.is_none(){self.subtitles.menu(ui,&info.subtitles);}});}
         }
-        else if self.waveform.is_none() {ui.label(crate::localization::tr("音频播放"));}
+        else if show_lyrics {self.lyrics.show(ui,position);}
+        else if self.waveform.is_none() {
+            ui.label(crate::localization::tr("音频播放"));
+            if let Some(info)=&self.info {
+                if let Some(title)=&info.stream_title {ui.heading(title);}
+                for (label,value) in &info.audio_tags {ui.label(format!("{}: {}",crate::localization::tr(label),value));}
+            }
+        }
         if fullscreen && self.error.is_some() {
             egui::Area::new(egui::Id::new(("media_error_overlay",ui.ctx().viewport_id(),path))).order(egui::Order::Foreground).fixed_pos(canvas.left_top()+egui::vec2(8.0,8.0)).show(ui.ctx(),|ui|self.error_controls(ui,path));
         }
@@ -2218,11 +2253,11 @@ impl Preview {
             if let Some(job)=&self.playback {job.control.volume.store(self.volume.to_bits(),Ordering::Relaxed);}
 
             let video=self.has_video();
-            let mode_buttons=2.0;
+            let mode_buttons=if video{2.0}else{1.0};
             let transport_spacing=ui.spacing().item_spacing.x;
             let show_rate=!compact && self.playback.as_ref().is_some_and(|job|job.control.receive_rate.is_some());
             if show_rate {ui.spacing_mut().item_spacing.x=4.0;}
-            let (rect,response)=ui.allocate_exact_size(egui::vec2((ui.available_width()-if video{mode_buttons*(28.0+transport_spacing)}else{0.0}-if self.playlist_sources.is_some(){self.source_menu_width()+transport_spacing}else{0.0}-if show_rate{88.0+8.0-transport_spacing}else{0.0}).max(1.0),28.0),egui::Sense::click_and_drag());
+            let (rect,response)=ui.allocate_exact_size(egui::vec2((ui.available_width()-if video||self.info.as_ref().is_some_and(|info|info.audio){mode_buttons*(28.0+transport_spacing)}else{0.0}-if self.playlist_sources.is_some(){self.source_menu_width()+transport_spacing}else{0.0}-if show_rate{88.0+8.0-transport_spacing}else{0.0}).max(1.0),28.0),egui::Sense::click_and_drag());
             if fullscreen && duration>0.0 {
                 // Paint disjoint regions so the played section does not stack two translucent fills.
                 let split=rect.left()+rect.width()*(position/duration).clamp(0.0,1.0) as f32;
@@ -2275,8 +2310,10 @@ impl Preview {
             }
             ui.spacing_mut().item_spacing.x=transport_spacing;
             self.source_menu(ui);
-            if video {
-                floating::mode_buttons(ui);
+            if video {floating::mode_buttons(ui);}
+            else if self.info.as_ref().is_some_and(|info|info.audio) {
+                if !self.network_tab && !self.playlist_mode {floating::set_source(ui.ctx(),path);}
+                if floating::is_window(ui.ctx()){floating::return_button(ui);}else{floating::button(ui);}
             }
         }));};
         if fullscreen {
@@ -2614,7 +2651,7 @@ pub(crate) fn time(seconds:f64)->String {let ms=(seconds.max(0.0)*1000.0).round(
 struct WaveJob {control:Arc<Control>,receiver:mpsc::Receiver<Result<Vec<Vec<f32>>,String>>}
 struct IndexJob {control:Arc<Control>,receiver:mpsc::Receiver<Result<Vec<f64>,String>>}
 struct FrameJob {control:Arc<Control>,receiver:mpsc::Receiver<Result<(usize,egui::ColorImage),String>>}
-fn frame_control()->Arc<Control> {Arc::new(Control {stream_duration:0.0,stream_buffer_used:AtomicBool::new(false),stream_buffer:Arc::new(Default::default()),decoder_errors:Mutex::new(Vec::new()),speed:1.0,recovery:Mutex::new(Default::default()),buffering:AtomicBool::new(false),network_buffer:false,video_fps:25.0,video_queue:Arc::new(Default::default()),audio_queue:Arc::new(Default::default()),audio_written:std::sync::atomic::AtomicU64::new(0),live_subtitle:Mutex::new(None),stop:AtomicBool::new(false),volume:AtomicU32::new(0),children:Mutex::new(Vec::new()),clock:Mutex::new(None),video_ready:AtomicBool::new(true),paused:AtomicBool::new(false),pause_at:Mutex::new(None),receive_rate:None,audio_samples:None,audio_ended:AtomicBool::new(false),video_progress:Mutex::new(0.0),video_ended:AtomicBool::new(false),network_video:false,last_video:Mutex::new(Instant::now())})}
+fn frame_control()->Arc<Control> {Arc::new(Control {audio_peaks:Arc::new([AtomicU32::new(0),AtomicU32::new(0)]),stream_duration:0.0,stream_buffer_used:AtomicBool::new(false),stream_buffer:Arc::new(Default::default()),decoder_errors:Mutex::new(Vec::new()),speed:1.0,recovery:Mutex::new(Default::default()),buffering:AtomicBool::new(false),network_buffer:false,video_fps:25.0,video_queue:Arc::new(Default::default()),audio_queue:Arc::new(Default::default()),audio_written:std::sync::atomic::AtomicU64::new(0),live_subtitle:Mutex::new(None),stop:AtomicBool::new(false),volume:AtomicU32::new(0),children:Mutex::new(Vec::new()),clock:Mutex::new(None),video_ready:AtomicBool::new(true),paused:AtomicBool::new(false),pause_at:Mutex::new(None),receive_rate:None,audio_samples:None,audio_ended:AtomicBool::new(false),video_progress:Mutex::new(0.0),video_ended:AtomicBool::new(false),network_video:false,last_video:Mutex::new(Instant::now())})}
 fn cancel_frame_task(control:&Control) {
     control.stop.store(true,Ordering::Relaxed);
     let children=std::mem::take(&mut *control.children.lock().unwrap());
@@ -2773,11 +2810,16 @@ fn waveform_track(info:&Info,path:&Path,audio:Option<u64>,ctx:&egui::Context)->W
 }
 // The meter uses the source waveform envelope; it is not an output-device meter.
 pub(crate) fn paint_level_meter(ui:&mut egui::Ui,wave:Option<&[Vec<f32>]>,position:f64,duration:f64,trails:&mut [f32;2]) {
+    paint_level_meter_layout(ui,wave,position,duration,trails,false);
+}
+fn paint_level_meter_layout(ui:&mut egui::Ui,wave:Option<&[Vec<f32>]>,position:f64,duration:f64,trails:&mut [f32;2],compact:bool) {
     let decay=ui.input(|input|input.stable_dt.clamp(0.0,0.1))*(5.0/60.0);
     let channels=wave.map_or(1,|wave|wave.len());
     for channel in 0..channels {
         ui.horizontal(|ui| {
-            let (label_rect,_)=ui.allocate_exact_size(egui::vec2(36.0,18.0),egui::Sense::hover());
+            if compact {ui.spacing_mut().item_spacing.x=5.;}
+            let label_width=if compact {if channels==1{35.}else{10.}}else{36.};
+            let (label_rect,_)=ui.allocate_exact_size(egui::vec2(label_width,18.0),egui::Sense::hover());
             ui.painter().text(label_rect.left_center(),egui::Align2::LEFT_CENTER,if channels==1{"Mono"}else if channel==0{"L"}else{"R"},egui::FontId::proportional(13.0),ui.visuals().text_color());
             let peak=wave.and_then(|wave|wave.get(channel)).and_then(|peaks| {
                 let index=if duration>0.0{((position/duration).clamp(0.0,1.0)*peaks.len() as f64) as usize}else{0};
@@ -2785,7 +2827,11 @@ pub(crate) fn paint_level_meter(ui:&mut egui::Ui,wave:Option<&[Vec<f32>]>,positi
             });
             let db=peak.filter(|p|*p>0.0).map(|p|20.0*p.log10());
             let label=if wave.is_none(){"— dBFS".to_owned()}else{db.map_or_else(||"−∞ dBFS".into(),|db|format!("{db:.1} dBFS"))};
-            let (rect,response)=ui.allocate_exact_size(egui::vec2((ui.available_width()-86.0).max(20.0),18.0),egui::Sense::hover());
+            let readout=if compact {
+                let font=egui::TextStyle::Small.resolve(ui.style());
+                ui.painter().layout_no_wrap("−99.9 dBFS".into(),font,ui.visuals().text_color()).size().x+ui.spacing().item_spacing.x
+            }else{86.};
+            let (rect,response)=ui.allocate_exact_size(egui::vec2((ui.available_width()-readout).max(20.0),18.0),egui::Sense::hover());
             let painter=ui.painter_at(rect);painter.rect_filled(rect,2.0,ui.visuals().extreme_bg_color);
             let level=db.map_or(0.0,|db|((db+60.0)/60.0).clamp(0.0,1.0));
             for segment in 0..100 {
@@ -3577,7 +3623,7 @@ mod tests {
         let state=Arc::get_mut(&mut control).unwrap();
         state.audio_samples=Some(samples.clone());state.network_video=true;
         *state.clock.lock().unwrap()=Some(Instant::now()-Duration::from_secs(30));
-        let mut audio=ProgressAudio{source:rodio::buffer::SamplesBuffer::new(2,48000,vec![0i16;48000]),samples};
+        let mut audio=ProgressAudio{peaks:Arc::new([AtomicU32::new(0),AtomicU32::new(0)]),channel:0,source:rodio::buffer::SamplesBuffer::new(2,48000,vec![0i16;48000]),samples};
         assert_eq!(state.elapsed(),0.0);
         for _ in 0..24000 {audio.next().unwrap();}
         assert!((state.elapsed()-0.25).abs()<0.0001);

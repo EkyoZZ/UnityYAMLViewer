@@ -3,6 +3,15 @@ use super::*;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration,Instant};
 type Source=(String,String);
+pub(crate) fn thumbnail_documents(docs:&[Document],catalog:&HashMap<String,PathBuf>,stop:&AtomicBool)->Result<Vec<Document>,String>{
+    let paused=AtomicBool::new(false);
+    let mut resolver=Resolver::new(Some(catalog),stop,&paused,docs);
+    resolver.generated_limit=64*1024*1024;
+    let level=resolver.level(docs,None,None,0);
+    if stop.load(std::sync::atomic::Ordering::Relaxed){return Err("Preview cancelled".into());}
+    if level.docs.len()>50_000{return Err("Prefab thumbnail exceeds 50,000 documents".into());}
+    Ok(level.docs)
+}
 const SOURCE_BUDGET:usize=512*1024*1024;
 const EXPANSION_BUDGET:usize=512*1024*1024;
 const EXPANSION_DOCUMENT_LIMIT:usize=500_000;

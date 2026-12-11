@@ -288,7 +288,7 @@ fn restore_channel(entries:&[Entry],view:&iptv::View,state:&State)->Option<usize
     channel.sources.iter().copied().find(|index|entries[*index].path==state.item)
         .or_else(||channel.sources.get(state.source_index).copied()).or_else(||channel.sources.first().copied())
 }
-fn shuffle_order(count:usize,current:usize,first:bool,random:&mut u64)->Vec<usize>{
+pub(crate) fn shuffle_order(count:usize,current:usize,first:bool,random:&mut u64)->Vec<usize>{
     let mut order:Vec<_>=(0..count).filter(|i|!first||*i!=current).collect();
     *random=(*random).max(1);
     for i in (1..order.len()).rev(){*random^=*random<<13;*random^=*random>>7;*random^=*random<<17;let j=*random as usize%(i+1);order.swap(i,j);}
@@ -561,11 +561,25 @@ impl Session {
         if (measured-bottom).abs()>1.0 {ui.ctx().data_mut(|data|data.insert_temp(footer_id,measured));ui.ctx().request_repaint();}
     }
     pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,fullscreen:bool){
+        crate::media_preview::floating::set_source(ui.ctx(),path);
         self.refresh_tv();
         self.ctx=Some(ui.ctx().clone());
         self.poll_writes();
         let old_settings=(self.state.mode,self.state.numbers,self.state.episodes,self.state.intro.clone(),self.state.outro.clone(),self.state.open,self.state.width,self.state.height_ratio);
         let compact=crate::media_preview::floating::is_window(ui.ctx()) && !crate::media_preview::is_fullscreen(ui.ctx());
+        let mini=compact&&self.preview.as_ref().is_some_and(Preview::is_audio_presentation);
+        let media_path=self.entries[self.current].path.clone();
+        let was_playing=self.preview.as_ref().is_some_and(Preview::playlist_playing);
+        let bounds=ui.available_rect_before_wrap();let mut player_rect=bounds;
+        if mini {
+            if let Some(preview)=&mut self.preview{
+                preview.audio_mini.items=self.entries.iter().enumerate().map(|(i,item)|(i,item.title.clone())).collect();
+                preview.audio_mini.current=self.current;preview.audio_mini.mode=self.state.mode.min(2);
+                preview.show(ui,&media_path);
+                if preview.audio_mini.mode_changed{preview.audio_mini.mode_changed=false;self.state.mode=preview.audio_mini.mode;self.shuffle.clear();self.shuffle_started=false;}
+            }
+            if let Some(index)=self.preview.as_mut().and_then(|p|p.audio_mini.pick.take()){self.switch(index,path);}
+        }else{
         let open=if compact{self.compact_open}else{self.state.open};
         if compact&&open{crate::media_preview::keep_controls_visible(ui.ctx());}
         let controls_visible=!fullscreen||crate::media_preview::fullscreen_controls_visible(ui.ctx());
@@ -576,7 +590,6 @@ impl Session {
         let animated=ui.ctx().animate_bool(egui::Id::new(("playlist_open",path,compact)),open);
         let panel_width=if animated<=0.001{0.0}else{(self.state.width+6.0)*animated};
         let media_path=self.entries[self.current].path.clone();
-        let was_playing=self.preview.as_ref().is_some_and(Preview::playlist_playing);
         let (arrow_now,arrow_pointer,arrow_moved)=ui.input(|input|(input.time,input.pointer.hover_pos(),input.events.iter().any(|event|matches!(event,egui::Event::PointerMoved(_)))));
         if arrow_moved&&arrow_pointer.is_some_and(|pos|self.preview.as_ref().and_then(Preview::canvas_rect).is_some_and(|rect|rect.contains(pos))){self.arrow_last_motion=Some(arrow_now);}
         let mut preview=self.preview.take();
@@ -593,7 +606,7 @@ impl Session {
         let playback_bounds=ui.available_rect_before_wrap();
         if let Some(rect)=floating_rect.filter(|_|controls_visible){ui.ctx().data_mut(|data|data.insert_temp(egui::Id::new("media_overlay_exclusion"),rect.expand2(egui::vec2(24.0,0.0))));}
         if let Some(p)=&mut preview{p.set_overlay_interactive(self.arrow_last_motion.is_some_and(|last|arrow_now-last<1.0)&&controls_visible);p.set_sidebar_width(if fullscreen{0.0}else{panel_width});p.show(ui,&media_path);}else{ui.label(tr("列表中的媒体文件不存在"));}
-        let player_rect=preview.as_ref().and_then(Preview::canvas_rect).unwrap_or_else(||{
+        player_rect=preview.as_ref().and_then(Preview::canvas_rect).unwrap_or_else(||{
             egui::Rect::from_min_max(playback_bounds.min,egui::pos2((playback_bounds.right()-panel_width).max(playback_bounds.left()+1.0),(playback_bounds.bottom()-32.0).max(playback_bounds.top()+1.0)))
         });
         ui.ctx().data_mut(|data|data.remove::<egui::Rect>(egui::Id::new("media_overlay_exclusion")));
@@ -639,6 +652,7 @@ impl Session {
             crate::icons::paint(ui,if open{crate::icons::Icon::ChevronRight}else{crate::icons::Icon::ChevronLeft},icon_rect,egui::Color32::WHITE);
             if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tr(if open{"收起播放列表"}else{"展开播放列表"})).clicked(){if compact{self.compact_open=!self.compact_open;}else{self.state.open=!self.state.open;}self.scroll_current=if compact{self.compact_open}else{self.state.open};}
         });
+        }
         }
         let mut advance=false;let is_audio=self.preview.as_ref().filter(|p|p.playlist_duration().is_some()).map_or(audio(&media_path),|p|!p.has_video());
         let manual_next=self.preview.as_mut().is_some_and(Preview::take_playlist_next);

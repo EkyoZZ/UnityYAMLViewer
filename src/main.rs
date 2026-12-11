@@ -212,6 +212,7 @@ struct YamlTable {
 #[derive(Default)]
 struct ViewerApp {
     folder_preview_path: Option<PathBuf>,
+    retired_folder_previews: Vec<PathBuf>,
     folder_preview_root: Option<PathBuf>,
     folder_browser: folder_browser::FolderBrowser,
     window_layout: window_layout::State,
@@ -275,6 +276,7 @@ struct ViewerApp {
     third_party: third_party::Manager,
     updater: updater::Updater,
     preview: static_preview::Preview,
+    pending_tab_preview: Option<(PathBuf,static_preview::Preview,bool)>,
     preview_text: Arc<str>,
     preview_documents: Vec<Document>,
     nested_selected: Option<(PathBuf,String)>,
@@ -829,7 +831,7 @@ impl ViewerApp {
         ).add_filter("Spine 3.8", &["skel", "bytes", "json", "txt"])
         .add_filter("PDF", &["pdf"])
         .add_filter("Office / OpenDocument", &["doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf"])
-        .add_filter(crate::localization::tr("图片"), &["png", "jpg", "jpeg", "tga", "bmp", "webp", "svg", "gif", "psd", "ico"])
+        .add_filter(crate::localization::tr("图片"), &["png", "jpg", "jpeg", "tga", "bmp", "webp", "svg", "gif", "psd", "psb", "ico"])
         .add_filter(crate::localization::tr("模型"), &["fbx", "obj"])
         .add_filter(crate::localization::tr("音频"), &["mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "wma", "opus", "aiff", "aif"])
         .add_filter(crate::localization::tr("播放列表"), &["m3u8", "m3u"])
@@ -868,7 +870,8 @@ impl ViewerApp {
         self.open_file_with_directory_tracking(path, true);
     }
 
-    fn open_folder_file(&mut self, path: PathBuf, root: PathBuf, ctx: &egui::Context) {
+    fn open_folder_file(&mut self, path: PathBuf, root: PathBuf, _ctx: &egui::Context) {
+        self.folder_browser.deactivate_gallery();
         self.preserve_modified_folder_preview();
         self.folder_preview_root = Some(root);
         self.assets.select_folder_image(&path);
@@ -882,6 +885,7 @@ impl ViewerApp {
             return;
         }
         if let Some(previous) = self.folder_preview_path.take() {
+            if self.pending_tab_preview.as_ref().is_some_and(|(path,_,_)|path==&previous){self.pending_tab_preview=None;}
             // Drop obsolete directory clicks while keeping explicit open requests.
             if !self.load_record_recent.contains(&previous) {
                 self.load_queue.retain(|queued| queued != &previous);
@@ -889,10 +893,10 @@ impl ViewerApp {
                     if job.path == previous { job.cancelled.store(true, Ordering::Relaxed); }
                 }
             }
-            if let Some(index) = self.tabs.iter().position(|tab| tab.path == previous) {
+            if self.tabs.iter().any(|tab| tab.path == previous) {
                 // An editing session or dirty playlist promotes the preview to a regular tab.
                 if !self.edits.contains_key(&previous) && !self.assets.playlist_dirty(&previous) {
-                    self.close_tab(index, ctx);
+                    if !self.retired_folder_previews.contains(&previous){self.retired_folder_previews.push(previous);}
                 }
             }
         }
@@ -900,6 +904,16 @@ impl ViewerApp {
             self.folder_preview_path = Some(path.clone());
         }
         self.open_file_with_options(path, true, false);
+    }
+
+    fn retire_replaced_folder_previews(&mut self,ctx:&egui::Context){
+        if self.pending_tab_preview.is_some() || self.loading.is_some() || !self.load_queue.is_empty()
+            || self.path.as_ref().is_some_and(|path|self.retired_folder_previews.contains(path)){return;}
+        for path in std::mem::take(&mut self.retired_folder_previews){
+            if self.path.as_ref()==Some(&path){continue;}
+            if self.edits.contains_key(&path)||self.assets.playlist_dirty(&path){continue;}
+            if let Some(index)=self.tabs.iter().position(|tab|tab.path==path){self.close_tab(index,ctx);}
+        }
     }
 
     fn open_file_with_directory_tracking(&mut self, path: PathBuf, remember_directory: bool) {
@@ -919,6 +933,7 @@ impl ViewerApp {
             }
             return;
         }
+        self.folder_browser.deactivate_gallery();
         if remote_file::is_cached(&path) || remote_file::is_hls(&path) || self.assets.has_network_source(&path) { /* Network sources do not change the local open directory. */ }
         else if remember_directory && !self.restoring_session {
             self.last_open_dir = path.parent().map(PathBuf::from);
@@ -1005,6 +1020,18 @@ impl ViewerApp {
 
     fn activate_tab(&mut self,index:usize){self.activate_tab_preserving_playback(index,false);}
     fn activate_tab_preserving_playback(&mut self,index:usize,preserve:bool) {
+        let tab=&self.tabs[index];
+        if self.path.as_ref()!=Some(&tab.path) && self.settings.auto_open_preview && static_preview::Preview::available(&tab.documents,Some(&tab.path)) {
+            if self.pending_tab_preview.as_ref().is_none_or(|(path,_,_)|path!=&tab.path) {
+                self.pending_tab_preview=Some((tab.path.clone(),self.preview.for_transition(),preserve));
+            }
+            return;
+        }
+        self.pending_tab_preview=None;
+        self.activate_tab_now(index,preserve);
+    }
+    fn activate_tab_now(&mut self,index:usize,preserve:bool) {
+        self.folder_browser.deactivate_gallery();
         if preserve {self.assets.pause_media_except(Some(&self.tabs[index].path));}else{self.assets.pause_media();}
         self.locate_target = None;
         let tab = self.tabs[index].clone();
@@ -1026,6 +1053,7 @@ impl ViewerApp {
     }
 
     fn close_tab(&mut self, mut index: usize, ctx: &egui::Context) {
+        let gallery_was_active=self.folder_browser.gallery_active();
         if self.assets.playlist_dirty(&self.tabs[index].path){self.pending_playlist_close=Some(self.tabs[index].path.clone());return;}
         if let Some(session) = self.edits.get(&self.tabs[index].path) {
             if session.lock().unwrap().has_changes() {
@@ -1077,6 +1105,7 @@ impl ViewerApp {
                 else { self.active_tab.min(self.tabs.len() - 1) };
             self.activate_tab(next);
         }
+        if gallery_was_active||self.tabs.is_empty(){self.folder_browser.activate_gallery();}
     }
 
     fn display_name(&self, doc: &Document) -> String {
@@ -1665,6 +1694,7 @@ impl eframe::App for ViewerApp {
         render_system::shutdown();
     }
     fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let frame_path=self.path.clone();
         let context = root_ui.ctx().clone();
         let ctx = &context;
         self.window_layout.observe_window(ctx);
@@ -1703,7 +1733,26 @@ impl eframe::App for ViewerApp {
             self.open_file_with_directory_tracking(path,false);
         }
         self.poll_file_load(ctx);
+        if let Some((path,mut preview,preserve))=self.pending_tab_preview.take() {
+            if let Some(index)=self.tabs.iter().position(|tab|tab.path==path) {
+                let docs=self.tabs[index].documents.clone();
+                let rect=egui::Rect::from_min_size(egui::pos2(-20000.,-20000.),egui::vec2(640.,800.));
+                let mut hidden=root_ui.new_child(egui::UiBuilder::new().id_salt(("pending_tab_preview",&path)).max_rect(rect));
+                hidden.set_clip_rect(egui::Rect::NOTHING);
+                let _=preview.show(&mut hidden,&docs,&path.display().to_string(),&HashMap::new(),None);
+                if preview.transition_ready {
+                    self.save_active_tab();
+                    self.activate_tab_now(index,preserve);
+                    self.preview=preview;
+                    ctx.request_discard("prepared file preview became ready");
+                } else {
+                    self.pending_tab_preview=Some((path,preview,preserve));
+                    ctx.request_repaint_after(std::time::Duration::from_millis(16));
+                }
+            }
+        }
         if ctx.data_mut(|data|data.remove_temp::<bool>(egui::Id::new("spine_reload_request"))).unwrap_or(false) {self.reload_current_file(ctx);}
+        self.retire_replaced_folder_previews(ctx);
         if let Some(inbox) = &mut self.command_inbox {
             let requests = inbox.receive();
             for request in requests {
@@ -1718,7 +1767,7 @@ impl eframe::App for ViewerApp {
         if let Some(path)=ctx.data_mut(|d|d.remove_temp::<std::path::PathBuf>(egui::Id::new("image_open_tile_project"))){self.open_file(path);}
         localization::set_language(&self.settings.language);
         self.updater.poll();
-        if self.path.as_ref().is_some_and(|path| !self.edits.contains_key(path))
+        if !self.folder_browser.gallery_active()&&self.path.as_ref().is_some_and(|path| !self.edits.contains_key(path))
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::CTRL, egui::Key::Z)) {
             if let Some(path) = self.path.clone() {
                 if let Some(session) = self.saved_histories.get(&path).cloned() {
@@ -1736,7 +1785,7 @@ impl eframe::App for ViewerApp {
                 }
             }
         }
-        let current_edit = self.path.as_ref().and_then(|path| self.edits.get(path)).cloned();
+        let current_edit = self.path.as_ref().filter(|_|!self.folder_browser.gallery_active()).and_then(|path| self.edits.get(path)).cloned();
         editing::publish(ctx, current_edit.clone(), 0..self.raw.len());
         if let Some(session) = &current_edit {
             if ctx.input(|input| input.pointer.any_pressed() || !input.pointer.any_down()) { session.lock().unwrap().finish_drag(); }
@@ -1768,7 +1817,7 @@ impl eframe::App for ViewerApp {
         }
         if self.selected.is_some() { self.last_selected = self.selected; }
         // Let visible texture nodes claim a drop before the normal file opener.
-        let defer_texture_drop = self.preview.open && material_graph::available(self.path.as_deref());
+        let defer_texture_drop = !self.folder_browser.gallery_active()&&self.preview.open && material_graph::available(self.path.as_deref());
         if !defer_texture_drop {
             let dropped_paths = ctx.input(|input| {
                 input
@@ -1781,6 +1830,7 @@ impl eframe::App for ViewerApp {
             let batch = dropped_paths.len() > 1;
             for path in dropped_paths {
                 if let Some(point) = native_window::file_drop_position(ctx)
+                    && !self.folder_browser.gallery_active()
                     && let Some(model) = &self.path
                     && self.assets.drop_model_file(model, point, &path, batch) {
                     ctx.request_repaint();
@@ -1951,7 +2001,10 @@ impl eframe::App for ViewerApp {
                             if let Some(path) = remove { self.recent_files.remove(&path); }
                             if !self.recent_files.paths().is_empty() {
                                 ui.separator();
-                                if ui.button(localization::tr("清空记录")).clicked() { self.recent_files.clear(); }
+                                ui.horizontal(|ui| {
+                                    if ui.button(localization::tr("清理失效")).clicked() { self.recent_files.clean_invalid(); }
+                                    if ui.button(localization::tr("清空记录")).clicked() { self.recent_files.clear(); }
+                                });
                             }
                         });
                         if ui.button(localization::tr("新建TvBox")).clicked() {
@@ -2034,15 +2087,16 @@ impl eframe::App for ViewerApp {
         if let Some(error) = self.folder_browser.take_save_error() {
             self.status = format!("{}: {error}", localization::tr("目录浏览设置保存失败"));
         }
-        if !self.tabs.is_empty() {
+        if !self.tabs.is_empty()||self.folder_browser.gallery_enabled() {
         crate::egui_compat::Panel::top("file_tabs").show(&mut *root_ui, |ui| {
-            if !self.tabs.is_empty() {
+            if !self.tabs.is_empty()||self.folder_browser.gallery_enabled() {
                 let mut activate = None;
                 let mut close = None;
                 let mut tab_rects=Vec::new();
                 let tab_width=ui.available_width().max(1.0);
                 let spacing=ui.spacing().item_spacing;
-                let mut slots=Vec::new();let mut x=0.0;let mut y=0.0;
+                let gallery_width=if self.folder_browser.gallery_enabled(){(ui.painter().layout_no_wrap(localization::tr("瀑布流").into(),egui::FontId::proportional(14.),ui.visuals().text_color()).size().x+24.).min(tab_width)}else{0.};
+                let mut slots=Vec::new();let mut x=if gallery_width>0.{gallery_width+spacing.x}else{0.};let mut y=0.0;
                 let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
                 for (index, tab) in self.tabs.iter().enumerate() {
                     let key = self.displayed_tab_group_key(&tab.path);
@@ -2073,13 +2127,19 @@ impl eframe::App for ViewerApp {
                     slots.push(egui::Rect::from_min_size(egui::pos2(x,y),egui::vec2(width,24.0)));x+=width+spacing.x;
                 }
                 let (strip_rect,strip_response)=ui.allocate_exact_size(egui::vec2(tab_width,y+24.0),egui::Sense::hover());
+                if gallery_width>0.{
+                    let slot=egui::Rect::from_min_size(strip_rect.min,egui::vec2(gallery_width,24.));
+                    if ui.put(slot,egui::Button::selectable(self.folder_browser.gallery_active(),localization::tr("瀑布流"))).on_hover_text(localization::tr("固定首个页签，只能在目录栏关闭瀑布流。")).clicked(){
+                        self.save_active_tab();self.assets.pause_media();self.folder_browser.activate_gallery();
+                    }
+                }
                     for (position, group) in visible.iter().enumerate() {
                         let index = group.selected;
                         let members = &group.members;
                         let tab = &self.tabs[index];
                         let grouped = group.is_collapsed();
                         let title = self.displayed_tab_title(&tab.path);
-                        let is_active = self.active_tab == index;
+                        let is_active = self.active_tab == index&&!self.folder_browser.gallery_active();
                         let dirty = self.assets.playlist_dirty(&tab.path) || self.edits.get(&tab.path).is_some_and(|session| session.lock().unwrap().has_changes());
                         let title = if dirty { format!("{title} *") } else { title.to_string() };
                         let slot=slots[position].translate(strip_rect.min.to_vec2());
@@ -2197,6 +2257,12 @@ impl eframe::App for ViewerApp {
         });
 
         }
+        if self.folder_browser.gallery_active(){
+            self.assets.pause_media();
+            let mut open=None;
+            crate::egui_compat::CentralPanel::default().show(&mut *root_ui,|ui|{open=self.folder_browser.show_gallery_page(ui,self.path.as_deref());});
+            if let Some((path,root))=open{self.open_folder_file(path,root,ctx);}
+        }else{
         let hierarchy_width = self.hierarchy_preferred_width(ctx);
         self.refresh_node_flags();
         self.script_properties.update(self.path.as_deref(), ctx);
@@ -2325,6 +2391,10 @@ impl eframe::App for ViewerApp {
                     });
             });
 
+        }
+        if self.path!=frame_path {
+            ctx.request_discard("file selection changed during layout");
+            return;
         }
         let material_preview=material_graph::available(self.path.as_deref());
         let preview_available = material_preview || static_preview::Preview::available(&self.documents, self.path.as_deref());
@@ -2745,6 +2815,7 @@ impl eframe::App for ViewerApp {
 			ui.small(crate::lf!("{0}　·　文件编码：{1}", self.status, if self.encoding.is_empty() { "尚未读取" } else { &self.encoding }));
 		});
 
+        }
         if let Some(request) = script_properties::take_reference_request(ctx) {
             match request {
                 script_properties::ReferenceOpen::Local(file_id) => {
@@ -3152,6 +3223,27 @@ mod name_tests {
         assert_eq!(super::name_from_text("AnimatorState:\n  m_Name: '0'\n"), Some("'0'".into()));
         assert_eq!(super::name_from_text("AnimatorState:\n  m_Name:\n  m_Speed: 1\n"), None);
         assert_eq!(super::name_from_text("AnimatorState:\n  m_Name: 0\n"), Some("0".into()));
+    }
+}
+
+#[cfg(test)]
+mod preview_transition_tests {
+    use super::*;
+    use std::path::Path;
+    #[test]
+    fn prefab_activation_keeps_current_content_until_prepared_and_latest_target_wins(){
+        let mut app=ViewerApp::default();
+        app.settings.auto_open_preview=true;
+        app.path=Some("old.mp4".into());
+        for name in ["a.prefab","b.prefab"] {
+            app.tabs.push(ViewerTab{path:name.into(),raw:"".into(),documents:parse_unity_yaml("--- !u!198 &1\nParticleSystem:\n  m_Enabled: 1\n"),selected:None,status:String::new(),encoding:String::new()});
+        }
+        app.activate_tab(0);
+        assert_eq!(app.path.as_deref(),Some(Path::new("old.mp4")));
+        assert_eq!(app.pending_tab_preview.as_ref().unwrap().0,PathBuf::from("a.prefab"));
+        app.activate_tab(1);
+        assert_eq!(app.path.as_deref(),Some(Path::new("old.mp4")));
+        assert_eq!(app.pending_tab_preview.as_ref().unwrap().0,PathBuf::from("b.prefab"));
     }
 }
 
@@ -4911,6 +5003,7 @@ fn main() -> eframe::Result {
                 recent_files: recent_files::RecentFiles::load(),
                 ..Default::default()
             };
+            if let Some(inbox)=&mut app.command_inbox {inbox.attach(&creation_context.egui_ctx);}
             app.file_associations.register_on_startup(&creation_context.egui_ctx);
             localization::set_language(&app.settings.language);
             app.assets.set_default_image_fit(app.settings.default_image_fit);

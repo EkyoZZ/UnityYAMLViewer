@@ -2,6 +2,8 @@
 use std::{path::{Path,PathBuf},sync::{Arc,mpsc},collections::HashMap};
 use eframe::egui::{self,Color32};
 mod standalone;
+mod folder_thumbnail;
+pub(crate) use folder_thumbnail::FolderScene;
 pub(crate) mod painting;
 pub(crate) fn is_model(path:&Path)->bool {path.extension().and_then(|s|s.to_str()).is_some_and(|s|matches!(s.to_ascii_lowercase().as_str(),"fbx"|"obj"))}
 pub(crate) fn component_button(ui:&mut egui::Ui,text:&str) {

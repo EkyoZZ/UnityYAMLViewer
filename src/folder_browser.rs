@@ -2,12 +2,35 @@ use std::{path::{Path, PathBuf}, sync::{mpsc,Arc,atomic::{AtomicBool,Ordering}}}
 use eframe::egui;
 use crate::localization::tr;
 
+// Display only: filesystem operations and cache keys keep the original path.
+fn display_path(path:&Path)->String{
+    let text=path.to_string_lossy();
+    if let Some(rest)=text.strip_prefix(r"\\?\"){
+        if rest.get(..4).is_some_and(|prefix|prefix.eq_ignore_ascii_case(r"UNC\")){return format!(r"\\{}",&rest[4..]);}
+        let bytes=rest.as_bytes();
+        if bytes.len()>=3&&bytes[0].is_ascii_alphabetic()&&bytes[1]==b':'&&matches!(bytes[2],b'\\'|b'/'){return rest.to_owned();}
+    }
+    text.into_owned()
+}
+
+#[path = "folder_gallery.rs"]
+mod gallery;
+#[path = "folder_prefab_preview.rs"]
+mod prefab_preview;
+
 #[derive(Default)]
 pub struct FolderBrowser {
+    gallery: gallery::Gallery,
+    thumbnails: bool,
+    gallery_active: bool,
+    saved_thumbnails: bool,
+    include_subdirectories: bool,
+    saved_include_subdirectories: bool,
     roots: Vec<Node>,
     saved: Vec<SavedRoot>,
     save_error: Option<String>,
     locate_root: Option<PathBuf>,
+    tree_selected_directory: Option<PathBuf>,
     filter:String,
     rows:Vec<Row>,
     rows_valid:bool,
@@ -27,6 +50,57 @@ impl Drop for IndexJob{fn drop(&mut self){self.cancel.store(true,Ordering::Relax
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn removing_last_root_disables_gallery_and_clears_directory_selection(){
+        let mut browser=FolderBrowser::default();browser.thumbnails=true;browser.gallery_active=true;
+        browser.gallery.selected=Some((0,"removed".into()));browser.tree_selected_directory=Some("removed".into());
+        browser.close_empty_browser();
+        assert!(!browser.gallery_enabled());assert!(!browser.gallery_active());
+        assert!(browser.gallery.selected.is_none());assert!(browser.tree_selected_directory.is_none());
+    }
+    #[test]
+    fn closing_gallery_reveals_and_selects_current_directory_in_full_tree(){
+        let path=PathBuf::from("root/sub");
+        let mut root=Node::new("root".into(),true);
+        let mut child=Node::new(path.clone(),true);child.children=Some(Vec::new());
+        root.children=Some(vec![child]);
+        let mut browser=FolderBrowser::default();browser.roots.push(root);
+        browser.set_gallery_enabled(true);browser.gallery.selected=Some((0,path.clone()));
+        browser.filter="old query".into();browser.set_gallery_enabled(false);
+        assert_eq!(browser.tree_selected_directory,Some(path.clone()));
+        assert!(browser.filter.is_empty());
+        assert_eq!(browser.reveal_gallery_directory(&egui::Context::default()),Some(path));
+        assert_eq!(browser.roots[0].expanded,Some(true));
+        assert_eq!(browser.roots[0].children.as_ref().unwrap()[0].expanded,Some(true));
+    }
+    #[test]
+    fn extended_paths_are_simplified_only_for_display(){
+        let path=PathBuf::from(r"\\?\C:\资源\effect.prefab");
+        assert_eq!(display_path(&path),r"C:\资源\effect.prefab");assert_eq!(path.to_string_lossy(),r"\\?\C:\资源\effect.prefab");
+        assert_eq!(display_path(Path::new(r"\\?\UNC\server\share\file.png")),r"\\server\share\file.png");
+        assert_eq!(display_path(Path::new(r"\\server\share\file.png")),r"\\server\share\file.png");
+        assert_eq!(display_path(Path::new(r"\\?\Volume{unknown}\file")),r"\\?\Volume{unknown}\file");
+    }
+    #[test]
+    fn pinned_gallery_is_enabled_independently_of_selected_file_and_keeps_browsing_state(){
+        let mut root=Node::new("Effect".into(),true);root.expanded=Some(true);root.children=Some(vec![Node::new("Effect/a.prefab".into(),false)]);
+        let mut browser=FolderBrowser{roots:vec![root],..Default::default()};
+        browser.gallery.selected=Some((0,"Effect".into()));browser.include_subdirectories=true;
+        browser.set_gallery_enabled(true);assert!(browser.gallery_enabled()&&browser.gallery_active());
+        browser.deactivate_gallery();assert!(browser.gallery_enabled()&&!browser.gallery_active());
+        browser.prepare_rows(&egui::Context::default());assert!(matches!(&browser.rows[1],Row::Node{route,..}if route==&vec![0,0]));
+        browser.filter="saved query".into();browser.activate_gallery();assert_eq!(browser.filter,"saved query");assert!(browser.include_subdirectories);assert_eq!(browser.gallery.selected,Some((0,"Effect".into())));
+        browser.set_gallery_enabled(false);assert!(!browser.gallery_enabled()&&!browser.gallery_active());assert!(browser.filter.is_empty());
+    }
+    #[test]
+    fn folder_sidebar_no_longer_allocates_a_second_masonry_panel(){
+        let mut root=Node::new("Effect".into(),true);root.children=Some(Vec::new());
+        let mut browser=FolderBrowser{roots:vec![root],saved:vec![SavedRoot{path:"Effect".into(),ignored:String::new()}],..Default::default()};
+        browser.set_gallery_enabled(true);browser.saved_thumbnails=true;
+        let ctx=egui::Context::default();let mut remaining=0.;let mut width=Some(230.);
+        let _=crate::egui_compat::run_headless(&ctx,egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1000.,700.))),..Default::default()},|ctx|{crate::egui_compat::CentralPanel::default().show(ctx,|ui|{browser.show(ui,None,&mut width);remaining=ui.available_width();});});
+        assert!(remaining>650.,"Gallery split still consumed the content area: {remaining}");
+    }
     #[test]
     fn filename_filter_matches_substrings_unicode_terms_and_restores_tree(){
         assert!(filename_matches("board_item_create_effect.prefab","create effect"));
@@ -85,6 +159,15 @@ struct SavedRoot {
     ignored: String,
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedBrowser {
+    roots: Vec<SavedRoot>,
+    #[serde(default)]
+    thumbnails: bool,
+    #[serde(default)]
+    include_subdirectories: bool,
+}
+
 fn config_path() -> Option<PathBuf> {
     crate::last_open_dir_config_path().map(|path| path.with_file_name("folder_browser.json"))
 }
@@ -137,7 +220,7 @@ impl Node {
         Self { path, directory, children: None, pending: None, error: None, ignored: String::new(),expanded:None }
     }
 
-    fn show_row(&mut self,ui:&mut egui::Ui,active:Option<&Path>,open:&mut Option<PathBuf>,depth:usize,height:f32,filtering:bool)->(bool,bool){
+    fn show_row(&mut self,ui:&mut egui::Ui,active:Option<&Path>,open:&mut Option<PathBuf>,depth:usize,height:f32,filtering:bool,select_directory:bool)->(bool,bool){
         let root=depth==0;
         let icon_size=ui.text_style_height(&egui::TextStyle::Button);
         let settings_width=if root{icon_size+ui.spacing().item_spacing.x}else{0.};
@@ -148,11 +231,16 @@ impl Node {
             ui.spacing_mut().item_spacing.x=2.;
             if self.directory{
                 let expanded=self.expanded.get_or_insert(root);
-                if ui.add_enabled(!filtering,egui::Button::new(if *expanded||filtering{"▼"}else{"▶"}).frame(false).min_size(egui::vec2(14.,height))).clicked(){*expanded=!*expanded;changed=true;}
+                let arrow=ui.add_enabled(!filtering,egui::Button::new("").frame(false).min_size(egui::vec2(14.,height)));
+                arrow.widget_info(||egui::WidgetInfo::labeled(egui::Role::Button,ui.is_enabled()&&!filtering,tr(if *expanded||filtering{"收起"}else{"展开"})));
+                let side=if root{10.}else{8.};
+                let icon_rect=egui::Rect::from_center_size(arrow.rect.center(),egui::Vec2::splat(side));
+                crate::icons::paint(ui,if *expanded||filtering{crate::icons::Icon::TriangleDown}else{crate::icons::Icon::TriangleRight},icon_rect,ui.style().interact(&arrow).fg_stroke.color);
+                if arrow.clicked(){*expanded=!*expanded;changed=true;}
             }else if depth>1{ui.add_space(16.);}
             let response=ui.add_sized([(ui.available_width()-settings_width).max(1.),height],egui::Button::selectable(active==Some(self.path.as_path()),"").left_text(name.into_owned()).wrap_mode(egui::TextWrapMode::Truncate));
-            if response.clicked(){if self.directory{if !filtering{let expanded=self.expanded.get_or_insert(root);*expanded=!*expanded;changed=true;}}else{*open=Some(self.path.clone());}}
-            response.on_hover_text(self.path.display().to_string())
+            if response.clicked(){if self.directory&&!select_directory{if !filtering{let expanded=self.expanded.get_or_insert(root);*expanded=!*expanded;changed=true;}}else{*open=Some(self.path.clone());}}
+            response.on_hover_text(display_path(&self.path))
         }).inner;
         if let Some((shape,bounds))=root_background{
             let row=egui::Rect::from_min_max(egui::pos2(bounds.left(),response.rect.top()),egui::pos2(bounds.right(),response.rect.bottom()));
@@ -192,7 +280,6 @@ impl Node {
                 ui.label(tr("忽略显示的文件"));
                 ui.add(egui::TextEdit::singleline(&mut self.ignored)
                     .hint_text(egui::RichText::new(tr("示例: *.meta;*.tmp")).color(egui::Color32::GRAY))
-                    .text_color(egui::Color32::WHITE)
                     .desired_width(240.0));
                 ui.add(egui::Label::new(egui::RichText::new(tr("支持 * 和 ?，多个规则用分号分隔。应用于该根目录及其所有子目录，不影响其他根目录；仅隐藏文件，不删除文件。自动保存，重启后恢复。")).small()).wrap());
                 ui.separator();
@@ -283,9 +370,16 @@ impl FolderBrowser {
         self.rows_valid=true;
     }
     pub fn load() -> Self {
-        let saved = config_path().and_then(|path| std::fs::read(path).ok())
-            .and_then(|bytes| serde_json::from_slice::<Vec<SavedRoot>>(&bytes).ok()).unwrap_or_default();
+        let config = config_path().and_then(|path| std::fs::read(path).ok())
+            .and_then(|bytes| serde_json::from_slice::<SavedBrowser>(&bytes).ok().or_else(||
+                serde_json::from_slice::<Vec<SavedRoot>>(&bytes).ok().map(|roots| SavedBrowser { roots, thumbnails: false, include_subdirectories: false })));
+        let SavedBrowser { roots: saved, thumbnails, include_subdirectories } = config.unwrap_or(SavedBrowser { roots: Vec::new(), thumbnails: false, include_subdirectories: false });
         let mut browser = Self::default();
+        browser.thumbnails = thumbnails;
+        browser.gallery_active = thumbnails;
+        browser.saved_thumbnails = thumbnails;
+        browser.include_subdirectories = include_subdirectories;
+        browser.saved_include_subdirectories = include_subdirectories;
         for entry in &saved {
             if browser.roots.iter().any(|root| root.path == entry.path) { continue; }
             let mut node = Node::new(entry.path.clone(), true);
@@ -293,6 +387,7 @@ impl FolderBrowser {
             browser.roots.push(node);
         }
         browser.saved = saved;
+        browser.close_empty_browser();
         browser
     }
 
@@ -300,18 +395,20 @@ impl FolderBrowser {
         let current: Vec<SavedRoot> = self.roots.iter().map(|root| SavedRoot {
             path: root.path.clone(), ignored: root.ignored.clone(),
         }).collect();
-        if current == self.saved { return; }
+        if current == self.saved && self.thumbnails == self.saved_thumbnails && self.include_subdirectories == self.saved_include_subdirectories { return; }
         let result = (|| -> Result<(), String> {
             let path = config_path().ok_or_else(|| "Application settings directory unavailable".to_owned())?;
             if let Some(parent) = path.parent() { std::fs::create_dir_all(parent).map_err(|error| error.to_string())?; }
-            let bytes = serde_json::to_vec_pretty(&current).map_err(|error| error.to_string())?;
+            let bytes = serde_json::to_vec_pretty(&SavedBrowser { roots: current.clone(), thumbnails: self.thumbnails, include_subdirectories: self.include_subdirectories }).map_err(|error| error.to_string())?;
             let temporary = path.with_extension("json.tmp");
             std::fs::write(&temporary, bytes).map_err(|error| error.to_string())?;
             std::fs::rename(&temporary, &path).map_err(|error| error.to_string())?;
             Ok(())
         })();
-        self.invalidate_rows();
+        if current != self.saved { self.invalidate_rows(); self.gallery.invalidate_listing(); }
         self.saved = current;
+        self.saved_thumbnails = self.thumbnails;
+        self.saved_include_subdirectories = self.include_subdirectories;
         self.save_error = result.err();
     }
 
@@ -325,13 +422,15 @@ impl FolderBrowser {
         }
         self.filter.clear();self.rows_valid=false;
         self.locate_root = Some(path.clone());
+        self.gallery.selected = self.roots.iter().position(|root| root.path == path).map(|i| (i,path.clone()));
+        if self.thumbnails {self.gallery_active=true;}
         path
     }
 
     pub fn show(&mut self, root_ui: &mut egui::Ui, active: Option<&Path>, saved_width: &mut Option<f32>) -> Option<(PathBuf, PathBuf)> {
         let context = root_ui.ctx().clone();
         let ctx = &context;
-        if self.roots.is_empty() { return None; }
+        if self.roots.is_empty() {self.close_empty_browser();self.persist_if_changed();return None;}
         let locate_root = self.locate_root.take();
         let mut open = None;
         let mut remove = None;
@@ -342,20 +441,20 @@ impl FolderBrowser {
             .inner_margin(egui::Margin { left: 8, right: divider_gap, top: 2, bottom: 0 });
         let panel=crate::egui_compat::Panel::left("folder_browser_manual_width").default_width(saved_width.unwrap_or(230.0))
             .frame(frame)
-            .min_width(48.0).max_width(width_limit).resizable(true).show(root_ui, |ui| {
-            ui.horizontal(|ui| {
+            .min_width(48.0).max_width(width_limit).resizable(true).show(&mut *root_ui, |ui| {
+            let font=egui::TextStyle::Button.resolve(ui.style());
+            let color=ui.visuals().text_color();
+            let title_width=ui.painter().layout_no_wrap(tr("目录").to_owned(),font.clone(),color).size().x;
+            let label_width=ui.painter().layout_no_wrap(tr("瀑布流").to_owned(),font,color).size().x;
+            let switch_width=ui.text_style_height(&egui::TextStyle::Button).clamp(14.,18.)*1.75;
+            let narrow=ui.available_width()<title_width+label_width+switch_width+22.+16.;
+            let layout=if narrow {egui::Layout::top_down(egui::Align::Center)} else {egui::Layout::left_to_right(egui::Align::Center)};
+            let toolbar_height=if narrow {22.+ui.spacing().item_spacing.y+ui.text_style_height(&egui::TextStyle::Button).clamp(14.,18.)}else{24.};
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(),toolbar_height),layout,|ui| {
                 ui.set_min_height(24.0);
-                let text_width = |text: &str, strong: bool| {
-                    let text = egui::RichText::new(tr(text));
-                    let text = if strong { text.strong() } else { text };
-                    egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button).size().x
-                };
-                let full_width = text_width("目录", true) + text_width("刷新目录", false)
-                    + ui.spacing().item_spacing.x + ui.spacing().button_padding.x * 2.0;
-                let refresh = if ui.available_width() >= full_width {
-                    ui.strong(tr("目录"));
-                    ui.small_button(tr("刷新目录"))
-                } else {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                if !narrow {ui.strong(tr("目录"));}
+                let refresh = {
                     let response = ui.add_sized([22.0, 22.0], egui::Button::new(""));
                     let center = response.rect.center();
                     let color = ui.style().interact(&response).fg_stroke.color;
@@ -369,6 +468,7 @@ impl FolderBrowser {
                     response
                 };
                 if refresh.on_hover_text(tr("刷新目录")).clicked() {
+                    self.gallery.refresh();
                     self.invalidate_rows();
                     for root in &mut self.roots {
                         root.children = None;
@@ -376,6 +476,9 @@ impl FolderBrowser {
                         root.error = None;
                     }
                 }
+                let previous_mode = self.thumbnails;
+                crate::theme::small_toggle_switch(ui,if narrow {""} else {tr("瀑布流")},&mut self.thumbnails).on_hover_text(tr("瀑布流"));
+                if previous_mode != self.thumbnails {self.set_gallery_enabled(self.thumbnails);}
             });
             let width=ui.available_width();let input_id=ui.id().with("directory_filter");
             let frame=egui::Frame::NONE.fill(ui.visuals().extreme_bg_color)
@@ -384,17 +487,31 @@ impl FolderBrowser {
             let inner_width=(width-8.-frame.stroke.width*2.).max(1.);
             frame.show(ui,|ui|{ui.set_width(inner_width);ui.spacing_mut().item_spacing.x=1.;ui.horizontal(|ui|{
                 let input=ui.add(egui::TextEdit::singleline(&mut self.filter).id(input_id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).hint_text(tr("关键词查找")).desired_width((inner_width-19.).max(1.)));
+                if input.changed()&&self.thumbnails{self.gallery_active=true;}
                 let clear=ui.add_enabled(!self.filter.is_empty(),egui::Button::new("").frame(false).min_size(egui::vec2(18.,18.)));
                 crate::icons::paint(ui,crate::icons::Icon::Close,clear.rect.shrink(3.),ui.visuals().text_color());
-                if clear.on_hover_text(tr("清除当前搜索")).clicked(){self.filter.clear();input.request_focus();}
+                if clear.on_hover_text(tr("清除当前搜索")).clicked(){self.filter.clear();input.request_focus();if self.thumbnails{self.gallery_active=true;}}
             });});
             let filtering=!self.filter.trim().is_empty();let changed=self.rows_filter!=self.filter;
             if let Some(path)=&locate_root{if let Some(root)=self.roots.iter_mut().find(|root|&root.path==path){root.expanded=Some(true);self.rows_valid=false;}}
+            if self.gallery_active() {
+                if let Some(path) = &locate_root {
+                    self.gallery.selected = self.roots.iter().position(|root| &root.path == path).map(|i| (i,path.clone()));
+                }
+                self.show_directory_tree(ui, &mut remove);
+                return;
+            }
+            self.gallery.suspend_previews();
+            let revealed_directory=self.reveal_gallery_directory(ctx);
             self.prepare_rows(ctx);
             ui.spacing_mut().scroll=egui::style::ScrollStyle::solid();
             let height=ui.spacing().interact_size.y.max(ui.text_style_height(&egui::TextStyle::Button)+ui.spacing().button_padding.y*2.);
-            let locate=locate_root.as_ref().and_then(|path|self.roots.iter().position(|root|&root.path==path))
-                .and_then(|index|self.rows.iter().position(|row|matches!(row,Row::Node{route,..} if route.as_slice()==[index])));
+            let locate=if let Some(path)=revealed_directory.as_ref() {
+                self.rows.iter().position(|row|match row {Row::Node{route,..}=>node_at(&mut self.roots,route).is_some_and(|node|&node.path==path),_=>false})
+            } else {locate_root.as_ref().and_then(|path|self.roots.iter().position(|root|&root.path==path))
+                .and_then(|index|self.rows.iter().position(|row|matches!(row,Row::Node{route,..} if route.as_slice()==[index])))};
+            let tree_active=self.tree_selected_directory.clone();
+            let tree_active=tree_active.as_deref().or(active);
             let mut scroll=egui::ScrollArea::both().id_salt(("folder_tree_scroll",filtering)).auto_shrink([false,false]).min_scrolled_width(0.).max_height(ui.available_height());
             if let Some(row)=locate{scroll=scroll.vertical_scroll_offset(row as f32*(height+ui.spacing().item_spacing.y));}
             else if filtering&&changed{scroll=scroll.vertical_scroll_offset(0.);}
@@ -409,13 +526,13 @@ impl FolderBrowser {
                         let root=route[0];let root_path=self.roots[root].path.clone();
                         if let Some(node)=node_at(&mut self.roots,&route){
                             let id=node.path.clone();let mut selected_file=None;
-                            let (removed,toggled)=ui.push_id(&id,|ui|ui.horizontal(|ui|{if depth>1{ui.add_space((depth-1) as f32*ui.spacing().indent);}node.show_row(ui,active,&mut selected_file,depth,height,filtering)}).inner).inner;
+                            let (removed,toggled)=ui.push_id(&id,|ui|ui.horizontal(|ui|{if depth>1{ui.add_space((depth-1) as f32*ui.spacing().indent);}node.show_row(ui,tree_active,&mut selected_file,depth,height,filtering,false)}).inner).inner;
                             if removed{remove=Some(root);}if toggled{self.rows_valid=false;}
                             if let Some(path)=selected_file{open=Some((path,root_path));}
                         }
                     },
                     Row::File{root,path,label}=>{ui.push_id(&path,|ui|{ui.horizontal(|ui|{
-                        if ui.add_sized([ui.available_width().max(1.),height],egui::Button::selectable(active==Some(path.as_path()),"").left_text(label).wrap_mode(egui::TextWrapMode::Truncate)).on_hover_text(path.display().to_string()).clicked(){open=Some((path.clone(),self.roots[root].path.clone()));}
+                        if ui.add_sized([ui.available_width().max(1.),height],egui::Button::selectable(active==Some(path.as_path()),"").left_text(label).wrap_mode(egui::TextWrapMode::Truncate)).on_hover_text(display_path(&path)).clicked(){open=Some((path.clone(),self.roots[root].path.clone()));}
                     });});},
                     Row::Status{depth,text}=>{ui.horizontal(|ui|{if depth>1{ui.add_space((depth-1) as f32*ui.spacing().indent);}ui.add_sized([ui.available_width().max(1.),height],egui::Label::new(text).truncate());});},
                 }}
@@ -426,9 +543,38 @@ impl FolderBrowser {
         }
         if let Some(index) = remove {
             self.roots.remove(index);
+            self.gallery = gallery::Gallery::default();
+            self.close_empty_browser();
+            if self.roots.is_empty(){ctx.request_discard("last folder root removed");}
             ctx.request_repaint();
         }
+        if open.is_some(){self.tree_selected_directory=None;}
         self.persist_if_changed();
+        if !self.gallery_active(){self.gallery.suspend_previews();}
         open
+    }
+    pub fn gallery_enabled(&self)->bool {self.thumbnails}
+    fn close_empty_browser(&mut self){
+        if self.roots.is_empty(){
+            self.set_gallery_enabled(false);
+            self.gallery=gallery::Gallery::default();
+            self.tree_selected_directory=None;
+            self.locate_root=None;
+            self.filter.clear();
+        }
+    }
+    fn set_gallery_enabled(&mut self,enabled:bool){
+        if self.thumbnails && !enabled {
+            self.tree_selected_directory=self.gallery.selected.as_ref().map(|(_,path)|path.clone());
+            self.gallery.reveal=self.gallery.selected.clone();
+            self.filter.clear();
+        }
+        self.thumbnails=enabled;self.gallery_active=enabled;self.gallery.invalidate_tree();self.rows_valid=false;if !enabled{self.gallery.suspend_previews();}
+    }
+    pub fn gallery_active(&self)->bool {self.thumbnails&&self.gallery_active}
+    pub fn activate_gallery(&mut self){self.gallery_active=self.thumbnails;}
+    pub fn deactivate_gallery(&mut self){self.gallery_active=false;self.gallery.suspend_previews();}
+    pub fn show_gallery_page(&mut self,ui:&mut egui::Ui,active:Option<&Path>)->Option<(PathBuf,PathBuf)>{
+        let open=self.show_gallery(ui,active);self.persist_if_changed();open
     }
 }

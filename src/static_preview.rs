@@ -1,4 +1,6 @@
 mod canvas_particles;
+mod thumbnail;
+pub(crate) use thumbnail::canvas_parts as thumbnail_canvas_parts;
 mod image_materials;
 use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, mpsc}, time::SystemTime};
 use eframe::egui::{self, Color32, Pos2, Vec2};
@@ -27,6 +29,7 @@ fn selection_components(documents:&[Document],selected:Option<&str>,expanded:Opt
 
 #[derive(Default)]
 pub struct Preview {
+    pub(crate) transition_ready: bool,
     pub open: bool,
     three_dimensional: bool,
     ui_orbit:[f32;2],
@@ -577,6 +580,9 @@ pub(crate) fn background_shape(rect:egui::Rect,background:&str,rgb:[u8;3]) -> eg
     }
 }
 impl Preview {
+    pub(crate) fn for_transition(&self)->Self {
+        Self {open:true,three_dimensional:self.three_dimensional,background:self.background.clone(),background_rgb:self.background_rgb,expand_prefabs:self.expand_prefabs,sort_axis:self.sort_axis,continuous_refresh:self.continuous_refresh,..Default::default()}
+    }
     pub fn focus(&mut self, components: HashSet<String>) {
         self.open = true;
         self.focus_request = Some((components, std::time::Instant::now()));
@@ -701,6 +707,7 @@ impl Preview {
         if self.expand_prefabs && self.identity==identity {self.prefabs.snapshot()} else {None}
     }
     pub fn show(&mut self, ui: &mut egui::Ui, documents: &[Document], identity: &str, flags: &HashMap<String, crate::hierarchy_controls::Flags>, selected: Option<&str>) -> Option<String> {
+        self.transition_ready=false;
         let prefab_count=self.initialize_document(documents,identity);
         if self.animation.as_mut().is_some_and(|workspace| !workspace.show(ui.ctx())) {
             self.animation = None;
@@ -816,10 +823,12 @@ impl Preview {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
             }
             self.scene3d.as_mut().unwrap().1.show_scene(ui,&self.background,self.background_rgb.unwrap_or([0;3]),continuous,refresh_enabled,!self.three_dimensional,particle_controls_requested(documents,&selected_components));
+            self.transition_ready=!expanding && !self.scene3d.as_ref().unwrap().1.scene_pending();
             return None;
         }
         if !has_ui {
             let picked=self.world.show(ui,documents,flags,catalog,self.sort_axis.unwrap_or(1),self.paused.clone(),&selected_components,&mut self.focus_request,&self.background,self.background_rgb.unwrap_or([0;3]),self.show_guides,expanding,continuous,&mut self.open);
+            self.transition_ready=!expanding && self.world.transition_ready();
             if !self.open {self.release();ui.ctx().request_repaint();}
             return picked.map(|id|expanded.as_ref().map_or_else(||id.clone(),|data|data.selection(id.clone())));
         }
@@ -1036,6 +1045,7 @@ impl Preview {
             missing+=issues.len()-before;
         }
         let pending=expanding || self.preparation_pending || loading || self.textures.values().any(|texture|texture.receiver.is_some());
+        self.transition_ready=!pending;
         if pending {ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));}
         let status=tr(if expanding {"正在展开 Prefab…"} else if self.preparation_pending {"正在准备预览…"} else if pending {"正在加载预览资源…"} else {"合成预览已完成"});
         if preview_status_row(ui,status,!pending,&self.paused,None) {self.open=false;self.release();ui.ctx().request_repaint();return None;}

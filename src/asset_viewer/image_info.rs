@@ -1,15 +1,16 @@
 //! Source image facts and reversible image operations.
 mod bleed;
+mod metadata;
 use std::{path::{Path,PathBuf},sync::{Arc,mpsc},io::{Cursor,Read,Write},time::SystemTime};
 use eframe::egui;
 use image::ImageDecoder;
 use crate::localization::tr;
 const LIMIT:usize=128*1024*1024;
 const SIGNATURE:&[u8]=b"\x89PNG\r\n\x1a\n";
-#[derive(Clone)]struct Info{bytes:Arc<Vec<u8>>,format:String,width:u32,height:u32,bits:u16,alpha:bool,opaque:bool,dpi:Option<(f64,f64)>,system_dpi:bool,itxt:usize,has_itxt:bool,indexed:bool,animated:bool}
-#[derive(Clone,Copy)]enum Action{Load,Alpha,Text,Optimize,Bleed,Undo,Redo}
+#[derive(Clone)]struct Info{bytes:Arc<Vec<u8>>,source_bytes:Option<u64>,format:String,width:u32,height:u32,bits:u16,alpha:bool,opaque:bool,dpi:Option<(f64,f64)>,system_dpi:bool,itxt:usize,has_itxt:bool,indexed:bool,animated:bool}
+#[derive(Clone,Copy)]enum Action{Load,Alpha,Text,Optimize,Bleed,Descriptions,Undo,Redo}
 struct ResultData{info:Info,before:Option<Arc<Vec<u8>>>,action:Action}
-#[derive(Default)]pub(super) struct State{path:PathBuf,stamp:Option<(u64,SystemTime)>,info:Option<Info>,pending:Option<mpsc::Receiver<Result<ResultData,String>>>,history:super::image_history::History<Arc<Vec<u8>>>,error:Option<String>}
+#[derive(Default)]pub(super) struct State{path:PathBuf,stamp:Option<(u64,SystemTime)>,info:Option<Info>,pending:Option<mpsc::Receiver<Result<ResultData,String>>>,history:super::image_history::History<Arc<Vec<u8>>>,error:Option<String>,notice:Option<String>}
 fn crc(bytes:&[u8])->u32{let mut value=0xffffffffu32;for byte in bytes{value^=*byte as u32;for _ in 0..8{value=(value>>1)^if value&1!=0{0xedb88320}else{0};}}!value}
 fn chunks(bytes:&[u8])->Result<Vec<(usize,usize,[u8;4])>,String>{
     if !bytes.starts_with(SIGNATURE){return Err("Not PNG".into());}let mut result=Vec::new();let mut offset=8;let mut ended=false;
@@ -28,13 +29,14 @@ fn inspect(bytes:Arc<Vec<u8>>)->Result<Info,String>{
 fn inspect_format(bytes:Arc<Vec<u8>>, fallback:Option<image::ImageFormat>)->Result<Info,String>{
     if bytes.len()>=26&&bytes.starts_with(b"8BPS"){
         let channels=u16::from_be_bytes(bytes[12..14].try_into().unwrap());let depth=u16::from_be_bytes(bytes[22..24].try_into().unwrap());
-        return Ok(Info{bytes:bytes.clone(),format:"PSD".into(),width:u32::from_be_bytes(bytes[18..22].try_into().unwrap()),height:u32::from_be_bytes(bytes[14..18].try_into().unwrap()),bits:channels.saturating_mul(depth),alpha:false,opaque:false,dpi:None,system_dpi:false,itxt:0,has_itxt:false,indexed:false,animated:false});
+        let format=match u16::from_be_bytes(bytes[4..6].try_into().unwrap()){1=>"PSD",2=>"PSB",_=>return Err("Unsupported Photoshop document version".into())};
+        return Ok(Info{bytes:bytes.clone(),source_bytes:None,format:format.into(),width:u32::from_be_bytes(bytes[18..22].try_into().unwrap()),height:u32::from_be_bytes(bytes[14..18].try_into().unwrap()),bits:channels.saturating_mul(depth),alpha:false,opaque:false,dpi:None,system_dpi:false,itxt:0,has_itxt:false,indexed:false,animated:false});
     }
     let mut reader=image::ImageReader::new(Cursor::new(bytes.as_slice())).with_guessed_format().map_err(|e|e.to_string())?;
     if reader.format().is_none() && let Some(format) = fallback { reader.set_format(format); }
     let format=reader.format().map(|f|format!("{f:?}")).unwrap_or_default();let decoder=reader.into_decoder().map_err(|e|e.to_string())?;
     let (width,height)=decoder.dimensions();let color=decoder.original_color_type();
-    let mut info=Info{bytes:bytes.clone(),format,width,height,bits:color.bits_per_pixel(),alpha:decoder.color_type().has_alpha(),opaque:false,dpi:None,system_dpi:false,itxt:0,has_itxt:false,indexed:false,animated:false};
+    let mut info=Info{bytes:bytes.clone(),source_bytes:None,format,width,height,bits:color.bits_per_pixel(),alpha:decoder.color_type().has_alpha(),opaque:false,dpi:None,system_dpi:false,itxt:0,has_itxt:false,indexed:false,animated:false};
     if info.format == "Tga" {
         info.alpha = bleed::tga_has_alpha(&bytes);
     }
@@ -69,6 +71,7 @@ fn opaque_pixels(color:image::ColorType,pixels:&[u8])->bool{
     !pixels.is_empty()&&pixels.len()%stride==0&&pixels.chunks_exact(stride).all(|pixel|pixel[stride-alpha_bytes..].iter().all(|value|*value==255))
 }
 fn transform(info:&Info,action:Action)->Result<Vec<u8>,String>{
+    if matches!(action,Action::Descriptions){return match info.format.as_str(){"Tga"=>metadata::tga(&info.bytes),"Jpeg"=>metadata::jpeg(&info.bytes),_=>Err("Unsupported description cleanup format".into())};}
     let original=&info.bytes;let source=chunks(original)?;
     let remove_text = matches!(action, Action::Text | Action::Optimize);
     let remove_alpha = matches!(action, Action::Alpha)
@@ -150,10 +153,14 @@ impl State{
     }
 
     fn start(&mut self,ctx:&egui::Context,path:&Path,action:Action){
-        if self.pending.is_some(){return;}self.error=None;let previous=self.info.clone();let restore=match action{Action::Undo=>self.history.undo.back().cloned(),Action::Redo=>self.history.redo.last().cloned(),_=>None};
+        if self.pending.is_some(){return;}self.error=None;self.notice=None;let previous=self.info.clone();let restore=match action{Action::Undo=>self.history.undo.back().cloned(),Action::Redo=>self.history.redo.last().cloned(),_=>None};
         let path=path.to_owned();let ctx=ctx.clone();let (tx,rx)=mpsc::channel();self.pending=Some(rx);
         std::thread::spawn(move||{let result=(||{
             let fallback = (super::extension(&path) == "tga").then_some(image::ImageFormat::Tga);
+            if matches!(action,Action::Load)&&matches!(super::extension(&path).as_str(),"psd"|"psb"){
+                let mut file=std::fs::File::open(&path).map_err(|e|e.to_string())?;let size=file.metadata().map_err(|e|e.to_string())?.len();let mut header=vec![0;26];file.read_exact(&mut header).map_err(|e|e.to_string())?;
+                let mut info=inspect_format(Arc::new(header),None)?;info.source_bytes=Some(size);return Ok(ResultData{info,before:None,action});
+            }
             if std::fs::metadata(&path).map_err(|e|e.to_string())?.len()>LIMIT as u64{return Err(tr("图片信息读取超过 128 MiB 限制。").into());}
             if matches!(action,Action::Load){return Ok(ResultData{info:inspect_format(Arc::new(std::fs::read(&path).map_err(|e|e.to_string())?),fallback)?,before:None,action});}
             let previous=previous.ok_or("Image not loaded")?;
@@ -164,6 +171,7 @@ impl State{
                 Arc::new(bytes)
             } else { Arc::new(transform(&previous,action)?) };
             if after.len()>LIMIT{return Err(tr("图片信息读取超过 128 MiB 限制。").into());}
+            if after==previous.bytes{return Ok(ResultData{info:previous,before:None,action});}
             let info=inspect_format(after.clone(),fallback)?;replace(&path,&previous.bytes,&after)?;Ok(ResultData{info,before:Some(previous.bytes),action})
         })();let _=tx.send(result);ctx.request_repaint();});
     }
@@ -172,6 +180,7 @@ impl State{
         if self.path!=path{*self=Self::default();self.path=path.to_owned();}
         if let Some(result)=self.pending.as_ref().and_then(|rx|rx.try_recv().ok()){
             self.pending=None;match result{Ok(result)=>{
+                if matches!(result.action,Action::Descriptions){self.notice=Some(tr(if result.before.is_some(){"已安全清除描述信息"}else{"未发现可清理的已识别描述信息"}).into());}
                 if let Some(before)=result.before{match result.action{Action::Undo=>{self.history.undo(&before);},Action::Redo=>{self.history.redo(&before);},_=>self.history.record(before,&result.info.bytes)}changed=true;}
                 self.info=Some(result.info);self.stamp=std::fs::metadata(path).ok().and_then(|m|m.modified().ok().map(|time|(m.len(),time)));
                 while self.history.undo.iter().chain(self.history.redo.iter()).map(|b|b.len()).sum::<usize>()>128*1024*1024{if self.history.undo.pop_front().is_none(){self.history.redo.clear();break;}}
@@ -183,11 +192,13 @@ impl State{
         if let Some(info)=&self.info{ui.horizontal_wrapped(|ui|{
             let number=|value:f64|{let value=format!("{value:.1}");value.trim_end_matches('0').trim_end_matches('.').to_owned()};
             let dpi=info.dpi.map(|(x,y)|if (x-y).abs()<0.1{format!("dpi: {}",number(x))}else{format!("dpi: {} × {}",number(x),number(y))}).unwrap_or_else(||format!("dpi: {}",tr("未记录或未解析")));
-            ui.label(format!("{} · {} × {} · {} bit{} · {:.1} KiB · {}{}",info.format,info.width,info.height,info.bits,if info.indexed{format!(" ({})",tr("索引色"))}else{String::new()},info.bytes.len() as f64/1024.0,dpi,if info.alpha{" · Alpha"}else{""})).on_hover_text(if info.system_dpi{format!("{}\n{}",tr("Windows 读取值"),tr("文件密度记录优先；Windows 读取值可能来自系统默认值，不会写入图片。"))}else{tr("文件记录值").to_owned()});
+            ui.label(format!("{} · {} × {} · {} bit{} · {:.1} KiB · {}{}",info.format,info.width,info.height,info.bits,if info.indexed{format!(" ({})",tr("索引色"))}else{String::new()},info.source_bytes.unwrap_or(info.bytes.len() as u64) as f64/1024.0,dpi,if info.alpha{" · Alpha"}else{""})).on_hover_text(if info.system_dpi{format!("{}\n{}",tr("Windows 读取值"),tr("文件密度记录优先；Windows 读取值可能来自系统默认值，不会写入图片。"))}else{tr("文件记录值").to_owned()});
             if info.bytes.starts_with(SIGNATURE){ui.label(format!("iTXt: {:.1} KiB",info.itxt as f64/1024.0));
                 if info.alpha&&info.opaque&&info.bits!=24&&!info.animated&&ui.add_enabled(enabled&&self.pending.is_none(),egui::Button::new(tr("去除 Alpha"))).on_hover_text(tr("已确认所有像素完全不透明，移除多余 Alpha 通道；可撤销。")).clicked(){action=Some(Action::Alpha);}
                 if info.itxt>0&&ui.add_enabled(enabled&&self.pending.is_none(),egui::Button::new(tr("去除 iTXt 元信息"))).clicked(){action=Some(Action::Text);}
             }
+            if matches!(info.format.as_str(),"Tga"|"Jpeg")&&ui.add_enabled(enabled&&self.pending.is_none(),egui::Button::new(tr("安全清除描述信息")))
+                .on_hover_text(tr("仅清除已识别的作者、注释、时间和软件描述，保留图像、颜色、方向和未知数据；原位保存，可撤销。文件大小通常不变，不代表完整隐私清理。")).clicked(){action=Some(Action::Descriptions);}
             if matches!(channel, Some(super::Channel::Rgb)) && bleed::available(info, path)
                 && ui.add_enabled(enabled && self.pending.is_none(), crate::theme::green_outline_button(ui, "Alpha Bleed"))
                     .on_hover_text(tr("填充透明像素的颜色并原位保存，可撤销。")).clicked()
@@ -196,12 +207,18 @@ impl State{
             if !self.history.redo.is_empty()&&ui.add_enabled(enabled&&self.pending.is_none(),egui::Button::new(tr("重做"))).clicked(){action=Some(Action::Redo);}
         });}
         if let Some(action)=action{self.start(ui.ctx(),path,action);}
+        if let Some(notice)=&self.notice{ui.label(notice);}
         if let Some(error)=&self.error{ui.colored_label(ui.visuals().warn_fg_color,error);}changed
     }
 }
 
 #[cfg(test)]mod tests{
     use super::*;
+    #[test]
+    fn photoshop_header_info_recognizes_psb_without_reading_the_composite(){
+        let mut header=b"8BPS".to_vec();header.extend(2u16.to_be_bytes());header.extend([0;6]);header.extend(4u16.to_be_bytes());header.extend(10_000u32.to_be_bytes());header.extend(20_000u32.to_be_bytes());header.extend(8u16.to_be_bytes());header.extend(3u16.to_be_bytes());
+        let info=inspect(Arc::new(header)).unwrap();assert_eq!(info.format,"PSB");assert_eq!((info.width,info.height,info.bits),(20_000,10_000,32));assert_eq!(info.bytes.len(),26);
+    }
     fn chunk(kind:&[u8;4],data:&[u8])->Vec<u8>{let mut out=(data.len() as u32).to_be_bytes().to_vec();out.extend_from_slice(kind);out.extend_from_slice(data);out.extend_from_slice(&crc(&out[4..]).to_be_bytes());out}
     fn sample(depth:png::BitDepth)->Info{
         sample_with_alpha(depth, 255)

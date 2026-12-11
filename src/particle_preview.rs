@@ -107,6 +107,16 @@ pub(crate) struct Emitter {
     time:f64,playback_elapsed:f64,remaining:f64,emission_fraction:f64,particles:Vec<Particle>,dead_trails:Vec<Particle>,trail:Option<Trail>,started:bool,scale_size:bool,local_scale:Option<[f64;3]>,mesh_mode:bool,mesh_local:bool,billboard_alignment:u8,vertical_billboard:bool,pivot:[f64;3],active:bool,warm:Option<WarmState>,
 }
 impl Emitter {
+    /// A thumbnail has a smaller simulation budget than the full preview.
+    pub(crate) fn limit_thumbnail_particles(&mut self, limit: usize) {
+        self.max = self.max.min(limit);
+        self.particles.truncate(self.max);
+        self.dead_trails.truncate(self.max);
+        if let Some(warm) = &mut self.warm { warm.particles.truncate(self.max); warm.dead_trails.truncate(self.max); }
+    }
+    pub(crate) fn restart_finished_thumbnail(&mut self) {
+        if !self.looping && self.time>self.delay+self.duration && self.particles.is_empty() && self.dead_trails.is_empty(){self.restart();}
+    }
     pub(crate) fn set_damping_reference_step(&mut self,step:f64){
         if !step.is_finite()||!(0.001..=1.).contains(&step){return;}
         if let Some(limit)=&mut self.limit{if limit.reference_step!=step{limit.reference_step=step;self.rebuild_trajectories();}}
@@ -1118,6 +1128,16 @@ mod tests {
         let first=emitter.particles[0].random;
         emitter.advance(0.25);assert!(emitter.particles.is_empty());
         emitter.restart();emitter.advance(1.0/60.0);assert_eq!(emitter.particles.len(),2);assert_eq!(emitter.particles[0].random,first);
+    }
+    #[test]
+    fn thumbnail_particle_cap_survives_restart_without_affecting_full_preview(){
+        let mut full=Emitter::parse("renderer".into(),SYSTEM,"",Matrix::identity()).unwrap();
+        let mut thumbnail=full.clone();thumbnail.limit_thumbnail_particles(1);
+        for _ in 0..2 {
+            thumbnail.advance(1./60.);assert_eq!(thumbnail.particle_count(),1);
+            thumbnail.restart();
+        }
+        full.advance(1./60.);assert_eq!(full.particle_count(),2);
     }
     #[test]
     fn emission_rate_duration_and_disabled_modules_are_respected(){

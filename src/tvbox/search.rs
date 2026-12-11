@@ -88,6 +88,9 @@ fn load_hot_source(site:&Site)->(Option<Value>,Vec<(String,Vec<String>)>,String)
     (home,groups,error)
 }
 impl Suggestions {
+    fn retry(&mut self) {
+        if self.pending.is_none() {self.requested=false;self.error.clear();}
+    }
     pub fn reset(&mut self) {
         *self = Self::default();
     }
@@ -138,11 +141,14 @@ impl Suggestions {
                     self.groups = groups;
                     self.pending = None;
                 }
-                Err(mpsc::TryRecvError::Disconnected) => self.pending = None,
+                Err(mpsc::TryRecvError::Disconnected) => {self.pending = None;self.error=tr("影视后台任务意外结束").into();},
                 Err(_) => {}
             }
         }
-        if !self.error.is_empty(){ui.colored_label(ui.visuals().error_fg_color,tr("推荐来源加载失败")).on_hover_text(&self.error);}
+        if !self.error.is_empty(){ui.horizontal_wrapped(|ui|{
+            ui.colored_label(ui.visuals().error_fg_color,tr("推荐来源加载失败")).on_hover_text(&self.error);
+            if ui.add_enabled(self.pending.is_none(),egui::Button::new(tr("重试加载"))).clicked(){self.retry();ui.ctx().request_repaint();}
+        });}
         let mut chosen = None;
         let mut clear_history = false;
         let mut remove_history = None;
@@ -178,6 +184,22 @@ impl Suggestions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn failed_recommendations_can_retry_without_discarding_known_source_data(){
+        let mut suggestions=Suggestions::default();
+        suggestions.update("one",&json!({"list":[{"vod_id":"1","vod_name":"Cached title"}]}));
+        suggestions.requested=true;suggestions.error="temporary failure".into();
+        suggestions.retry();
+        assert!(!suggestions.requested);assert!(suggestions.error.is_empty());
+        assert_eq!(suggestions.site,"one");assert_eq!(suggestions.recommended,vec!["Cached title"]);
+        suggestions.update("one",&json!({"hot_search":["Recovered title"]}));
+        assert_eq!(suggestions.declared[0].1,vec!["Recovered title"]);
+    }
+    #[test]
+    fn recommendation_retry_does_not_duplicate_a_pending_request(){
+        let(_tx,rx)=mpsc::channel();let mut suggestions=Suggestions{requested:true,pending:Some(rx),..Default::default()};
+        suggestions.retry();assert!(suggestions.requested);assert!(suggestions.pending.is_some());
+    }
     #[test]
     fn hot_fallback_requires_actual_hot_words_or_nonempty_rankings(){
         assert!(!has_hot_data(Some(&json!({"list":[{"vod_name":"Recommendation only"}]})),&[]));

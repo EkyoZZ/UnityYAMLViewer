@@ -819,6 +819,7 @@ impl Media {
     fn source(&self, selected_video: usize, selected_audio: usize) -> crate::network_video::Source {
         use crate::network_video::{Format, Source};
         Source {
+            lyrics: None,
             url: self.url.clone(), title: self.title.clone(), selected_video, selected_audio,
             video: self.video.iter().map(|format| Format {
                 id: format.id.clone(), label: format.label.clone(), input: format.input.clone(), language: format.language.clone(),

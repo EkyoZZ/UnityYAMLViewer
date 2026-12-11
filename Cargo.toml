@@ -1,6 +1,6 @@
 [package]
 name = "unity_yaml_viewer"
-version = "1.4.6"
+version = "1.4.7"
 edition = "2024"
 
 [dependencies]
@@ -8,7 +8,7 @@ log = "0.4"
 rodio = { version = "0.20", default-features = false }
 ufbx = "0.11.5"
 spine38 = { package = "rusty_spine", path = "vendor/spine38" }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp", "webp", "ico"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tga", "bmp", "webp", "ico", "gif"] }
 eframe = { version = "=0.37.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts", "wayland", "x11"] }
 arboard = { version = "3.6", default-features = false }
 raw-window-handle = "0.6"

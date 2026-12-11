@@ -130,6 +130,7 @@ pub(crate) struct Format {
 }
 
 pub(crate) struct Source {
+    pub lyrics: Option<String>,
     pub url: String,
     pub title: String,
     pub video: Vec<Format>,
@@ -175,6 +176,7 @@ pub(crate) fn language_key(language: &str) -> String {
 impl Source {
     pub fn direct(url: String, path: PathBuf, title: String) -> Self {
         Self {
+            lyrics: None,
             url,
             title,
             video: vec![Format {
@@ -318,7 +320,7 @@ impl Selection {
 
     pub fn track_cache(&self, track: Track) -> Option<PathBuf> {
         let extensions: &[_] = match track {
-            Track::Video => &["mp4", "mkv"],
+            Track::Video => &["mp4", "mkv", "m4a", "mp3", "ogg", "flac", "wav", "mka"],
             Track::Audio => &["m4a", "mka"],
         };
         extensions
@@ -428,6 +430,7 @@ pub(crate) fn cached_source(url: &str) -> Option<Source> {
         .collect();
     records.sort_by_key(|(modified, _)| std::cmp::Reverse(*modified));
     let mut source = Source {
+        lyrics: None,
         url: url.to_owned(),
         title: String::new(),
         video: Vec::new(),
@@ -559,6 +562,7 @@ mod tests {
             separate_audio,
         };
         let mut source = Source {
+            lyrics: None,
             url: "https://example.invalid/video".into(),
             title: "Test".into(),
             video: vec![format("720p", "", true), format("1080p", "", true)],

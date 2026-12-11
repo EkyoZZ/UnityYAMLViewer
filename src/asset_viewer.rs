@@ -12,7 +12,7 @@ mod image_history;
 pub(crate) mod image_info;
 mod image_dpi;
 mod image_browser;
-mod psd;
+pub(crate) mod psd;
 pub(crate) mod watermark;
 // Re-enable only when watermark improvements or testing are requested.
 const WATERMARK_ENTRY_ENABLED:bool=false;
@@ -109,10 +109,12 @@ pub fn is_bitmap(path: &Path) -> bool {
     matches!(extension(path).as_str(), "png" | "jpg" | "jpeg" | "tga" | "bmp" | "webp")
 }
 pub fn is_psd(path: &Path) -> bool { extension(path) == "psd" }
-pub fn is_browsable_image(path: &Path) -> bool { is_bitmap(path) || is_psd(path) || extension(path) == "ico" }
+pub fn is_psb(path:&Path)->bool {extension(path)=="psb"}
+pub fn is_browsable_image(path: &Path) -> bool { is_bitmap(path) || is_psd(path) || is_psb(path) || extension(path) == "ico" }
 pub fn is_image(path: &Path) -> bool { is_browsable_image(path) || extension(path) == "svg" }
 
 fn load_preview_pixels(path: &Path) -> Result<image::RgbaImage, String> {
+    if is_psb(path){return psd::load_bounded(path,4096,4096).map_err(|error|format!("{}: {error}",crate::localization::tr("PSB 预览失败")));}
     if is_psd(path) {
         return psd::load(path).map_err(|error| format!("{}: {error}", crate::localization::tr("PSD 预览失败")));
     }
@@ -166,8 +168,8 @@ mod tests {
         assert!(!is_text(Path::new("program.exe")));
     }
     #[test]
-    fn psd_and_ico_are_browsable_but_not_editable_bitmaps() {
-        for extension in ["PSD", "ico"] {
+    fn photoshop_and_ico_are_browsable_but_not_editable_bitmaps() {
+        for extension in ["PSD", "PSB", "ico"] {
             let path = PathBuf::from(format!("example.{extension}"));
             assert!(is_image(&path));
             assert!(is_browsable_image(&path));
@@ -175,6 +177,7 @@ mod tests {
         }
         assert!(!is_browsable_image(Path::new("example.svg")));
         assert!(!is_browsable_image(Path::new("example.gif")));
+        assert!(is_psb(Path::new("large.PSB")));assert!(!is_psd(Path::new("large.PSB")));
     }
 }
 pub fn is_text(path: &Path) -> bool {
@@ -618,7 +621,14 @@ impl Assets {
                 .filter(|title|!title.trim().is_empty())
                 .unwrap_or_else(||path.file_name().unwrap_or_default().to_string_lossy().into_owned());
             let video_size=self.playlists.native_video_size(&path).or_else(||self.media.get(&path).and_then(crate::media_preview::Preview::native_video_size));
-            crate::media_preview::floating::show(ctx,&path,&title,video_size,|ui|self.show_media_fullscreen(ui,&path));
+            let audio_only=self.media.get(&path).is_some_and(|preview|preview.is_audio_presentation()) || (self.playlists.contains(&path)&&!self.playlists.has_video(&path));
+            // TvBox titles combine the collection and current track. Keep the
+            // compact audio window focused on the track without changing tabs.
+            let title=if audio_only&&self.network_sources.contains_key(&path){
+                title.split_once(" · ").map_or(title.clone(),|(_,track)|track.to_owned())
+            }else{title};
+            let size=if audio_only{Some(egui::vec2(480.,600.))}else{video_size};
+            crate::media_preview::floating::show(ctx,&path,&title,size,audio_only,|ui|self.show_media_fullscreen(ui,&path));
         }
         while let Some(path)=crate::media_preview::floating::take_pause(ctx) {
             if let Some(player)=self.media.get_mut(&path){player.pause_floating();}
@@ -820,24 +830,32 @@ impl Assets {
         }
         tab.active_selection = Some(job_key.1.clone());
         let preview = self.media.get_mut(key).unwrap();
+        if fully_cached && path.with_extension("lrc").is_file(){preview.set_cached_lyrics(&path,ui.ctx());}
+        else{preview.set_lyrics(source.lyrics.as_deref(),ui.ctx());}
+        crate::media_preview::floating::set_source(ui.ctx(),key);
         if preview.has_media_info() || preview.playlist_failed() { tab.promoting_cache = false; }
         if !fullscreen {
             ui.horizontal_wrapped(|ui| {
+                if preview.audio_only_codec().is_some(){
+                    ui.label(&source.title);
+                    let mut selected="lyrics".to_owned();
+                    crate::theme::small_selector(ui,&mut selected,[("lyrics","歌词")]);
+                }
                 preview.header_controls(ui, &path);
                 if let Some(job) = self.network_downloads.get_mut(&job_key) {
                     job.show(ui);
                 } else if tab.promoting_cache {
                     ui.add_enabled(false, egui::Button::new(tr("缓存完毕")));
-                } else if fully_cached || downloaded.is_some() {
+                } else if (fully_cached && (source.lyrics.is_none() || path.with_extension("lrc").is_file())) || downloaded.is_some() {
                     if downloaded.is_some() && ui.link(tr("已下载"))
                         .on_hover_text(tr("打开文件所在目录")).clicked() {
                         if let Err(error) = reveal_file(&path) { self.network_errors.insert(job_key.clone(), error.to_string()); }
                     }
-                } else if preview.playlist_duration().is_some_and(|duration|duration.is_finite()&&duration>0.0) && ui.add_enabled(!discover, egui::Button::new(tr("缓存到本地"))).clicked() {
+                } else if preview.playlist_duration().is_some_and(|duration|duration.is_finite()&&duration>0.0) && ui.add_enabled((!discover || preview.audio_only_codec().is_some()) && selection.inputs().is_some(), egui::Button::new(tr("缓存到本地"))).clicked() {
                     self.network_errors.remove(&job_key);
                     self.network_downloads.insert(job_key.clone(), crate::remote_file::Download::start(
                         ui.ctx(), format!("{} · {}", source.title, source.video[source.selected_video].label),
-                        source.url.clone(), selection.clone(), inputs.unwrap(), preview.playlist_duration().unwrap_or_default()));
+                        source.url.clone(), selection.clone(), selection.inputs().unwrap(), preview.playlist_duration().unwrap_or_default(),preview.audio_only_codec(),source.lyrics.clone()));
                     ui.ctx().request_repaint();
                 }
                 let address = preview.playback_address(&path);
@@ -846,7 +864,7 @@ impl Assets {
                 }
                 preview.error_controls(ui,&path);
                 for (track, label) in [
-                    (crate::network_video::Track::Video, "视频已缓存"),
+                    (crate::network_video::Track::Video, if preview.audio_only_codec().is_some(){"音频已缓存"}else{"视频已缓存"}),
                     (crate::network_video::Track::Audio, "音频已缓存"),
                 ] {
                     if let Some(cached_path) = selection.track_cache(track) {
@@ -1034,6 +1052,7 @@ impl Assets {
             if ui.add_enabled(!tab.editor.busy(),egui::Button::new(crate::localization::tr("重载"))).clicked() { tab.info=Default::default();tab.original = None; tab.editor.reset(); if !tab.graphic_editor.active(){tab.graphic_editor=Default::default();} tab.load(path.to_owned(), ui.ctx().clone()); }
             let read_only_notice = match extension(path).as_str() {
                 "psd" => Some(("PSD 合成预览", "可通过“编辑图像”打开受支持的 PSD 像素图层。")),
+                "psb" => Some(("PSB 合成图只读预览", "PSB仅预览已保存的合成图，不支持图层编辑或原位写回。")),
                 "ico" => Some(("ICO图标只读预览", "ICO 仅支持查看图标，不提供图片扩展工具。")),
                 _ => None,
             };

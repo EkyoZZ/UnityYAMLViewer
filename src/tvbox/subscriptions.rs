@@ -171,14 +171,11 @@ pub(super) fn load(
                                     cancel,
                                     progress,
                                 ) {
-                                    Ok(service) if service.offline && old.is_some() => {
-                                        warning = Some(
-                                            tr("订阅更新失败，正在使用上次可用缓存").to_owned(),
-                                        );
-                                        old.unwrap().clone()
-                                    }
-                                    Ok(service) => ServiceLease {
-                                        _inner: Arc::new(service),
+                                    Ok(service) => {
+                                        // A verified service started from cache is a new, usable process.
+                                        // Keeping the old lease here defeats recovery from a wedged adapter.
+                                        if service.offline { warning=Some(tr("订阅更新失败，正在使用上次可用缓存").to_owned()); }
+                                        ServiceLease { _inner: Arc::new(service) }
                                     },
                                     Err(error) => {
                                         if let Some(old) = old {

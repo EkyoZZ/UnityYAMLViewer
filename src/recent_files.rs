@@ -26,6 +26,10 @@ impl RecentFiles {
     }
     pub fn remove(&mut self, path: &Path) { self.paths.retain(|entry| !same_path(entry, path)); self.persist(); }
     pub fn clear(&mut self) { self.paths.clear(); self.persist(); }
+    pub fn clean_invalid(&mut self) {
+        self.paths.retain(|path| !missing_local_path(path));
+        self.persist();
+    }
     pub fn record(&mut self, path: PathBuf) {
         self.paths.retain(|entry| !same_path(entry, &path));
         self.paths.insert(0, path);
@@ -37,6 +41,9 @@ impl RecentFiles {
         if let Some(path) = limit_config() { let _ = std::fs::write(path, self.limit.to_string()); }
         if let Ok(bytes) = serde_json::to_vec_pretty(&self.paths) { let _ = std::fs::write(path, bytes); }
     }
+}
+fn missing_local_path(path:&Path)->bool {
+    url(path).is_none() && std::fs::metadata(path).is_err_and(|error|error.kind()==std::io::ErrorKind::NotFound)
 }
 fn limit_config() -> Option<PathBuf> { config().map(|path| path.with_file_name("recent_files_limit.txt")) }
 pub fn url(path: &Path) -> Option<&str> {

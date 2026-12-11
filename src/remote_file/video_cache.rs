@@ -32,6 +32,8 @@ impl Download {
         selection: Selection,
         inputs: (Input, Option<Input>),
         duration: f64,
+        audio_codec: Option<String>,
+        lyrics: Option<String>,
     ) -> Self {
         let (cancel, cancellation) = mpsc::channel();
         let cancel = Arc::new(Mutex::new(Some(cancel)));
@@ -72,6 +74,8 @@ impl Download {
                 duration,
                 &cancellation,
                 worker_percent,
+                audio_codec,
+                lyrics,
             );
             let outcome = match &result {
                 Ok(()) if selection.fully_cached() => {
@@ -144,6 +148,8 @@ fn cache(
     duration: f64,
     cancel: &mpsc::Receiver<()>,
     percent: Arc<AtomicU8>,
+    audio_codec: Option<String>,
+    lyrics: Option<String>,
 ) -> Result<(), String> {
     let ffmpeg = crate::media_tools::find_tool("ffmpeg")
         .ok_or_else(|| tr("未安装 FFmpeg，请前往第三方支持安装。").to_owned())?;
@@ -168,10 +174,12 @@ fn cache(
                 continue;
             }
             percent.store(0, Ordering::Relaxed);
-            let (kind, staging_extension, preferred_extension, default_map) = match track {
+            let (kind, staging_extension, preferred_extension, default_map) = if matches!(track,Track::Video) && audio_codec.is_some() {
+                ("audio","mka",audio_container(audio_codec.as_deref().unwrap()),"0:a:0")
+            } else {match track {
                 Track::Video => ("video", "mkv", "mp4", "0:V:0"),
                 Track::Audio => ("audio", "mka", "m4a", "0:a:0"),
-            };
+            }};
             let staged = scratch.join(format!("track.{staging_extension}"));
             let preferred = scratch.join(format!("track.{preferred_extension}"));
             let stream = input
@@ -191,7 +199,7 @@ fn cache(
             ]);
             input.options(&mut fetch);
             fetch.arg("-i").arg(&input.path).args(["-map", &stream]);
-            if matches!(track, Track::Video) && !selection.split() {
+            if matches!(track, Track::Video) && !selection.split() && audio_codec.is_none() {
                 fetch.args(["-map", "0:a?"]);
             }
             fetch
@@ -234,8 +242,9 @@ fn cache(
             remux
                 .args(["-nostdin", "-v", "error", "-n", "-i"])
                 .arg(&staged)
-                .args(["-map", "0", "-c", "copy", "-movflags", "+faststart"])
-                .arg(&preferred);
+                .args(["-map", "0", "-c", "copy"]);
+            if matches!(preferred_extension,"mp4"|"m4a"){remux.args(["-movflags","+faststart"]);}
+            remux.arg(&preferred);
             let (ready, extension) = match run(&mut remux, cancel, None) {
                 Ok(true) => (&preferred, preferred_extension),
                 Ok(false) => return Ok(()),
@@ -260,6 +269,19 @@ fn cache(
                 crate::playlist::move_new(ready, &target)?;
             }
         }
+        if let Some(source)=lyrics.as_deref().filter(|text|!text.trim().is_empty()) {
+            if let Some(audio)=selection.track_cache(Track::Video) {
+                let target=audio.with_extension("lrc");
+                if !target.is_file(){
+                    let text=crate::media_preview::load_lyrics_text(source).map_err(|error|format!("音频已缓存，歌词缓存失败：{error}"))?;
+                    if text.trim().is_empty(){return Err("音频已缓存，歌词缓存失败：内容为空".into());}
+                    if !matches!(cancel.try_recv(),Err(mpsc::TryRecvError::Empty)){return Ok(());}
+                    let staged=scratch.join("lyrics.lrc");fs::write(&staged,text).map_err(|e|e.to_string())?;
+                    let _guard=crate::app_cache::mutation_guard();
+                    if !target.is_file(){crate::playlist::move_new(&staged,&target)?;}
+                }
+            }
+        }
         let _guard = crate::app_cache::mutation_guard();
         selection.remember(None)
     })();
@@ -271,6 +293,19 @@ fn cache(
     let _ = fs::remove_dir(&scratch);
     crate::app_cache::forget_task_cache(&scratch);
     result
+}
+fn audio_container(codec:&str)->&'static str {
+    match codec {"aac"|"alac"=>"m4a","mp3"=>"mp3","opus"|"vorbis"=>"ogg","flac"=>"flac",value if value.starts_with("pcm_")=>"wav",_=>"mka"}
+}
+#[cfg(test)]
+mod audio_container_tests {
+    use super::*;
+    #[test]
+    fn chooses_copy_compatible_audio_containers(){
+        for (codec,container) in [("aac","m4a"),("alac","m4a"),("mp3","mp3"),("opus","ogg"),("vorbis","ogg"),("flac","flac"),("pcm_s16le","wav"),("unknown","mka")] {
+            assert_eq!(audio_container(codec),container);
+        }
+    }
 }
 
 fn run(

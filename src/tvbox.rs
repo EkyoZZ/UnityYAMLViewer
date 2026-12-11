@@ -1761,6 +1761,11 @@ impl Project {
                 };
                 ui.colored_label(color, status)
                     .on_hover_text(tr(&self.status_error));
+                if !self.status_error.is_empty()&&self.pending.is_none()&&self.more.is_none()
+                    &&ui.button(tr("重连当前订阅")).on_hover_text(tr("重新启动当前订阅后台服务；在线更新不可用时尝试已校验缓存，不重启主程序。")).clicked(){
+                    let source=self.selected().map(|site|site.subscription).filter(|source|!source.is_empty());
+                    self.start_subscriptions(ui.ctx(),path,source);
+                }
                 if self
                     .pending
                     .as_ref()
@@ -2010,6 +2015,7 @@ impl Project {
         let count = self.item_count(aggregate);
         if count == 0 {
             ui.weak(tr("暂无内容，请选择分类或搜索影片"));
+            if aggregate&&self.aggregate.has_more()&&ui.add_enabled(!self.aggregate.running(),egui::Button::new(tr("继续搜索其他页"))).clicked(){self.aggregate.retry();self.aggregate.load_more(ui.ctx(),self.service.clone());}
         }
         let available = (ui.available_width() - 18.0).max(48.0);
         let columns = ((available / 148.0).floor() as usize).clamp(1, 12);
@@ -2398,7 +2404,10 @@ impl Project {
         );
         let mut selected = None;
         ui.add_enabled_ui(!busy, |ui| {
-            let menu = ui.menu_button(label, |ui| {
+            let menu = ui.button(label);
+            let popup=ui.scope_id().with("tvbox_site_picker");
+            if menu.clicked(){egui::Popup::toggle_id(ui.ctx(),popup);}
+            crate::egui_compat::popup_below_widget(ui,popup,&menu,egui::PopupCloseBehavior::CloseOnClickOutside,|ui| {
                 let available = (ui.ctx().content_rect().width() - 48.0).max(240.0);
                 let width = available.min(720.0);
                 let columns = if width >= 600.0 { 4 } else { 3 };
@@ -2471,7 +2480,7 @@ impl Project {
                                         .clicked()
                                     {
                                         selected = Some(site.key.clone());
-                                        ui.close();
+                                        egui::Popup::close_id(ui.ctx(),popup);
                                     }
                                     if (index + 1) % columns == 0 {
                                         ui.end_row();
@@ -2480,8 +2489,8 @@ impl Project {
                             });
                     });
             });
-            let center = egui::pos2(menu.response.rect.right() - 7.0, menu.response.rect.center().y);
-            let color = ui.style().interact(&menu.response).fg_stroke.color;
+            let center = egui::pos2(menu.rect.right() - 7.0, menu.rect.center().y);
+            let color = ui.style().interact(&menu).fg_stroke.color;
             ui.painter().add(egui::Shape::convex_polygon(
                 vec![center + egui::vec2(-3.0, -2.0), center + egui::vec2(3.0, -2.0), center + egui::vec2(0.0, 2.0)],
                 color,
@@ -2757,6 +2766,7 @@ fn playback_source(value: &Value, title: String) -> Result<crate::network_video:
         return Err(tr("该线路需要网页解析，当前暂不支持").into());
     }
     let mut source = crate::network_video::Source::direct(url.into(), PathBuf::from(url), title);
+    source.lyrics=value.get("lyric").or_else(||value.get("lrc")).and_then(Value::as_str).filter(|text|!text.trim().is_empty()).map(str::to_owned);
     if let Some(input) = source.video.first_mut().and_then(|f| f.input.as_mut()) {
         let headers = value.get("header").or_else(|| value.get("headers"));
         if let Some(headers) = headers.and_then(Value::as_object) {

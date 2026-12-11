@@ -64,8 +64,10 @@ mod browser_tests {
 }
 pub struct Inbox {
     _lock: fs::File,
-    directory: PathBuf,
-    next_poll: std::time::Instant,
+    receiver: std::sync::mpsc::Receiver<OpenRequest>,
+    stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    wake: std::sync::Arc<std::sync::Mutex<Option<eframe::egui::Context>>>,
+    worker: Option<std::thread::JoinHandle<()>>,
 }
 
 pub enum Startup {
@@ -107,7 +109,7 @@ fn start_with_paths(paths: OpenRequest) -> io::Result<Startup> {
     let acquire = || fs::OpenOptions::new().read(true).write(true).create(true)
         .truncate(false).share_mode(0).open(directory.join("instance.lock"));
     match acquire() {
-        Ok(lock) => return Ok(Startup::Primary(Some(Inbox { _lock: lock, directory, next_poll: Instant::now() }), paths)),
+        Ok(lock) => return Ok(Startup::Primary(Some(Inbox::new(lock, directory)), paths)),
         Err(error) if error.raw_os_error() == Some(32) => {},
         Err(error) => return Err(error),
     }
@@ -123,7 +125,7 @@ fn start_with_paths(paths: OpenRequest) -> io::Result<Startup> {
         // If the original window closed during forwarding, become the new owner.
         if let Ok(lock) = acquire() {
             let _ = fs::remove_file(&request);
-            return Ok(Startup::Primary(Some(Inbox { _lock: lock, directory, next_poll: Instant::now() }), paths));
+            return Ok(Startup::Primary(Some(Inbox::new(lock, directory)), paths));
         }
         if Instant::now() >= deadline {
             let _ = fs::remove_file(&request);
@@ -139,22 +141,75 @@ fn serde_json_bytes(paths: &OpenRequest) -> io::Result<Vec<u8>> {
 }
 
 impl Inbox {
+    fn new(lock:fs::File,directory:PathBuf)->Self {
+        use std::sync::{Arc,Mutex,mpsc,atomic::{AtomicBool,Ordering}};
+        let (sender,receiver)=mpsc::sync_channel(32);
+        let stop=Arc::new(AtomicBool::new(false));let worker_stop=stop.clone();
+        let wake=Arc::new(Mutex::new(None::<eframe::egui::Context>));let worker_wake=wake.clone();
+        let worker=std::thread::spawn(move||{
+            let mut acknowledged=std::collections::HashSet::new();
+            while !worker_stop.load(Ordering::Relaxed) {
+                if let Ok(entries)=fs::read_dir(&directory) {
+                    let mut paths:Vec<_>=entries.filter_map(Result::ok).map(|e|e.path()).filter(|p|p.extension().is_some_and(|e|e=="json")).collect();paths.sort();
+                    for path in paths {
+                        if worker_stop.load(Ordering::Relaxed){break;}
+                        if acknowledged.contains(&path){if fs::remove_file(&path).is_ok(){acknowledged.remove(&path);}continue;}
+                        let Some(request)=read_open_request(&path) else {continue;};
+                        match sender.try_send(request) {
+                            Ok(())=>{
+                                // Acknowledge only after the request is owned by the primary,
+                                // independently of a busy/minimized GUI frame.
+                                if fs::remove_file(&path).is_err(){acknowledged.insert(path.clone());}
+                                if let Some(ctx)=worker_wake.lock().unwrap().as_ref(){
+                                    ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(false));
+                                    ctx.request_repaint();
+                                }
+                            },
+                            Err(mpsc::TrySendError::Full(_))=>break,
+                            Err(mpsc::TrySendError::Disconnected(_))=>return,
+                        }
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        });
+        Self{_lock:lock,receiver,stop,wake,worker:Some(worker)}
+    }
+    pub fn attach(&mut self,ctx:&eframe::egui::Context){*self.wake.lock().unwrap()=Some(ctx.clone());ctx.request_repaint();}
     pub fn receive(&mut self) -> Vec<OpenRequest> {
-        let now = std::time::Instant::now();
-        if now < self.next_poll { return Vec::new(); }
-        self.next_poll = now + std::time::Duration::from_millis(250);
-        let Ok(entries) = fs::read_dir(&self.directory) else { return Vec::new() };
-        let mut requests = entries.filter_map(Result::ok).map(|entry| entry.path())
-            .filter(|path| path.extension().is_some_and(|extension| extension == "json"))
-            .collect::<Vec<_>>();
-        requests.sort();
-        requests.into_iter().filter_map(|path| {
-            if fs::metadata(&path).ok()?.len() > 1024 * 1024 { return None; }
-            let bytes=fs::read(&path).ok()?;
-            let paths=serde_json::from_slice::<OpenRequest>(&bytes).or_else(|_|serde_json::from_slice::<Vec<PathBuf>>(&bytes).map(|paths|OpenRequest {paths,preview:None,notice:String::new(),browser:None})).ok()?;
-            fs::remove_file(path).ok()?;
-            Some(paths)
-        }).collect()
+        self.receiver.try_iter().take(32).collect()
+    }
+}
+impl Drop for Inbox {
+    fn drop(&mut self){self.stop.store(true,std::sync::atomic::Ordering::Relaxed);if let Some(worker)=self.worker.take(){let _=worker.join();}}
+}
+fn read_open_request(path:&std::path::Path)->Option<OpenRequest>{
+    use std::io::Read;
+    let file=fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len()>1024*1024{return None;}
+    let mut bytes=Vec::new();file.take(1024*1024+1).read_to_end(&mut bytes).ok()?;
+    if bytes.len()>1024*1024{return None;}
+    serde_json::from_slice::<OpenRequest>(&bytes).or_else(|_|serde_json::from_slice::<Vec<PathBuf>>(&bytes).map(|paths|OpenRequest{paths,preview:None,notice:String::new(),browser:None})).ok()
+}
+
+#[cfg(test)]
+mod inbox_tests {
+    use super::*;
+    #[test]
+    fn acknowledges_legacy_sender_before_gui_poll_and_keeps_unicode_paths(){
+        let directory=std::env::temp_dir().join(format!("utv-inbox-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir_all(&directory).unwrap();
+        let lock=fs::File::create(directory.join("instance.lock")).unwrap();
+        let mut inbox=Inbox::new(lock,directory.clone());
+        let paths=vec![PathBuf::from("C:/测试 空格/电视.utv")];
+        let request=directory.join("legacy.json");
+        fs::write(&request,serde_json::to_vec(&paths).unwrap()).unwrap();
+        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(2);
+        while request.exists() && std::time::Instant::now()<deadline {std::thread::sleep(std::time::Duration::from_millis(10));}
+        assert!(!request.exists(),"acknowledgement must not require a GUI receive call");
+        let received=inbox.receive();assert_eq!(received.len(),1);assert_eq!(received[0].paths,paths);
+        assert!(inbox.receive().is_empty());
+        drop(inbox);fs::remove_dir_all(directory).unwrap();
     }
 }
 

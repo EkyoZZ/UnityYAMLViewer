@@ -8,6 +8,15 @@ The README lists the main features; detailed behavior and limitations are docume
 ## 中文
 
 ### 功能详情
+- **Photoshop合成图预览**：瀑布流和同目录图片条支持PSD／PSB合成图缩略图；PSB可拖入或从图片筛选打开，只读显示保存时的合成图，不提供图层编辑、原位写回或另存PSB。支持PSD v1／PSB v2、8位RGB／灰度及可识别的合成透明度，读取Raw、RLE、ZIP及ZIP预测压缩；不应用ICC色彩管理。没有可用合成图（例如关闭兼容保存）、16／32位、CMYK等不支持时显示预览失败，不以重新合成图层冒充完整Photoshop效果。
+- **大文档预览边界**：PSB主预览等比缩小到4096×4096以内，瀑布流PSD／PSB缩略图限制320×640且不放大小图，采用逐行采样，不先分配整幅原尺寸图。缩略图源轴上限PSD30000／PSB300000，通道1～56，合成数据处理量上限512MiB，RLE行表最多8M条；超限拒绝。现有PSD原尺寸主预览仍限8192×8192。通过Seek跳过图层等大区块；图片信息仅读26字节头部并显示真实文件大小和原始尺寸，不整份读取大文件。
+- **搜索相关性**：跨站搜索仅按站点返回的片名评分：完整名称、包含完整关键词、多词全部命中、少量文字错字依次靠前；分数相同时当前站点优先，其他同分项使用固定配置顺序及片名／标识稳定排序，不使用响应时间。大小写、全角ASCII、空白／标点及常见HTML包装不影响规范化匹配。多字搜索只碰巧命中一个字符的结果被过滤，单字搜索仍允许单字包含。3～64字查询可容忍有限插入／删除／替换（最多3处，按查询长度收紧，片名最多256字参与错字比较）；不包含拼音、同音字或繁简转换，也不能补出源未返回的影片。站点计数、单站筛选和点击结果共用排序；原始分页数据保留，当前页全被过滤时可手动继续搜索其他页。
+- **TGA／JPG描述信息清理**：图片信息栏提供“安全清除描述信息”，后台原位保存，可撤销／重做；无可清理内容时不写文件、不占撤销步骤。仅置空已识别描述字段，不重新编码、删除数据块或移动偏移，文件大小保持不变。TGA只清除2.0扩展区中的作者、注释、日期时间、作业名称／耗时及软件名称／版本，保留Image ID、Gamma、Alpha定义、调色板、颜色校正、扫描线表、嵌入预览、开发者区和未知扩展。旧式TGA无标准扩展时不处理。
+- **JPG清理范围**：置空COM注释及EXIF标准描述／作者／软件／时间／用户注释／相机所有者和Windows标题／作者／注释／主题字段，保留EXIF结构与方向、色彩空间、ICC、GPS、MakerNote、JPEG编码数据、嵌入缩略图、XMP、IPTC及其他APP段。不清除版权、关键字和相机型号，不处理不明厂商字段；这不是完整隐私清理。元数据越界、循环、类型不明或与图像／未知数据重叠时拒绝写入；沿用128MiB源文件上限和外部修改冲突检查。
+- **TvBox故障恢复**：推荐来源加载失败后可点“重试加载”。更新失败状态下可“重连当前订阅”，重启当前订阅服务，在线更新不可用时尝试校验缓存，其他订阅继续复用。缓存成功启动并验证新服务后采用新实例；新服务启动失败才回退旧服务。重连不能保证修复源服务器、权限或网络自身故障。跨站搜索最多4站并发，当前站点仅优先显示；单站初始化最多5秒、搜索最多12秒，其他返回结果可先使用。多个慢站占满并发槽时，后续站点仍需等待。
+
+- **目录浏览模式**：目录栏的瀑布流开关控制独立固定页签，开启后始终排在普通文件页签之前，不能拖动排序或通过页签关闭，只能从目录栏关闭。查看瀑布流时左侧仅显示文件夹树，主体完整显示所选目录文件；打开卡片切到文件预览页签，左侧恢复文件及文件夹树。返回瀑布流保留目录、搜索、滚动位置和包含子目录状态，离开页签暂停卡片动态。关闭最后一个普通文件时仍保留已启用的瀑布流页签；根目录设置继续支持忽略规则与移除。模式和递归开关即时生效并自动保存。搜索跨已添加根目录，点击结果后定位所属文件夹。
+- **瀑布流加载与动画**：卡片目标宽度300逻辑像素，按可用宽度取接近的列数并均分余宽，右侧不留整块空白；图片完整等比显示，文件名放在底部。当前目录与包含子目录同排显示，长路径截断，悬停查看完整路径；卡片悬停仅显示当前文件路径，不附带材质路径或预览警告。目录及卡片路径显示隐藏Windows长路径前缀，长UNC转换为常见共享路径，真实读写及缓存键不改动。列表后台分批扫描，PNG/JPEG/BMP/TGA/WebP/ICO/GIF及PSD／PSB合成图仅加载可见及邻近项；可见粒子最多2个、约15FPS，GIF最多4个，按屏幕行序每2秒轮换且悬停优先，离屏或离开页签暂停，不补算隐藏时长。图像缓存64MiB／192项，单GIF256帧／8MiB，超限仅首帧；解码限制128MiB、单轴16384像素。Prefab支持现有模型、精灵、基础UI Image／RawImage和可解析粒子，静态快照192×192；每卡片16套系统／每套256粒子，非循环粒子结束后重播，每场景资源64MiB，缓存4个准备场景、64张快照、2个GUID索引，淘汰后可能从采样点重播。Canvas文字、遮罩、部分图像模式未支持，UI自定义材质使用基础材质。失败卡片显示预览不可用；可点击进入完整预览。
 
 - **预览显示与背景**：图片预览与编辑画布按实际显示倍率自动选择采样。图片、九宫格、连续图、SVG、场景 / Prefab、模型和 Spine 共用背景模式与颜色，修改后保存并在重启恢复，自定义初始色为黑色。图片和连续图高倍棋盘格对齐源像素，低倍固定大小。四方连续的预览底图在 2048 像素以内保留原尺寸，超限才等比缩小。背景仅用于显示，不影响导出。九宫格另存覆盖遇到同名 meta 需额外确认，保留原 GUID / Border，不自动同步 Border。
 
@@ -58,6 +67,15 @@ The README lists the main features; detailed behavior and limitations are docume
 ## English
 
 ### Feature details
+- **Photoshop composite previews**: Masonry and folder filmstrips show PSD/PSB composite thumbnails. PSB opens through drag/drop or the image filter as a read-only saved composite, without layer editing, in-place writes or PSB export. Supports PSD v1/PSB v2, 8-bit RGB/grayscale, recognized merged transparency, Raw/RLE/ZIP/ZIP prediction; ICC color management is not applied. Missing composites (such as compatibility saves being disabled), 16/32-bit, CMYK and unsupported modes report preview failure rather than claiming complete Photoshop layer rendering.
+- **Large-document bounds**: PSB main previews fit within 4096×4096; PSD/PSB masonry thumbnails fit within 320×640 without upscaling. Row sampling avoids allocating the full-resolution image. Source axes are capped at 30000 for PSD and 300000 for PSB, with 1–56 channels, a 512MiB composite processing limit and at most 8M RLE row lengths. Oversized inputs are rejected. Existing full-resolution PSD previews retain the 8192×8192 limit. Large layer sections are skipped by seeking. Image information reads only the 26-byte header and shows actual file size and original dimensions.
+- **Search relevance**: Rank returned titles by exact name, full-query inclusion, all query terms, then small text typos. The current site wins only tied scores; other ties use configured site order and stable title/ID ordering, never response time. Case, fullwidth ASCII, spacing/punctuation and common HTML wrappers are normalized. Incidental single-character hits are filtered for multi-character queries; single-character queries still allow inclusion. Queries of 3–64 characters permit limited insertions/deletions/substitutions (at most three, tightened by query length; titles up to 256 characters participate in typo matching). Pinyin, homophones and simplified/traditional conversion are not implemented; missing source results cannot be invented. Site counts, site filters and clicked cards share the ranking. Raw pagination is retained, with manual Search more pages when all results on the current page are filtered.
+- **TGA/JPG descriptions**: Use Safely clear descriptions in image information. The operation runs in the background, saves in place and supports undo/redo. A no-op does not write or create history. Recognized values are zeroed without re-encoding, removing blocks or moving offsets; file size stays unchanged. TGA 2.0 clears author, comments, date/time, job name/time and software name/version, retaining Image ID, Gamma, alpha semantics, palettes, correction/scanline tables, previews, developer data and unknown extensions. Legacy TGA without a standard extension is left unchanged.
+- **JPG scope**: Clears COM and recognized EXIF description/author/software/date/user-comment/owner fields, plus Windows title/author/comment/subject. Retains EXIF structure, orientation, color space, ICC, GPS, MakerNote, JPEG coding, embedded thumbnails, XMP, IPTC and other APP segments. Copyright, keywords, camera models and unknown vendor fields remain. This is not a complete privacy scrub. Out-of-bounds, cyclic, unknown-type or overlapping metadata is rejected without writing. The existing 128MiB file limit and external-modification checks apply.
+- **TvBox recovery**: Retry failed recommendation loading. Reconnect current subscription restarts its service, attempting verified cache when online updates fail and retaining other subscriptions. A successfully started and verified cached service replaces the old instance; startup failure retains the old service. This cannot guarantee recovery from source-server, authorization or network faults. Cross-site search already runs four sites concurrently with current-site display priority; each site allows up to five seconds for initialization and twelve for search. Other results appear independently, but later sites wait if slow sites occupy every slot.
+
+- **Folder browsing modes**: The sidebar Masonry toggle controls a dedicated pinned tab before file tabs. It cannot be dragged or closed from the tab strip; only the sidebar toggle removes it. The masonry tab shows a folder-only tree and uses the entire content area. Opening a card activates its file tab and restores the complete file/folder tree. Returning retains folder, search, scroll and recursion state; leaving pauses card animation. Closing the last file retains the enabled masonry tab. Root settings retain ignore rules and removal. Mode and recursion changes apply immediately and save automatically. Search spans added roots and reveals the containing folder when a result is opened.
+- **Masonry loading and animation**: Cards target 300 logical pixels, selecting the nearest column count and sharing remaining width to fill the viewport. Images retain proportions, with filenames below. The current path follows Include subfolders on the same row, truncating with the full path on hover. Card tooltips contain only the file path, without material paths or preview warnings. Windows long-path prefixes are simplified for display only, including long UNC paths; I/O and cache keys remain unchanged. Lists stream in the background; visible/nearby PNG/JPEG/BMP/TGA/WebP/ICO/GIF and PSD/PSB composite thumbnails load on demand. At most two particle cards at approximately 15FPS and four GIFs play together, rotating in screen row order every two seconds with hover priority. Offscreen or inactive tabs pause without catching up. Image cache limits are 64MiB/192 entries; each GIF allows 256 frames/8MiB before falling back to its first frame. Decode limits are 128MiB and 16384 pixels per axis. Prefab support covers existing models, sprites, basic UI Image/RawImage and supported particles, with 192×192 static snapshots, 16 systems/256 particles each, completed-effect replay, 64MiB per scene, four prepared scenes, 64 snapshots and two GUID indexes. Evicted scenes may restart from a sample. Canvas text, masks and some image modes remain unsupported; custom UI materials use a basic material. Failed cards show Preview unavailable and remain clickable for the full preview.
 
 - **Preview display and backgrounds**: Image previews and editing canvases choose their sampling method from the actual display scale. Images, nine-slice, repeats, SVG, scenes/prefabs, models and Spine share persistent background settings; the initial custom color is black. Image/repeat checkerboards align to source pixels at high zoom and keep fixed square sizes at lower zoom. Seamless preview textures keep their source dimensions up to 2048 pixels on the longest side. Larger textures are reduced proportionally before display. Preview backgrounds do not change exports. Overwriting a nine-slice PNG with a matching meta requires extra confirmation and preserves its GUID/Border without updating Border.
 
@@ -268,3 +286,68 @@ Levels uses 0–255 input/output and Gamma 0.1–10; output can invert. Its comb
 
 - 尺寸外观噪声使用标量势场近似，运动仍使用Curl向量；保留配置的强度、频率、阻尼、Remap及随机权重。原生排列/相位与动态视觉仍可能不同，不保证逐点一致。
 - Size appearance uses a scalar-potential noise approximation while motion retains the Curl vector. Configured strength, frequency, damping, remapping and random weights are preserved. Native permutations, phase and dynamic appearance may still differ.
+
+## 本地视频卡片预览
+
+- 支持MP4、M4V、MKV、MOV、AVI、WebM、WMV、FLV、MPEG/MPG、TS/MTS/M2TS。复用已配置或已安装FFmpeg，不主动安装，不加载音频；解码支持取决于组件。
+- 近可见区域按需后台取约1秒处一帧，失败或空结果回退0秒。悬停100毫秒后按需解码约3秒、8FPS片段，同时只播放鼠标所在的一个视频，移开恢复静态帧，离屏停止播放。短片按实际帧数循环。
+- 预览256×144、保持比例并补黑边；共享现有192项/64MiB内存缓存，刷新目录清缓存，未做跨进程磁盘缓存。单次解码超时8秒，最多24帧；失败保留已有静态图。后台已启动任务可在移开后完成并缓存，不继续播放。
+- 验证：cargo check --offline --tests通过（7.20秒），未生成新EXE。真实视频、旋转/色彩、鼠标悬停与多视频滚动尚待运行验证；不宣称全量测试通过。
+## 视频预览保持实际宽高比
+
+- 修复固定256×144补黑边导致竖屏视频被当成横屏卡片的问题。静态及悬停帧均按显示宽高比缩放到256×512边界内，无补边，卡片根据实际解码帧尺寸重排；保留8FPS、最多24帧及超时控制。
+- 使用有界PNG帧流保留每帧尺寸，限制输出16MiB并校验帧边界、数量和解码尺寸。新增竖屏帧尺寸、截断数据及超量帧用例。
+- cargo check --offline --tests通过（最终5.75秒），新增用例仅编译未执行，未生成新EXE；真实横竖视频、旋转及悬停切换待运行验证。已有补边缓存需刷新目录或重启清除。
+## GIF与视频统一悬停播放
+
+- GIF改为默认静态首帧，悬停100毫秒后按原帧延迟循环完整动画；GIF和视频共用单一悬停目标，移开重置首帧及播放时钟，离屏或切换页签停止。粒子18槽不变。
+- GIF不再自动轮换播放4项；继续按需解码和共享有界内存缓存，超原有GIF帧数或容量预算仍回退静态首帧。首次悬停可能等待后台解码。
+- cargo check --offline --tests通过（初次6.62秒）；未生成EXE，实际GIF/视频切换与停止待运行验证。
+## GIF最终采用可见区域持续循环（覆盖上一节GIF悬停方案）
+
+- 依用户最新选择，GIF在可见区域持续循环，不需要悬停，也不再轮换限制4项；离开视口或切换页签暂停。视频仍仅鼠标悬停100毫秒后单项播放。
+- 复用单后台解码队列、GIF最多256帧/8MiB和共享192项/64MiB缓存，超限GIF保持静态首帧。大量可见GIF仍有上传与绘制开销，不保证所有素材低负载。
+- 最终cargo check --offline --tests通过（6.00秒），未生成新EXE，实际多GIF循环与滚动待运行验证。
+## 瀑布流目录卡片
+
+- 列表加入目录卡片，目录优先、使用主题色矢量文件夹剪影，不解码缩略图。普通浏览显示直属子目录；包含子目录及搜索时随递归扫描显示匹配目录。
+- 点击目录卡片进入该目录、清除当前搜索，左侧同步选中、展开祖先与目标目录并滚动定位，不作为文件打开。沿用流式扫描及虚拟可见卡片绘制。
+- 更新目录扫描回归用例，覆盖直属目录卡片、递归内容及.meta忽略规则。cargo check --offline --tests通过（6.90秒），用例仅编译未执行，未生成EXE；实际点击与目录树滚动联动待运行验证。
+## 递归浏览仅显示文件
+
+- 瀑布流选项改为“显示子目录文件”，同步七语言；未开启时保留直属目录卡片，开启后递归收集文件，不再加入目录卡片。递归全局搜索同样仅显示匹配文件，左侧目录树保留。
+- 更新扫描用例预期。cargo check --offline --tests通过（6.52秒），用例仅编译未执行，未生成EXE，实际界面待运行验证。本节覆盖此前递归/搜索显示目录卡片的描述。
+## 瀑布流返回配置根目录内的上一级
+
+- 在递归选项后、当前路径前增加矢量返回按钮，普通目录及递归文件浏览均可用；点击进入父目录并同步展开、选中及定位左树，保留递归开关，清除搜索与悬停目标。
+- 只在当前目录是所选左侧根目录的严格后代时显示，返回至该配置根即隐藏；不以磁盘根目录作为边界。根目录索引分别判断，不跨根导航。
+- 新增深层/一级子目录、配置根、越界和同名前缀边界用例。cargo check --offline --tests通过（6.32秒），用例仅编译未执行，未生成EXE；实际按钮与左树联动待运行验证。
+## 网络音频缓存、歌词、电平与悬浮窗
+
+- 纯音频已完成探测后允许缓存，不再被直连格式发现状态禁用；按音频编码无转码封装：AAC/ALAC→M4A、MP3→MP3、Opus/Vorbis→Ogg、FLAC→FLAC、PCM→WAV，未知或首选封装失败回退MKA。复用取消、完整性校验及缓存识别流程；不是另存为用户指定位置。
+- 网络音频不为完整波形额外解码整首；使用播放器实际消费PCM采样的峰值显示单声道或L/R电平，属于解码采样峰值而非输出设备电平。本地原有波形保留。显示来源曲名及探测到的标签，不伪造缺失元数据。
+- 实际只读查询当前酷听来源：/mp3/sdwvw.html播放结果含lyric，LRC代理返回1186字符、63个时间标签（不在文档转载歌词）。接通Source.lyrics到预览，支持lyric/lrc字符串、HTTP(S)地址及内联文本；后台限1MiB/15秒，拒绝HTML。逐句居中高亮、随时间滚动，拖动进度定位；无时间戳文本静态滚动，无歌词/失败回退音频信息。不接入第三方歌词搜索，不保证其他站点字段兼容。
+- TvBox纯音频侧栏底部改为顺序/随机/单曲循环，设置即时持久化；跳过片头尾仅用于视频。随机复用已有洗牌算法，自动结束和下一曲按模式推进；上一曲目前仍按列表顺序，非随机播放历史。
+- 纯音频右下角增加独立窗口入口，复用原播放器状态、独立窗置顶等设置；显示歌词/信息、电平及控制，控制不自动隐藏。独立窗关闭或返回页签保持播放；视频原关闭暂停行为保留。
+- 新增封装选择和LRC多标签/偏移解析用例，并适配来源结构及采样计数测试。cargo check --offline --tests最终通过（6.71秒）；新增用例仅编译未执行，未生成EXE。真实缓存产物、音频设备回调、歌词平滑滚动、播放模式切歌及悬浮窗待运行验证。
+## 本地同名LRC与小tabs显示切换
+
+- 本地独立音频与播放列表均优先后台读取同目录同名.lrc（兼容.LRC），有内容默认歌词，无歌词或读取失败显示波形并隐藏切换；目前不读取音频内嵌歌词，限制1MiB。切歌重新判定，同一播放实例保留用户手动波形选择，不新增保存步骤。
+- “音频编辑”后显示小tabs“波形/歌词”；有歌词时不预先解码完整波形，切换到波形才生成。电平保留；不影响进度和播放。网络音频用“信息/歌词”，位于曲目名之后、“缓存到本地”之前；无歌词隐藏tabs，不提供网络完整波形。
+- 新增本地同名LRC默认选择、手动切换保持和无LRC回退用例。实际小tabs布局、歌词滚动与悬浮窗仍待运行验证，测试/构建结果见后续记录。
+## 按示意图重做音频悬窗及缓存歌词
+
+- 新增专用audio_mini模块，不再缩小主播放页。音频窗跟随主窗口主题背景，顶部菜单/居中曲名/关闭，底部左侧列表和音量、居中前曲/播放/后曲、右侧模式图标及返回页签。播放模式图标循环顺序/随机/单曲，悬停显示名称；保留已有菜单设置。
+- 默认560×260，最小460×200，标题/进度/控制区固定占高，拉大主要扩展中间区域。歌词当前句高亮居中，较矮时仅显示一句；无歌词显示实时采样电平，不显示波形。音频列表从窗口内左侧抽屉展开，接通TvBox和本地播放列表；切歌保留抽屉状态。视频悬窗保持原布局。
+- 缓存音频同时将来源歌词保存为同目录同名.lrc，读取/保存复用1MiB/15秒限制，兼容内联文本与HTTP(S)地址；已有本地LRC优先使用。歌词失败明确报错但保留音频，允许再次点击缓存补存歌词，不重复下载音频。文件关联不改。
+- cargo check --offline --tests已通过（最终5.67秒），新增最小窗/左抽屉布局用例；实际歌词行高、主题、悬窗播放和歌词缓存仍待运行验证。构建与针对性测试结果见后续记录。
+## 可选默认磨砂玻璃与背景透明度
+
+- 音频悬窗设置增加主题小号“玻璃效果”开关，默认开启，新增“背景透明度”0～100%，默认45%透明（底色不透明度55%）。设置即时应用并复用现有自动保存；旧配置缺少新字段时采用默认，不改变已有整窗opacity。
+- 使用透明客户区和DwmSetWindowAttribute的DWMWA_SYSTEMBACKDROP_TYPE=DWMSBT_TRANSIENTWINDOW，Windows 11 build22621及以上由DWM提供Desktop Acrylic；设置失败/非Windows回退不透明主题背景。系统透明效果关闭、远程会话等可能影响实际呈现，未实现旧Windows非公开Accent接口。
+- 仅背景底色使用新Alpha，歌词/图标/按钮自身不降Alpha；标题不重复覆盖实底。现有整窗不透明度仍调用原生分层Alpha，因此主动降低整窗不透明度仍会同时淡化文字。
+- 新增旧配置默认玻璃、整窗透明度保留与新字段序列化回归用例。cargo check --offline --tests通过（最终5.84秒），用例仅编译未执行；未生成EXE，实际DWM磨砂、背景Alpha、穿透及整窗透明度组合待运行验证。
+- 原生支持依据Microsoft DWM_SYSTEMBACKDROP_TYPE文档：https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type 。本节为已接入源码与兼容范围，不代表视觉已验收。
+音频悬窗玻璃背景采用轻着色原生模糊：背景透明度只控制材质着色，整窗不透明度独立控制所有内容。最高背景透明度保留 1/255 着色以维持模糊；系统合成接口不可用时回退主题底色，效果依系统环境而异。
+
+- 音频悬窗固定启用最高背景透明度的轻着色模糊，移除玻璃开关与背景透明度选项；忽略旧配置中的这两项，不支持时回退主题色。整窗不透明度保留。此项取代此前可选玻璃说明，实际界面待验证。

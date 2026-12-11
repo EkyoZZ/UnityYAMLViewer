@@ -79,6 +79,7 @@ pub(super) struct World {
     fps: PreviewFps,
 }
 impl World {
+    pub(super) fn transition_ready(&self)->bool {self.status_stage==3}
     pub(super) fn release(&mut self) {
         self.particle_seek=None;self.particle_scene=None;self.particle_last=None;self.particle_elapsed=0.0;
         self.job=None;

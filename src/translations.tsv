@@ -1,4 +1,24 @@
 设置	設定	Settings	設定	설정	Einstellungen	Paramètres
+PSB 预览失败	PSB預覽失敗	PSB preview failed	PSBプレビューに失敗	PSB 미리보기 실패	PSB-Vorschau fehlgeschlagen	Échec de l’aperçu PSB
+PSB 合成图只读预览	PSB合成圖唯讀預覽	Read-only PSB composite preview	PSB統合画像の読み取り専用プレビュー	PSB 합성 이미지 읽기 전용 미리보기	Schreibgeschützte PSB-Gesamtbildvorschau	Aperçu composite PSB en lecture seule
+PSB仅预览已保存的合成图，不支持图层编辑或原位写回。	PSB僅預覽已儲存的合成圖，不支援圖層編輯或原位寫回。	PSB previews the saved composite only; layer editing and in-place saving are unavailable.	PSBは保存済み統合画像のみ表示し、レイヤー編集と上書き保存には対応しません。	PSB는 저장된 합성 이미지만 표시하며 레이어 편집과 원본 저장을 지원하지 않습니다。	PSB zeigt nur das gespeicherte Gesamtbild; Ebenenbearbeitung und direktes Speichern werden nicht unterstützt.	PSB affiche uniquement le composite enregistré ; modification des calques et enregistrement sur place indisponibles.
+固定首个页签，只能在目录栏关闭瀑布流。	固定第一個頁籤，只能在目錄欄關閉瀑布流。	Pinned first tab; turn off Masonry in the folder sidebar to remove it.	先頭固定タブです。閉じるにはディレクトリ欄のメイソンリーをオフにしてください。	첫 번째 고정 탭입니다. 제거하려면 폴더 사이드바에서 모자이크 보기를 끄세요.	Fest angehefteter erster Tab; zum Entfernen Bildkacheln in der Ordnerleiste ausschalten.	Premier onglet fixe ; désactivez Mosaïque dans le panneau des dossiers pour le retirer.
+继续搜索其他页	繼續搜尋其他頁	Search more pages	他のページも検索	다른 페이지 계속 검색	Weitere Seiten durchsuchen	Rechercher dans les pages suivantes
+重连当前订阅	重新連線目前訂閱	Reconnect current subscription	現在の購読に再接続	현재 구독 다시 연결	Aktuelles Abonnement neu verbinden	Reconnecter l’abonnement actuel
+重新启动当前订阅后台服务；在线更新不可用时尝试已校验缓存，不重启主程序。	重新啟動目前訂閱背景服務；線上更新無法使用時嘗試已驗證快取，不重新啟動主程式。	Restart the current subscription service; try verified cache if online updates are unavailable, without restarting the app.	現在の購読サービスを再起動します。オンライン更新不可時は検証済みキャッシュを試し、アプリ本体は再起動しません。	현재 구독 서비스를 다시 시작합니다. 온라인 업데이트를 사용할 수 없으면 검증된 캐시를 시도하며 앱은 다시 시작하지 않습니다。	Aktuellen Abonnementdienst neu starten; bei nicht verfügbaren Online-Updates geprüften Cache versuchen, ohne die App neu zu starten.	Redémarre le service de l’abonnement actuel ; utilise le cache vérifié si la mise à jour est indisponible, sans redémarrer l’application.
+安全清除描述信息	安全清除描述資訊	Safely clear descriptions	説明情報を安全に消去	설명 정보 안전하게 지우기	Beschreibungen sicher leeren	Effacer les descriptions sans altérer l’image
+已安全清除描述信息	已安全清除描述資訊	Descriptions safely cleared	説明情報を安全に消去しました	설명 정보를 안전하게 지웠습니다	Beschreibungen sicher geleert	Descriptions effacées sans altérer l’image
+未发现可清理的已识别描述信息	未發現可清理的已識別描述資訊	No recognized descriptions to clear	消去可能な既知の説明情報はありません	지울 수 있는 알려진 설명 정보가 없습니다	Keine erkannten Beschreibungen zu leeren	Aucune description reconnue à effacer
+仅清除已识别的作者、注释、时间和软件描述，保留图像、颜色、方向和未知数据；原位保存，可撤销。文件大小通常不变，不代表完整隐私清理。	僅清除已識別的作者、註解、時間及軟體描述，保留影像、色彩、方向及未知資料；原位儲存，可復原。檔案大小通常不變，不代表完整隱私清理。	Clear recognized author, comment, date and software descriptions only; preserve image, color, orientation and unknown data. Saves in place with undo. File size usually stays the same; this is not a complete privacy scrub.	既知の作者・コメント・日時・ソフトウェア情報のみ消去し、画像・色・向き・不明なデータを保持します。上書き保存し、元に戻せます。通常サイズは変わらず、完全な個人情報削除ではありません。	알려진 작성자, 주석, 시간 및 소프트웨어 설명만 지우고 이미지, 색상, 방향 및 알 수 없는 데이터는 유지합니다. 원본에 저장하며 실행 취소할 수 있습니다. 크기는 보통 그대로이며 모든 개인정보를 제거하지는 않습니다.	Nur erkannte Angaben zu Autor, Kommentar, Datum und Software leeren; Bild, Farbe, Ausrichtung und unbekannte Daten bleiben erhalten. Überschreibt mit Rückgängig-Funktion. Die Größe bleibt meist gleich; keine vollständige Datenschutzbereinigung.	Efface uniquement les champs reconnus d’auteur, commentaire, date et logiciel ; conserve image, couleurs, orientation et données inconnues. Enregistre sur place avec annulation. La taille reste généralement identique ; ce n’est pas un nettoyage complet des données privées.
+GPU预览不可用	GPU預覽無法使用	GPU preview unavailable	GPUプレビューを利用できません	GPU 미리보기 사용 불가	GPU-Vorschau nicht verfügbar	Aperçu GPU indisponible
+瀑布流	瀑布流	Masonry	メイソンリー	모자이크 보기	Bildkacheln	Mosaïque
+搜索所有已添加目录	搜尋所有已新增目錄	Search all added folders	追加した全フォルダーを検索	추가한 모든 폴더 검색	Alle hinzugefügten Ordner durchsuchen	Rechercher dans tous les dossiers ajoutés
+GIF超出预览缓存限制，仅显示首帧	GIF超出預覽快取限制，僅顯示首幀	GIF exceeds preview cache limits; showing the first frame	GIFがプレビューキャッシュ上限を超えたため先頭フレームのみ表示	GIF가 미리보기 캐시 한도를 초과하여 첫 프레임만 표시합니다	GIF überschreitet den Vorschau-Cache; nur das erste Bild wird angezeigt	Le GIF dépasse la limite du cache ; seule la première image est affichée
+树形	樹狀	Tree	ツリー	트리	Baum	Arbre
+缩略图	縮圖	Thumbnails	サムネイル	썸네일	Miniaturen	Miniatures
+上一级	上一層	Up	上の階層	상위 폴더	Nach oben	Dossier parent
+根目录	根目錄	Roots	ルート一覧	루트 목록	Stammordner	Dossiers racines
+文件夹	資料夾	Folder	フォルダー	폴더	Ordner	Dossier
 停止加载	停止載入	Stop loading	読み込みを停止	불러오기 중지	Laden stoppen	Arrêter le chargement
 已停止加载	已停止載入	Loading stopped	読み込みを停止しました	불러오기를 중지했습니다	Laden gestoppt	Chargement arrêté
 正在后台刷新缓存…	正在背景更新快取…	Refreshing cached content…	キャッシュをバックグラウンド更新中…	캐시를 백그라운드에서 새로 고치는 중…	Zwischenspeicher wird aktualisiert…	Actualisation du contenu en cache…
@@ -3004,3 +3024,13 @@ UI Canvas GPU 视图 · 固定正交视角 · 拖动平移 · 滚轮缩放	UI Ca
 节点或父级未激活；可在 Inspector 中临时激活查看效果	節點或父層未啟用；可在 Inspector 中暫時啟用查看效果	Node or parent is inactive; temporarily activate it in Inspector to preview	ノードまたは親が無効です。Inspector で一時的に有効化して確認できます	노드 또는 부모가 비활성 상태입니다. Inspector에서 임시로 활성화하여 미리 보세요	Knoten oder Elternobjekt ist inaktiv; zur Vorschau im Inspector vorübergehend aktivieren	Le nœud ou son parent est inactif ; activez-le temporairement dans Inspector pour prévisualiser
 
 Unity	Unity	Unity	Unity	Unity	Unity	Unity
+
+显示子目录文件	顯示子目錄檔案	Show files in subfolders	サブフォルダーのファイルを表示	하위 폴더 파일 표시	Dateien in Unterordnern anzeigen	Afficher les fichiers des sous-dossiers
+
+清理失效	清理失效	Remove missing	無効な履歴を削除	없는 항목 정리	Fehlende Einträge entfernen	Retirer les éléments introuvables
+
+歌词	歌詞	Lyrics	歌詞	가사	Liedtext	Paroles
+波形	波形	Waveform	波形	파형	Wellenform	Forme d’onde
+信息	資訊	Info	情報	정보	Info	Infos
+玻璃效果	玻璃效果	Glass effect	ガラス効果	유리 효과	Glaseffekt	Effet verre
+背景透明度	背景透明度	Background transparency	背景の透明度	배경 투명도	Hintergrundtransparenz	Transparence du fond

@@ -4,6 +4,7 @@ use std::sync::Mutex;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Preferences {
+    pub audio_mode:u8,
     pub enabled: bool,
     pub intro: f64,
     pub outro: f64,
@@ -29,6 +30,7 @@ pub(super) struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            audio_mode:0,
             enabled: false,
             intro: 0.0,
             outro: 0.0,
@@ -649,6 +651,8 @@ fn next_auto_line(movie:&Movie,line:usize,episode:usize,tried:&HashSet<usize>)->
 }
 
 pub(crate) struct Player {
+    audio_shuffle:Vec<usize>,
+    audio_random:u64,
     project: PathBuf,
     key: String,
     site: Site,
@@ -707,6 +711,8 @@ impl Player {
                 .any(|entry| entry.site == site.key && entry.movie.vod_id == movie.vod_id);
         }
         Self {
+            audio_shuffle:Vec::new(),
+            audio_random:std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64,
             project: project.to_owned(),
             key: key(&site.key, &movie.vod_id),
             site,
@@ -942,6 +948,12 @@ impl Player {
         );
         let footer_result = ui.scope_builder(egui::UiBuilder::new().max_rect(footer), |ui| {
             ui.separator();
+            if preview.audio_only_codec().is_some(){
+                let mut mode=read_preferences(&self.preferences).audio_mode.min(2);
+                let old=mode;
+                ui.horizontal(|ui|{ui.label(tr("播放模式"));egui::ComboBox::from_id_salt("tvbox_audio_mode").selected_text(tr(["顺序播放","随机播放","单曲循环"][mode as usize])).show_ui(ui,|ui|{for (i,name) in ["顺序播放","随机播放","单曲循环"].iter().enumerate(){ui.selectable_value(&mut mode,i as u8,tr(name));}});});
+                if old!=mode{self.preferences.lock().unwrap_or_else(|e|e.into_inner()).audio_mode=mode;self.audio_shuffle.clear();queue(ui.ctx(),&self.project,&self.key,&self.preferences,None);}
+            }else{
             settings_ui_impl(
                 ui,
                 &self.project,
@@ -955,6 +967,7 @@ impl Player {
                     .filter(|d| d.is_finite() && *d > 0.0),
                 false,
             );
+            }
         });
         let measured = (footer_result.response.rect.height() + 4.0).max(28.0);
         if (measured - height).abs() > 1.0 {
@@ -1056,6 +1069,13 @@ impl Player {
             crate::media_preview::keep_controls_visible(ui.ctx());
         }
         preview.set_unresolved_error((!self.error.is_empty()).then(||self.error.clone()));
+        if compact && preview.is_audio_presentation(){
+            preview.audio_mini.items=lines(&self.movie).get(self.line).map_or_else(Vec::new,|(_,items)|items.iter().enumerate().map(|(i,(name,_))|(i,name.clone())).collect());
+            preview.audio_mini.current=self.episode;preview.audio_mini.mode=read_preferences(&self.preferences).audio_mode.min(2);
+            preview.set_network_refresh_pending(self.pending.is_some());preview.show(ui,path);
+            if preview.audio_mini.mode_changed{preview.audio_mini.mode_changed=false;self.preferences.lock().unwrap_or_else(|e|e.into_inner()).audio_mode=preview.audio_mini.mode;self.audio_shuffle.clear();queue(ui.ctx(),&self.project,&self.key,&self.preferences,None);}
+            if let Some(index)=preview.audio_mini.pick.take(){preview.pause();self.request(ui.ctx(),self.line,index);}
+        }else{
         let bounds = ui.available_rect_before_wrap();
         let controls_visible =
             !fullscreen || crate::media_preview::fullscreen_controls_visible(ui.ctx());
@@ -1283,6 +1303,7 @@ impl Player {
                     }
                 });
         }
+        }
         if !self.history_recorded && preview.playlist_playing() {
             self.history_recorded = true;
             {
@@ -1342,7 +1363,8 @@ impl Player {
         }
         if next {
             preview.pause();
-            self.request(ui.ctx(), self.line, self.episode + 1);
+            let episode=if preview.audio_only_codec().is_some(){self.next_audio_episode(false)}else{self.episode+1};
+            self.request(ui.ctx(), self.line, episode);
             return;
         }
         if previous && self.episode > 0 {
@@ -1353,8 +1375,10 @@ impl Player {
         if self.finished || preview.playlist_failed() {
             return;
         }
+        let mut effective_settings=read_preferences(&self.preferences);
+        if preview.audio_only_codec().is_some(){effective_settings.enabled=false;}
         let action = advance(
-            &read_preferences(&self.preferences),
+            &effective_settings,
             preview.playlist_duration(),
             preview.playlist_position(),
             preview.playlist_playing(),
@@ -1369,7 +1393,8 @@ impl Player {
             Advance::Next => {
                 preview.pause();
                 self.finished = true;
-                self.request(ui.ctx(), self.line, self.episode + 1);
+                let episode=if preview.audio_only_codec().is_some(){self.next_audio_episode(true)}else{self.episode+1};
+                self.request(ui.ctx(), self.line, episode);
             }
             Advance::Invalid => {
                 preview.pause();
@@ -1377,6 +1402,20 @@ impl Player {
             }
             Advance::Wait => {}
         }
+    }
+}
+
+impl Player {
+    fn next_audio_episode(&mut self,ended:bool)->usize {
+        let mode=read_preferences(&self.preferences).audio_mode;
+        if mode==2&&ended{return self.episode;}
+        let count=lines(&self.movie).get(self.line).map_or(0,|(_,items)|items.len());
+        if count==0{return self.episode;}
+        if mode==1 {
+            self.audio_shuffle.retain(|&index|index<count&&index!=self.episode);
+            if self.audio_shuffle.is_empty(){self.audio_shuffle=crate::playlist::shuffle_order(count,self.episode,true,&mut self.audio_random);}
+            self.audio_shuffle.pop().unwrap_or(self.episode)
+        }else{(self.episode+1)%count}
     }
 }
 
@@ -1563,7 +1602,7 @@ mod tests {
         player.resume_after_reload=Some((728.704,false));
         let (tx,rx)=mpsc::channel();
         player.pending=Some((rx,0,0));
-        tx.send(Ok(crate::network_video::Source{url:"https://example.org/fresh.m3u8".into(),title:"Episode".into(),video:Vec::new(),audio:Vec::new(),selected_video:0,selected_audio:0})).unwrap();
+        tx.send(Ok(crate::network_video::Source{lyrics:None,url:"https://example.org/fresh.m3u8".into(),title:"Episode".into(),video:Vec::new(),audio:Vec::new(),selected_video:0,selected_audio:0})).unwrap();
         let (source,resume)=player.poll(&ctx).unwrap();
         assert!(source.url.contains("fresh"));
         assert_eq!(resume,Some((728.704,false)));
