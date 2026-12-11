@@ -2,7 +2,7 @@
 
 各版本完整功能、修复、限制及验证状态分别记录在 [版本记录目录](docs/versions/README.md)。正式发布时从对应记录整理 Release 更新日志。
 
-- [1.4.7：文件夹瀑布流与音频悬窗（准备发布）](docs/versions/1.4.7.md) · [发布说明](docs/releases/1.4.7.md)
+- [1.4.7：文件夹瀑布流与音频悬窗（已正式发布）](docs/versions/1.4.7.md) · [发布说明](docs/releases/1.4.7.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.7)
 
 - [1.4.6：egui 升级与 Unity 粒子预览对齐（已正式发布）](docs/versions/1.4.6.md) · [发布说明](docs/releases/1.4.6.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.6)
 

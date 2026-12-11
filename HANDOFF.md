@@ -7206,3 +7206,11 @@ TvBox 新增跨站并发搜索、当前来源优先、左侧来源筛选、带�
 - Release离线编译通过，98.09秒；测试程序编译101.98秒与用例执行耗时分别记录，不混同。
 - 固定程序target/release/unity_yaml_viewer.exe：文件版本与产品版本均1.4.7，49,885,696字节，SHA-256 4FD53BAE535C980D89C1C37FE4FC4C979FD3F10513FEEB20FB63A63FD3317D6C。
 - 已保存本地.exe.sha256和target/v1.4.7-build-verification.json；未生成带版本号EXE，未提交、创建标签或发布，等待用户提交Git后通知。
+
+## 正式发布核验（2026-12-11）
+
+- 北京时间2026-12-11 19:23:01正式发布v1.4.7，Release ID478069717，标题与标签完全一致，Latest、非草稿、非预发布；目标提交5884e46d336b88f80908cb1b7ec3f7ef06683eb3已核对远端master。
+- 附件UnityYAMLViewer-v1.4.7-windows-x64.exe，ID865069167，49,885,696字节，状态uploaded；GitHub SHA-256与已验证固定程序一致：4FD53BAE535C980D89C1C37FE4FC4C979FD3F10513FEEB20FB63A63FD3317D6C。未重复编译、未上传重复校验附件。
+- 公开正文仅包含用户功能与修复。PS插件Release状态核对未变；首次发布请求超时留下的本次未发布重复草稿已核验身份后清理，正式Release再次核验通过。
+- 发布结果及附件证据保留target/v1.4.7-release-published.json与target/v1.4.7-release-asset.json；本地构建核验记录target/v1.4.7-build-verification.json。
+- 发布后文档回填未自动提交或推送，交由用户处理。
