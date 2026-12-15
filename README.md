@@ -39,6 +39,12 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 - 请将相关功能用于学习交流及合法内容播放，遵守所在地区的法律法规，并通过官方渠道观看正版内容。使用者应自行确认所添加来源及所访问内容的授权情况。
 - 本地缓存或下载由使用者主动操作，仅限依法获得授权的用途。请勿利用本项目侵犯他人权益；因违规使用产生的责任由使用者自行承担。
 
+### 书源阅读功能免责声明
+
+- 本项目仅提供阅读和本地缓存等工具功能，**不内置或提供书源、书源订阅或小说内容**，也不托管或分发第三方作品。
+- 在线书籍来自**用户自行添加的第三方书源**。书源及其内容可能随时变更或失效，项目维护者不保证其可用性、准确性或授权状态。
+- 请在阅读、缓存、下载或导出 TXT 前确认相关授权，遵守所在地法律法规及来源网站的使用条款。请勿未经授权复制或传播作品。
+
 ### 快速开始
 
 1. 下载 Windows x64 程序并运行，拖入文件或目录。
@@ -89,6 +95,12 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 - Third-party subscriptions, sites and interfaces may change or become unavailable at any time. The maintainers **make no guarantees regarding their availability, the accuracy of their content, or the legality of their licensing**.
 - Use these features for learning, discussion and lawful content playback, comply with applicable local laws and regulations, and watch licensed content through official channels. Users should verify that the sources they add and the content they access are appropriately authorized.
 - Local caching or downloading is initiated by users and is limited to legally authorized purposes. Do not use this project to infringe others' rights; users bear responsibility for the consequences of unlawful use.
+
+### Book source disclaimer
+
+- This project provides tools for reading and local caching. It **does not bundle or supply book sources, source subscriptions, or novels**, and does not host or distribute third-party works.
+- Online books come from **third-party sources added by users**. Sources and their content may change or become unavailable at any time. The maintainers do not guarantee their availability, accuracy, or licensing status.
+- Before reading, caching, downloading, or exporting books as TXT, check that you have the necessary permissions. Follow local laws and the source website’s terms of use. Do not copy or share works without authorization.
 
 ### Quick start
 
