@@ -4,6 +4,7 @@ use std::{io::{Read, Write}, path::{Path, PathBuf}, sync::mpsc, time::Duration};
 mod video_cache;
 mod hls_scan;
 pub(crate) use video_cache::Download;
+pub(crate) use video_cache::{cache_song, collect_song, save_song_lyrics};
 
 const LIMIT: u64 = 1024 * 1024 * 1024;
 

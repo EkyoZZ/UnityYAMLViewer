@@ -30,22 +30,57 @@ async fn wait<F:std::future::Future>(future:F,progress:&Shared)->Result<F::Outpu
     loop{cancelled(progress)?;if let Ok(result)=tokio::time::timeout(Duration::from_millis(100),future.as_mut()).await{return Ok(result);}}
 }
 fn download(_client:&reqwest::blocking::Client,url:&str,path:&Path,expected:&str,known:u64,progress:&Shared)->Result<(),String>{
+    transfer(url,path,expected,known,progress,false)
+}
+
+/// The large-file path is reserved for immutable manifest entries with exact
+/// sizes and digests. Other component downloads retain their original 1 GiB cap.
+pub(crate) fn download_component_file(
+    url: &str, path: &Path, expected: &str, bytes: u64, progress: &Shared,
+) -> Result<(), String> {
+    if !(1..=6 * LIMIT).contains(&bytes) || expected.len()!=64 ||
+        !expected.bytes().all(|c|c.is_ascii_hexdigit()) {
+        return Err(tr("组件记录无效").into());
+    }
+    let file_progress = progress.next_file();
+    let result = transfer(url,path,expected,bytes,&file_progress,true);
+    if result.is_err() {
+        // A retry from another mirror must start at the same group offset.
+        file_progress.bytes(0,bytes);
+    }
+    result
+}
+
+struct PartialFile<'a>(&'a Path, bool);
+impl Drop for PartialFile<'_> {
+    fn drop(&mut self) {
+        if self.1 { let _=fs::remove_file(self.0); }
+    }
+}
+
+fn transfer(url:&str,path:&Path,expected:&str,known:u64,progress:&Shared,pinned:bool)->Result<(),String>{
     cancelled(progress)?;progress.phase(2);progress.log(format!("{}: {url}",tr("下载地址")));
+    let limit=if pinned { known } else { LIMIT };
+    let timeout=if pinned && known>LIMIT { 6 * 3600 } else { 1800 };
     let runtime=tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(error)?;
     runtime.block_on(async{
         let client=reqwest::Client::builder().user_agent("UnityYAMLViewer/third-party").https_only(true)
-            .connect_timeout(Duration::from_secs(20)).read_timeout(Duration::from_secs(30)).timeout(Duration::from_secs(1800)).build().map_err(error)?;
+            .connect_timeout(Duration::from_secs(20)).read_timeout(Duration::from_secs(30)).timeout(Duration::from_secs(timeout)).build().map_err(error)?;
         let mut response=wait(client.get(url).send(),progress).await?.and_then(|r|r.error_for_status()).map_err(error)?;
         let total=response.content_length().unwrap_or(known);
-        if total>LIMIT{return Err(tr("组件下载大小无效").into());}
-        let mut file=fs::File::create(path).map_err(error)?;let mut hash=Sha256::new();let mut done=0;progress.bytes(0,total);
+        if total>limit || (pinned && total!=known) {return Err(tr("组件下载大小无效").into());}
+        let mut partial=PartialFile(path,false);
+        let mut file=if pinned { fs::File::create_new(path) } else { fs::File::create(path) }.map_err(error)?;
+        partial.1=pinned;
+        let mut hash=Sha256::new();let mut done=0;progress.bytes(0,total);
         while let Some(bytes)=wait(response.chunk(),progress).await?.map_err(error)?{
             done+=bytes.len() as u64;
-            if done>LIMIT||(total>0&&done>total){return Err(tr("组件下载大小无效").into());}
+            if done>limit||(total>0&&done>total){return Err(tr("组件下载大小无效").into());}
             file.write_all(&bytes).map_err(error)?;hash.update(&bytes);progress.bytes(done,total);
         }
         file.sync_all().map_err(error)?;cancelled(progress)?;progress.phase(3);
         if done==0||(total>0&&done!=total)||format!("{:x}",hash.finalize())!=expected{return Err(tr("组件包校验失败，未执行安装。").into());}
+        partial.1=false;
         progress.log(tr("组件包 SHA-256 校验通过。"));Ok(())
     })
 }
@@ -61,6 +96,30 @@ impl Drop for Workspace{fn drop(&mut self){if !self.keep{
         if path.parent()==Some(root.as_path()){let _=fs::remove_dir_all(path);}
     }
 }}}
+pub(crate) fn with_model_staging<T>(install:impl FnOnce(&Path)->Result<T,String>)->Result<T,String>{
+    let workspace=Workspace::new("tts")?;
+    install(&workspace.path)
+}
+
+/// Keep downloads and unpacked files private until the caller has checked the model.
+pub(crate) fn with_model_package<T>(
+    url: &str,
+    expected: &str,
+    size: u64,
+    progress: &Shared,
+    unpack: impl FnOnce(&Path, &Path) -> Result<T, String>,
+) -> Result<T, String> {
+    let workspace = Workspace::new("model-install")?;
+    let package = workspace.path.join("model.archive");
+    download(&component_client()?, url, &package, expected, size, progress)?;
+    if fs::metadata(&package).map_err(error)?.len() != size {
+        return Err(tr("组件下载大小无效").into());
+    }
+    cancelled(progress)?;
+    progress.phase(4);
+    unpack(&package, &workspace.path)
+}
+
 #[derive(serde::Serialize,serde::Deserialize)]
 struct FfmpegRecord{folder:String,#[serde(default="default_bin")] bin:String}
 fn default_bin()->String{"bin".into()}

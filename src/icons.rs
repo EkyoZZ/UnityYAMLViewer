@@ -3,7 +3,7 @@ use eframe::egui;
 use eframe::emath::GuiRounding;
 
 #[derive(Clone, Copy)]
-pub enum Icon { Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Replay, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Filter, Close, Return, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
+pub enum Icon { Book, Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Replay, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Filter, Close, Return, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
 
 /// Tiny settings glyphs need a full pixel stroke and a readable center opening.
 /// Paint the six-tooth outline directly at the display DPI, without an SVG texture.
@@ -234,6 +234,7 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
         Icon::RectangleTool => egui::include_image!("../assets/icons/rectangle-tool.svg"),
         Icon::PaintBucket => egui::include_image!("../assets/icons/paint-bucket.svg"),
         Icon::Filter | Icon::VectorShape | Icon::VectorPath | Icon::PathSelection | Icon::PathSelectionFilled | Icon::VectorTriangle | Icon::PenNib | Icon::PenFree | Icon::PenCurve | Icon::PenAdd | Icon::PenDelete | Icon::PenConvert | Icon::Type => unreachable!("painted as paths"),
+        Icon::Book => egui::include_image!("../assets/icons/book.svg"),
         Icon::Microphone => egui::include_image!("../assets/icons/microphone.svg"),
         Icon::TabGroup => egui::include_image!("../assets/icons/tab-group.svg"),
         Icon::Minus => egui::include_image!("../assets/icons/minus.svg"),

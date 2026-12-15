@@ -974,6 +974,9 @@ Final interaction: single-clicking a list cue selects/reveals it in the timeline
 
 ## 错误日志 / Error log
 
+- TVBox 联网故障会自动记录。遇到问题时记下大致时间和当时的操作，恢复播放或重启后也可查看。在出问题的电脑上打开 `%APPDATA%\UnityYAMLViewer`，尽早保留 `error.log` 和存在时的 `error.log.1`。反馈时只需提供故障前后包含 `[tvbox/network]` 的行。同一请求的失败、探测与重试可按 `req` 关联，订阅进程事件可按 `node` 和本地端口关联。其他模块日志可能包含私人文件路径。
+- TVBox records connection failures automatically. Note the approximate time and what you were doing. You can check the log after playback resumes or the app restarts. On the affected PC, open `%APPDATA%\UnityYAMLViewer` and keep `error.log` and any `error.log.1` before they rotate. Share only the lines marked `[tvbox/network]` around the incident. Match failures, probes and retries by `req`, and process events by `node` and local port. Other modules may log private file paths.
+
 - 共用日志为 `%APPDATA%\UnityYAMLViewer\error.log`，UTF-8。每条带本机时间、软件版本、进程及模块；达到约 2 MiB 时轮换为 `error.log.1`，只保留一份旧日志。可用于检查录屏阶段、后台任务失败、运行库通过标准日志接口报告的警告／错误及程序 panic。
 - 录屏错误弹窗置顶并保留至手动关闭，可复制详情或点击“打开日志”；关闭详情后，工具条仍保留简短错误及“查看错误详情”。日志记录声音开关／设备格式、失败接口及错误码、FFmpeg 参数／退出状态／错误输出和目标文件状态，不记录音视频内容。写入日志失败时保留原始录屏错误并提示写入失败。
 - Shared diagnostics are saved as UTF-8 at `%APPDATA%\UnityYAMLViewer\error.log`, with local timestamps, app version, process and module. At roughly 2 MiB, the log rotates to `error.log.1`, retaining one previous file. It covers recording stages, failed background tasks, warnings/errors reported through the runtime logging interface, and Rust panics.
@@ -1535,13 +1538,31 @@ Network video uses bounded reconnection if playback stalls or buffering receives
 
 Playback schedules decoded frames by their presentation timestamps against audio output progress; subtitle previews preserve the original timing offsets. Network seeks still reopen the input, so their latency depends on the source, segments and keyframe positions.
 
-网络视频在数据不足时保留画面并显示缓冲转圈，积累储备后自动继续。手动暂停不会被缓冲完成打断；暂停或分片间歇时显示 0 KB/s 不代表故障。持续或反复缓冲时显示短暂的慢源提示，可尝试其他线路。首播和进度跳转以约 0.25 秒的音画共同储备为恢复目标；断流恢复目标从约 0.5 秒开始，短时间反复断流时增至 1、2 秒，不额外强制等待固定秒数。这里的秒数是媒体储备目标，不是加载耗时保证；音频预读与播放队列各最多 4 秒，视频解码队列上限 64 MiB／2 秒／120 帧，高分辨率下实际时长会缩短。短片尾允许提前排空。兼容的 FFmpeg 另设 512 包压缩输入预读，缓存时长取决于源，并非一分钟保证。
+网络视频在数据不足时保留画面，积累储备后自动继续。普通网络视频显示缓冲转圈，TVBox 保留静止画面。手动暂停不会被缓冲完成打断；暂停或分片间歇时显示 0 KB/s 不代表故障。持续或反复缓冲时显示短暂的慢源提示，可尝试其他线路。首播和进度跳转以约 0.25 秒的音画共同储备为恢复目标；断流恢复目标从约 0.5 秒开始，短时间反复断流时增至 1、2 秒，不额外强制等待固定秒数。这里的秒数是媒体储备目标，不是加载耗时保证；音频预读与播放队列各最多 4 秒，视频解码队列上限 64 MiB／2 秒／120 帧，高分辨率下实际时长会缩短。短片尾允许提前排空。兼容的 FFmpeg 另设 512 包压缩输入预读，缓存时长取决于源，并非一分钟保证。
 
 TvBox 播放页使用与播放列表一致的侧栏和全宽底部控制栏。侧栏可以收起，边缘可拖动调整；全屏时使用右侧半透明面板，并随控制栏自动隐藏。影片名称后的收藏按钮即时保存到当前工程；历史／收藏卡片显示来源，红色关闭图标分别删除历史或取消收藏。
 
-Network playback retains the last frame and shows a spinner while refilling, then resumes automatically. Refilling never cancels a manual pause; zero throughput while paused or between segment downloads is normal. Sustained or repeated buffering shows a brief slow-source notice. Startup and seeking target roughly 0.25 seconds of joint audio/video reserve. Recovery starts with about 0.5 seconds, rising to one or two seconds for repeated underruns, without an additional fixed waiting period. These are media reserve targets, not loading-time guarantees. Audio read-ahead and playback queues are each capped at four seconds; decoded video is capped at 64 MiB, two seconds or 120 frames, so higher resolutions may shorten its reserve. Short final tails can drain without a full reserve. Compatible FFmpeg versions also use a 512-packet compressed input queue, without a guaranteed duration or one-minute cache.
+Network playback retains the last frame while refilling, then resumes automatically. Standard network videos show a spinner. TVBox keeps the frame still. Refilling never cancels a manual pause; zero throughput while paused or between segment downloads is normal. Sustained or repeated buffering shows a brief slow-source notice. Startup and seeking target roughly 0.25 seconds of joint audio/video reserve. Recovery starts with about 0.5 seconds, rising to one or two seconds for repeated underruns, without an additional fixed waiting period. These are media reserve targets, not loading-time guarantees. Audio read-ahead and playback queues are each capped at four seconds; decoded video is capped at 64 MiB, two seconds or 120 frames, so higher resolutions may shorten its reserve. Short final tails can drain without a full reserve. Compatible FFmpeg versions also use a 512-packet compressed input queue, without a guaranteed duration or one-minute cache.
 
 TvBox playback shares the playlist sidebar layout and full-width transport bar. The sidebar collapses and resizes; fullscreen uses a translucent panel that follows control visibility. Favorites beside the film title save immediately to the project. History and favorite cards show their sources; red close icons remove the corresponding history or favorite entry.
+
+### TVBox 播放出错后如何继续 / Resuming TVBox playback after an error
+
+TVBox 解析播放地址、播放出错或重连时，底部控制栏仍可使用。可以切到上一集或下一集（如有）、退出全屏、调节音量或倍速。
+
+重连同一集时，播放器会静止显示最后一帧，直到收到新画面。等待期间不在画面上循环播放加载动画。
+
+- 点击“播放”会尝试重新连接，从中断处继续播放。
+- 点击进度条，或拖动后松开，可从指定位置重试。重连期间可再次调整，以最后一次选择为准。
+- 尚未取得总时长时，播放器会先记住所选比例，取得时长后再换算成播放时间。没有固定时长的直播只能重连，无法定位到指定时间。
+
+The TVBox control bar stays active while a playback URL loads, after a playback error and during reconnection. You can switch to the previous or next episode if available, exit full screen, or adjust the volume or speed.
+
+When reconnecting to the same episode, TVBox keeps the last frame on screen until a new one arrives. No loading animation plays over the image while you wait.
+
+- Press Play to reconnect and resume where playback stopped.
+- Click the timeline or drag and release to retry from a specific point. If you change the position while reconnecting, the last selection takes effect.
+- Until the duration is known, TVBox keeps the selected percentage and converts it to a time once the duration becomes available. Live streams with no fixed duration can reconnect but cannot seek to a specific time.
 
 ### 影视主页与搜索返回 / Film home and search return
 
@@ -1694,9 +1715,9 @@ Selecting a film from browsing or search opens a separate title tab while preser
 
 Film settings let you choose an enabled recommendation site, automatically prefer an enabled Douban source, or follow the current site. The choice saves automatically and controls home recommendation cards and search recommendations/trends; playback sites and categories remain independent. Douban data requires a subscription providing it. Disabled or removed sources fall back to the current site; source failures may still prevent recommendations from loading.
 
-换集或换源等待时，播放控制栏保留并暂时禁用。直播和时长未知媒体不显示缓存到本地；该功能不提供直播录制。
+直播和时长未知媒体不显示缓存到本地。该功能不提供直播录制。
 
-While an episode or source loads, the transport bar remains visible but disabled. Live and unknown-duration media hide Save locally; live recording is not supported by that feature.
+Save locally is hidden for live streams and media of unknown duration. This feature does not support live recording.
 
 选择“跟随当前站点”时，影视主页优先使用本站推荐；没有内容或请求失败时临时回退自动来源（优先已启用豆瓣），不改变设置、站点或分类。仍需订阅提供可用的推荐源。
 
@@ -1769,3 +1790,17 @@ With automatic line failover enabled, a playback error first refreshes the curre
 部分HLS服务会把真实TS分片包装在PNG头后，或把文本清单误标为图片。播放器仅在PNG后验证到连续TS包时去除包装，不改真正图片；受支持的包装同时用于媒体信息探测与播放。该兼容不解决服务端403的来源IP限制。次元动漫的取址需要有效登录授权，401/403会显示对应提示；没有授权时不能仅靠解码兼容恢复播放。
 
 Some HLS services place a PNG header before real TS segments or label playlists as images. Packaging is removed only after repeated TS packets are verified, in both probing and playback; genuine images stay unchanged. This does not solve server-side source-IP restrictions. Ciyuan playback requires valid authorization and exposes its 401/403 status instead of a generic internal-server error.
+
+## 歌单与音乐悬窗 / Playlists and the floating music player
+
+- 在歌单播放器选择「缓存本曲」或「缓存整个歌单」。在 TVBox 设置中调整「批量缓存线程数」（默认 4，可选 1–8）。用「打开缓存目录」查看同一歌单的歌曲和歌词。清理缓存前请另存需要保留的文件。
+- 中断后重新缓存同一歌单会跳过已完成的歌曲，未完成的歌曲从头下载。自动重试两次仍失败时，可在当前播放会话中点击「重试」。失败不影响已完成的歌曲。
+- 悬窗音量滑块可直接调整当前歌曲的音量。点击扬声器可静音，再次点击恢复音量。
+- Cache the current track or the whole playlist. In TVBox settings, select 1–8 simultaneous downloads (default 4). Open the cache folder to find songs and lyrics grouped by playlist. Copy files you want to keep before clearing the cache.
+- Restarting a playlist skips completed tracks and downloads incomplete tracks from the beginning. After two automatic retries, use Retry in the current playback session. Completed tracks are kept.
+- The floating volume slider adjusts the current track. Click the speaker to mute or restore the volume.
+
+## 在线书籍下载与导出 / Downloading and exporting online books
+
+- 「原站下载」保存网站提供的文件。「缓存全书」按章节保存。「导出 TXT」先补齐缓存，再按目录顺序合并。可在后台任务中心查看进度或取消任务。如有缺章，可在阅读页查看清单并重试，或确认跳过后导出。导入本地 TXT 不会修改原文件。
+- Source downloads save the file provided by the site. Whole-book caching saves individual chapters. TXT export fetches missing chapters and merges them in catalog order. Track or cancel jobs in the background task center. Review missing chapters in the reading view and retry or confirm skipping them. Importing a local TXT leaves the original unchanged.

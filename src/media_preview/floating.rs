@@ -241,9 +241,9 @@ pub(super) fn return_button(ui: &mut egui::Ui) {
 
 #[derive(Clone,Debug,PartialEq,serde::Serialize,serde::Deserialize)]
 #[serde(default)]
-struct WindowSettings { topmost: bool, opacity: f32, passthrough: bool, #[serde(alias="close_hotkey")] boss_hotkey: Hotkey }
+struct WindowSettings { topmost: bool, opacity: f32, audio_text: Option<[u8;3]>, passthrough: bool, #[serde(alias="close_hotkey")] boss_hotkey: Hotkey }
 impl Default for WindowSettings {
-    fn default() -> Self { Self { topmost: false, opacity: 100.0, passthrough: false, boss_hotkey: Hotkey { modifiers: 2, key: 0x51 } } }
+    fn default() -> Self { Self { topmost: false, opacity: 100.0, audio_text: None, passthrough: false, boss_hotkey: Hotkey { modifiers: 2, key: 0x51 } } }
 }
 impl WindowSettings {
     fn passthrough_active(&self)->bool {self.topmost&&self.passthrough}
@@ -289,22 +289,90 @@ pub(super) fn glass_active(ctx:&egui::Context)->bool {
     !is_fullscreen(ctx)&&ctx.data(|data|data.get_temp::<bool>(scoped("floating_media_glass_active"))).unwrap_or(false)
 }
 
+pub(super) fn set_audio_loading(ctx:&egui::Context, loading:bool) {
+    ctx.data_mut(|data|data.insert_temp(scoped("floating_audio_loading"),loading));
+}
+
+// Paint only, so the underlying menu and transport retain their hit regions.
+pub(super) fn loading_ring(ui:&egui::Ui, rect:egui::Rect) {
+    let diameter=rect.width().min(rect.height());
+    let width=(diameter*0.055).clamp(2.,3.);
+    let radius=(diameter-width)*0.5;
+    let turn=std::f32::consts::TAU;
+    let angle=ui.input(|input|input.time.fract() as f32)*turn;
+    let points=(0..=48).map(|i| {
+        rect.center()+egui::Vec2::angled(angle+turn*0.72*i as f32/48.)*radius
+    }).collect();
+    ui.painter().add(egui::Shape::line(points,egui::Stroke::new(width,ui.visuals().hyperlink_color)));
+    ui.ctx().request_repaint_after(std::time::Duration::from_millis(16));
+}
+
+pub(super) fn audio_text_color(ctx: &egui::Context) -> Option<egui::Color32> {
+    settings(ctx).audio_text.map(|[r,g,b]| egui::Color32::from_rgb(r,g,b))
+}
+
+fn audio_color_ui(ui: &mut egui::Ui, choice: &mut Option<[u8;3]>) {
+    let [r,g,b,_] = ui.visuals().text_color().to_array();
+    let id = scoped("floating_lyric_palette");
+    let (mut open, mut hue) = ui.data(|d| d.get_temp::<(bool,f32)>(id)).unwrap_or_default();
+    ui.horizontal(|ui| {
+        let [red,green,blue] = choice.unwrap_or([r,g,b]);
+        ui.label(crate::localization::tr("歌词颜色"));
+        let preview = ui.add(egui::Button::new("")
+            .fill(egui::Color32::from_rgb(red,green,blue))
+            .stroke(egui::Stroke::new(1.,egui::Color32::GRAY))
+            .min_size(egui::vec2(34.,19.)));
+        if preview.clicked() { open = !open; }
+        for shade in [0,255] {
+            if ui.add(egui::Button::new("").min_size(egui::vec2(21.,19.))
+                .fill(egui::Color32::from_gray(shade))
+                .stroke(egui::Stroke::new(1.,egui::Color32::GRAY))).clicked() {
+                *choice = Some([shade;3]);
+            }
+        }
+        if ui.small_button(crate::localization::tr("默认")).clicked() {
+            *choice = None;
+        }
+    });
+    if open {
+        let rgb = choice.unwrap_or([r,g,b]);
+        let [red,green,blue] = rgb.map(|c| f64::from(c)/255.);
+        let mut rgba = [red,green,blue,1.];
+        let side = (ui.ctx().content_rect().height()-200.).clamp(100.,220.);
+        crate::color_property::palette(ui,&mut rgba,&mut hue,side);
+        let [red,green,blue,_] = rgba.map(|c| (c*255.).round() as u8);
+        if [red,green,blue] != rgb {
+            *choice = Some([red,green,blue]);
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id,(open,hue)));
+}
+
 // Keep settings above the media and overlays. On Windows, native opacity affects the whole window.
-fn settings_popup(ui:&egui::Ui,id:egui::Id,button:&egui::Response,contents:impl FnOnce(&mut egui::Ui)){
+fn settings_popup(ui:&egui::Ui,id:egui::Id,button:&egui::Response,audio:bool,contents:impl FnOnce(&mut egui::Ui)){
     if !egui::Popup::is_id_open(ui.ctx(), id){return;}
     // This custom tooltip layer owns popup painting, so renew its memory state.
     egui::Popup::open_id(ui.ctx(), id);
     let popup_style=ui.style().clone();
     let response=egui::Area::new(id).kind(egui::UiKind::Popup).order(egui::Order::Tooltip)
-        .fixed_pos(button.rect.left_bottom()).default_width(120.0).constrain(true)
+        .fixed_pos(button.rect.left_bottom()).default_width(if audio {240.} else {120.}).constrain(true)
         .show(ui.ctx(),|ui|{
             ui.set_style(popup_style);
             egui::Frame::popup(ui.style()).show(ui,|ui|{
-                ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT),contents);
+                let height=(ui.ctx().content_rect().height()-58.).max(60.);
+                if audio && height < 280. {
+                    egui::ScrollArea::vertical().max_height(height).show(ui,|ui|{
+                        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT),contents);
+                    });
+                } else {
+                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT),contents);
+                }
             });
         });
     if ui.input(|input|input.key_pressed(egui::Key::Escape)) || (button.clicked_elsewhere()&&response.response.clicked_elsewhere()) {
         egui::Popup::close_all(ui.ctx());
+    } else if egui::Popup::is_id_open(ui.ctx(),id) {
+        ui.ctx().data_mut(|data|data.insert_temp(scoped("floating_media_settings_rect"),response.response.rect));
     }
 }
 
@@ -338,8 +406,13 @@ fn capture_binding(ctx: &egui::Context) -> Option<Hotkey> {
     None
 }
 /// Keep title and buttons together so dragging cannot promote the title over X.
+fn music_style(ui: &mut egui::Ui) {
+    ui.set_style(ui.ctx().style_of(egui::Theme::Dark));
+    ui.visuals_mut().override_text_color = Some(egui::Color32::WHITE);
+}
+
 fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool,audio:bool) -> bool {
-    let title_color=if audio{ctx.global_style().visuals.text_color()}else{egui::Color32::WHITE};
+    let icon_color=egui::Color32::WHITE;
     let passthrough=settings(ctx).passthrough_active();
     let size = egui::vec2((bounds.width() - 12.0).max(56.0), 28.0);
     egui::Area::new(scoped("floating_media_title"))
@@ -349,6 +422,7 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
         .default_size(size)
         .constrain(false)
         .show(ctx, |ui| {
+            if audio { music_style(ui); }
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
             let close_rect =
                 egui::Rect::from_min_max(rect.right_top() - egui::vec2(28.0, 0.0), rect.max);
@@ -380,12 +454,15 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
             if menu.drag_started(){ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);}
             if menu.hovered()||menu.dragged(){ctx.set_cursor_icon(egui::CursorIcon::Grab);}
             let r=menu_rect.shrink(8.0);
+            if audio && ctx.data(|data|data.get_temp::<bool>(scoped("floating_audio_loading"))).unwrap_or(false) {
+                loading_ring(ui,menu_rect);
+            }
             for y in [r.center().y-4.0,r.center().y,r.center().y+4.0] {
-                ui.painter().line_segment([egui::pos2(r.left(),y),egui::pos2(r.right(),y)],egui::Stroke::new(1.5_f32,title_color));
+                ui.painter().line_segment([egui::pos2(r.left(),y),egui::pos2(r.right(),y)],egui::Stroke::new(1.5_f32,icon_color));
             }
             if menu.clicked(){egui::Popup::toggle_id(ui.ctx(), popup);set_capture(ctx,false);}
             ctx.data_mut(|data|{data.remove::<egui::Rect>(scoped("floating_media_settings_rect"));});
-            settings_popup(ui,popup,&menu,|ui|{
+            settings_popup(ui,popup,&menu,audio,|ui|{
                 let mut value=settings(ctx);
                 let old=value.clone();
                 crate::theme::small_toggle_switch(ui,crate::localization::tr("置顶"),&mut value.topmost);
@@ -393,6 +470,7 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                     ui.label(crate::localization::tr("不透明度"));
                     ui.add(egui::DragValue::new(&mut value.opacity).range(20.0..=100.0).speed(1.0).max_decimals(0).suffix("%"));
                 });
+                if audio { audio_color_ui(ui, &mut value.audio_text); }
                 ui.add_enabled_ui(cfg!(windows)&&value.topmost,|ui|{
                     crate::theme::small_toggle_switch(ui,crate::localization::tr("鼠标穿透"),&mut value.passthrough);
                 });
@@ -413,7 +491,13 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                 let passthrough_changed=old.passthrough!=value.passthrough;
                 if passthrough_changed {egui::Popup::close_all(ui.ctx());set_capture(ctx,false);}
                 if old!=value {
-                    let error=WindowSettings::path().and_then(|path|value.save_to(&path)).err();
+                    let error=WindowSettings::path().and_then(|path|{
+                        let mut saved=value.clone();
+                        if old.audio_text==value.audio_text && let Ok(latest)=WindowSettings::load_from(&path) {
+                            saved.audio_text=latest.audio_text;
+                        }
+                        saved.save_to(&path)
+                    }).err();
                     if let Some(error)=&error{crate::error_log::error("video/settings/save",error);}
                     ctx.data_mut(|data|{
                         let id=scoped("floating_media_settings_error");
@@ -424,7 +508,6 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                     ctx.data_mut(|data|{data.insert_temp(egui::Id::new("floating_media_shared_boss_binding"),value.boss_hotkey);data.insert_temp(scoped("floating_media_settings"),value);});
                     ctx.request_repaint();
                 }
-                ctx.data_mut(|data|{if passthrough_changed{data.remove::<egui::Rect>(scoped("floating_media_settings_rect"));}else{data.insert_temp(scoped("floating_media_settings_rect"),ui.min_rect().expand(8.0));}});
             });
             if !egui::Popup::is_id_open(ui.ctx(), popup) && capture_active(ctx) { set_capture(ctx,false); }
             if audio || !passthrough {
@@ -434,15 +517,12 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
                 (drag_rect.width() - 16.0).max(1.0),
                 egui::FontId::proportional(if audio{16.}else{12.}),
             );
-            ui.painter().galley(
-                drag_rect.center() - galley.size() * 0.5,
-                galley,
-                title_color,
-            );
+            let pos = drag_rect.center() - galley.size() * 0.5;
+            ui.painter().galley(pos, galley, icon_color);
             }
             let close = ui.interact(close_rect, ui.id().with("close"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::Default);
             let r = close_rect.shrink(8.0);
-            let stroke = egui::Stroke::new(1.5_f32, title_color);
+            let stroke = egui::Stroke::new(1.5_f32, icon_color);
             ui.painter()
                 .line_segment([r.left_top(), r.right_bottom()], stroke);
             ui.painter()
@@ -581,9 +661,10 @@ pub(crate) fn show(
                 child.data_mut(|data|data.insert_temp(scoped("floating_media_geometry"),geometry));
             }
         }
-        let glass_active=audio_only&&!is_fullscreen(child)&&child.data(|data|data.get_temp::<bool>(scoped("floating_media_glass_active"))).unwrap_or(false);
-        let background=ctx.global_style().visuals.panel_fill;
-        let background=if glass_active{egui::Color32::TRANSPARENT}else{background};
+        // Keep the client transparent even on the first frame or without acrylic.
+        let background=if audio_only && !is_fullscreen(child) {
+            egui::Color32::TRANSPARENT
+        } else {ctx.style_of(egui::Theme::Dark).visuals.panel_fill};
         let frame = if audio_only {egui::Frame::NONE.fill(background)}else if is_fullscreen(child) || cfg!(windows) {
             egui::Frame::NONE.fill(egui::Color32::BLACK)
         } else {
@@ -596,11 +677,12 @@ pub(crate) fn show(
         crate::egui_compat::CentralPanel::default()
             .frame(frame)
             .show(&mut *viewport_ui, |ui| {
-                if audio_only{ui.visuals_mut().clone_from(&ctx.global_style().visuals);}else{ui.visuals_mut().clone_from(&egui::Visuals::dark());}
+                if audio_only{music_style(ui);}else{ui.visuals_mut().clone_from(&egui::Visuals::dark());}
                 if !audio_only&&!is_fullscreen(child) {
                     ui.painter()
                         .rect_filled(ui.max_rect(), 0.0, egui::Color32::BLACK);
                 }
+                if audio_only {set_audio_loading(child,false);}
                 ui.push_id(viewport(),|ui|{set_source(child,path);render(ui);});
             });
         let bounds = if is_fullscreen(child) || cfg!(windows) {
@@ -665,9 +747,10 @@ fn update_mouse_passthrough(ctx:&egui::Context,bounds:egui::Rect,title:&str,audi
         ctx.request_repaint_after(std::time::Duration::from_millis(16));
     }
     let material=settings(ctx);
-    let visuals=&ctx.global_style().visuals;
-    let tint=blur_tint(visuals.panel_fill,0.);
-    let active=maintain_layered_alpha(title,material.opacity,is_fullscreen(ctx),audio,visuals.dark_mode,tint);
+    let style=if audio {ctx.style_of(egui::Theme::Dark)} else {ctx.global_style()};
+    let visuals=&style.visuals;
+    let tint=blur_tint(visuals.panel_fill,if audio {18.} else {0.});
+    let active=maintain_layered_alpha(title,material.opacity,is_fullscreen(ctx),audio,visuals.dark_mode,tint,pass);
     let old=ctx.data(|data|data.get_temp::<bool>(scoped("floating_media_glass_active")));
     if old!=Some(active){ctx.data_mut(|data|data.insert_temp(scoped("floating_media_glass_active"),active));ctx.request_repaint();}
 }
@@ -686,7 +769,7 @@ fn native_cursor(ctx:&egui::Context)->Option<egui::Pos2>{ctx.input(|input|input.
 
 // Windows requires layered alpha initialization when winit enables passthrough.
 #[cfg(windows)]
-fn maintain_layered_alpha(title:&str,opacity:f32,fullscreen:bool,glass:bool,dark:bool,tint:[u8;4])->bool{
+fn maintain_layered_alpha(title:&str,opacity:f32,fullscreen:bool,glass:bool,dark:bool,tint:[u8;4],pass:bool)->bool{
     #[repr(C)] struct Margins { left:i32,right:i32,top:i32,bottom:i32 }
     #[link(name="dwmapi")] unsafe extern "system" {
         fn DwmSetWindowAttribute(window:*mut std::ffi::c_void,attribute:u32,value:*const i32,size:u32)->i32;
@@ -717,6 +800,17 @@ fn maintain_layered_alpha(title:&str,opacity:f32,fullscreen:bool,glass:bool,dark
             SetWindowLongPtrW(window,-16,frameless);
             SetWindowPos(window,std::ptr::null_mut(),0,0,0,0,0x0001|0x0002|0x0004|0x0010|0x0020);
         }
+        // A constant layered alpha of 255 can hide the per-pixel DWM surface.
+        // Preserve the layered style while winit is using it for click-through.
+        let target=if fullscreen {255} else {(opacity.clamp(20.0,100.0)*2.55).round() as u8};
+        let style=GetWindowLongPtrW(window,-20);
+        const LAYERED:isize=0x80000;
+        const TRANSPARENT:isize=0x20;
+        if glass && !fullscreen && target==255 && !pass && style & (LAYERED|TRANSPARENT)==LAYERED {
+            SetWindowLongPtrW(window,-20,style & !LAYERED);
+        } else if target<255 && style & LAYERED==0 {
+            SetWindowLongPtrW(window,-20,style|LAYERED);
+        }
         // Let DWM clip the full rectangular client surface and draw its outer shadow.
         let corner=if fullscreen {1} else {2};
         DwmSetWindowAttribute(window,33,&corner,4);
@@ -724,12 +818,9 @@ fn maintain_layered_alpha(title:&str,opacity:f32,fullscreen:bool,glass:bool,dark
         let backdrop=1;DwmSetWindowAttribute(window,38,&backdrop,4);
         let glass_active=light_blur(window,glass&&!fullscreen,tint);
         let dark=if dark{1}else{0};DwmSetWindowAttribute(window,20,&dark,4);
-        let edge=if fullscreen {0} else if glass_active{-1}else{1};
+        let edge=if fullscreen {0} else if glass{-1}else{1};
         DwmExtendFrameIntoClientArea(window,&Margins{left:edge,right:edge,top:edge,bottom:edge});
-        let target=if fullscreen {255} else {(opacity.clamp(20.0,100.0)*2.55).round() as u8};
-        let style=GetWindowLongPtrW(window,-20);
-        if target<255 && style&0x80000==0 {SetWindowLongPtrW(window,-20,style|0x80000);}
-        if target==255 && style&0x80000==0{return glass_active;}
+        if target==255 && GetWindowLongPtrW(window,-20)&LAYERED==0{return glass_active;}
         let(mut key,mut alpha,mut flags)=(0,0,0);
         if GetLayeredWindowAttributes(window,&mut key,&mut alpha,&mut flags)==0||alpha!=target||flags!=2{
             SetLayeredWindowAttributes(window,0,target,2);
@@ -765,7 +856,7 @@ unsafe fn light_blur(window:*mut std::ffi::c_void,enabled:bool,tint:[u8;4])->boo
     unsafe{function(window,&mut data)!=0&&enabled}
 }
 #[cfg(not(windows))]
-fn maintain_layered_alpha(_title:&str,_opacity:f32,_fullscreen:bool,_glass:bool,_dark:bool,_tint:[u8;4])->bool{false}
+fn maintain_layered_alpha(_title:&str,_opacity:f32,_fullscreen:bool,_glass:bool,_dark:bool,_tint:[u8;4],_pass:bool)->bool{false}
 
 fn blur_tint(color:egui::Color32,opacity:f32)->[u8;4]{
     let opacity=if opacity.is_finite(){opacity.clamp(0.,100.)}else{55.};
@@ -857,6 +948,10 @@ mod tests {
     fn legacy_window_preferences_enable_glass_without_changing_whole_window_opacity(){
         let settings:super::WindowSettings=serde_json::from_str(r#"{"opacity":75,"topmost":true}"#).unwrap();
         assert_eq!(settings.opacity,75.);
+        assert_eq!(settings.audio_text,None);
+        let custom=WindowSettings{audio_text:Some([0,42,255]),..settings};
+        let restored:WindowSettings=serde_json::from_slice(&serde_json::to_vec(&custom).unwrap()).unwrap();
+        assert_eq!(restored.audio_text,Some([0,42,255]));
         let settings:super::WindowSettings=serde_json::from_str(r#"{"opacity":75,"topmost":true,"glass":false,"background_opacity":80}"#).unwrap();
         let roundtrip:super::WindowSettings=serde_json::from_slice(&serde_json::to_vec(&settings).unwrap()).unwrap();
         assert_eq!(roundtrip,settings);

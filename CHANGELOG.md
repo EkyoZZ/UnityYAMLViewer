@@ -1,5 +1,7 @@
 # 更新日志
 
+- [1.4.8：小说阅读、离线朗读与影音缓存（待发布）](docs/versions/1.4.8.md)
+
 各版本完整功能、修复、限制及验证状态分别记录在 [版本记录目录](docs/versions/README.md)。正式发布时从对应记录整理 Release 更新日志。
 
 - [1.4.7：文件夹瀑布流与音频悬窗（已正式发布）](docs/versions/1.4.7.md) · [发布说明](docs/releases/1.4.7.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.7)

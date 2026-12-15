@@ -39,8 +39,9 @@ pub(super) fn json(response: reqwest::blocking::Response) -> Result<Value, Strin
 fn node_dir() -> Result<PathBuf, String> {
     Ok(crate::third_party::component_root()?.join("utvbox-node"))
 }
-pub(super) fn node_path() -> Option<PathBuf> {
+pub(crate) fn node_path() -> Option<PathBuf> {
     let dir = node_dir().ok()?;
+    if let Some(manual) = fs::read_to_string(dir.join("manual.txt")).ok().map(PathBuf::from).filter(|path| path.is_file()) { return Some(manual); }
     let path = dir.join("node.exe");
     if let Ok(expected) = fs::read_to_string(dir.join("sha256.txt")) {
         if let Ok(data) = fs::read(&path) {
@@ -49,13 +50,9 @@ pub(super) fn node_path() -> Option<PathBuf> {
             }
         }
     }
-    // A manually selected executable is explicit user configuration.
-    let path = fs::read_to_string(dir.join("manual.txt"))
-        .ok()
-        .map(PathBuf::from)?;
-    path.is_file().then_some(path)
+    None
 }
-pub(super) fn select_node(path: &Path) -> Result<(), String> {
+pub(crate) fn select_node(path: &Path) -> Result<(), String> {
     let output = crate::media_tools::command(path)
         .arg("--version")
         .output()
@@ -74,11 +71,11 @@ pub(super) fn select_node(path: &Path) -> Result<(), String> {
     fs::write(dir.join("manual.txt"), path.to_string_lossy().as_bytes()).map_err(|e| e.to_string())
 }
 #[derive(Default)]
-pub(super) struct NodeDownload {
+pub(crate) struct NodeDownload {
     pub downloaded: std::sync::atomic::AtomicU64,
     pub total: std::sync::atomic::AtomicU64,
 }
-pub(super) fn install_node(progress: &NodeDownload) -> Result<(), String> {
+pub(crate) fn install_node(progress: &NodeDownload) -> Result<(), String> {
     static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = INSTALL.lock().map_err(|_| "Node.js 组件安装锁不可用")?;
     if node_path().is_some() {
@@ -176,87 +173,104 @@ pub(super) fn install_node(progress: &NodeDownload) -> Result<(), String> {
     fs::write(dir.join("sha256.txt"), checksum).map_err(|e| e.to_string())
 }
 
-pub(super) struct Service {
+pub(super) mod http_pool;
+mod service;
+pub(super) use service::Service;
+
+// A session owns one adapter process. A Service survives a failed session.
+struct Session {
     child: Child,
-    pub base: String,
-    pub resolved: String,
-    pub offline: bool,
+    started: Instant,
+    base: String,
+    resolved: String,
+    offline: bool,
+    generation: String,
 }
-impl Drop for Service {
+impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
-impl Service {
-    pub fn start(
+impl Session {
+    fn launch(
         source: &str,
-        project: &Path,
-        identity:&str,
+        root: &Path,
         node: &Path,
+        cached: Option<&str>,
+        deadline: Instant,
         cancel: &AtomicBool,
         progress: &dyn Fn(&str),
     ) -> Result<Self, String> {
-        Self::start_once(source, project, identity, node, false, cancel, progress).or_else(|error| {
-            if cancel.load(Ordering::Relaxed) {
-                Err(error)
-            } else {
-                Self::start_once(source, project, identity, node, true, cancel, progress)
-            }
-        })
-    }
-    fn start_once(
-        source: &str,
-        project: &Path,
-        identity:&str,
-        node: &Path,
-        cached: bool,
-        cancel: &AtomicBool,
-        progress: &dyn Fn(&str),
-    ) -> Result<Self, String> {
-        let canonical = fs::canonicalize(project).map_err(|e| e.to_string())?;
-        let partition=if identity.is_empty(){source.to_owned()}else{format!("{source}\n{identity}")};
-        let key=format!("{:x}",Sha256::digest(format!("{}\n{partition}",canonical.display()).as_bytes()));
-        let root = crate::third_party::component_root()?
-            .join("utvbox-sources")
-            .join(key);
-        fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+        if cancel.load(Ordering::Relaxed) || Instant::now() >= deadline {
+            return Err("JS 订阅服务启动超时".into());
+        }
+        fs::create_dir_all(root).map_err(|e| e.to_string())?;
         let bootstrap = root.join("bootstrap.cjs");
-        fs::write(&bootstrap, include_str!("bootstrap.cjs")).map_err(|e| e.to_string())?;
-        let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
+        if fs::read(&bootstrap).as_deref().ok() != Some(include_bytes!("bootstrap.cjs")) {
+            fs::write(&bootstrap, include_bytes!("bootstrap.cjs")).map_err(|e| e.to_string())?;
+        }
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .inspect_err(|e| diagnostic(format!("stage=bind os={:?}", e.raw_os_error())))
+            .map_err(|e| e.to_string())?;
         let port = listener.local_addr().map_err(|e| e.to_string())?.port();
         drop(listener);
         let mut command = crate::media_tools::command(node);
         command
             .arg(&bootstrap)
             .arg(source)
-            .arg(&root)
+            .arg(root)
             .arg(port.to_string())
-            .current_dir(&root)
+            .current_dir(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        if cached {
+        if let Some(expected) = cached {
             command.arg("--cached");
+            if !expected.is_empty() {
+                command.arg(expected);
+            }
         }
-        let child = command.spawn().map_err(|e| e.to_string())?;
+        let child = command.spawn()
+            .inspect_err(|e| diagnostic(format!("stage=node_spawn os={:?}", e.raw_os_error())))
+            .map_err(|e| e.to_string())?;
         let mut service = Self {
             child,
+            started: Instant::now(),
             base: format!("http://127.0.0.1:{port}"),
             resolved: String::new(),
             offline: false,
+            generation: String::new(),
         };
         let stdout = service.child.stdout.take().ok_or("无法读取 JS 服务状态")?;
+        let pid = service.child.id();
+        let started = service.started;
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        std::thread::Builder::new().spawn(move || {
             let mut reader = BufReader::new(stdout);
+            let mut window = Instant::now();
+            let mut events = 0;
             loop {
                 // Source logs are discarded; avoid allocating an unbounded log line.
                 let mut line = Vec::new();
                 match reader.by_ref().take(64 * 1024).read_until(b'\n', &mut line) {
                     Ok(0) | Err(_) => break,
                     _ => {
-                        if let Some(payload) = line
+                        if let Some(payload) = line.strip_prefix(b"UTVBOX_DIAG ") {
+                            // Continue after ready, when the startup receiver is gone.
+                            // A provider can also write to stdout, so limit this channel.
+                            if window.elapsed() >= Duration::from_secs(60) {
+                                window = Instant::now();
+                                events = 0;
+                            }
+                            if payload.len() <= 512 && events < 16 {
+                                if let Some(event) = serde_json::from_slice(payload).ok()
+                                    .and_then(|value| diagnostics::node_event(&value)) {
+                                    diagnostic(format!("node={pid} local=127.0.0.1:{port} uptime_ms={} {event}",started.elapsed().as_millis()));
+                                    events += 1;
+                                }
+                            }
+                        } else if let Some(payload) = line
                             .strip_prefix(b"UTVBOX ")
                             .or_else(|| line.strip_prefix(b"UTVBOX_STATUS "))
                         {
@@ -267,8 +281,7 @@ impl Service {
                     }
                 }
             }
-        });
-        let deadline = Instant::now() + Duration::from_secs(110);
+        }).map_err(|e| e.to_string())?;
         while Instant::now() < deadline {
             if cancel.load(Ordering::Relaxed) {
                 return Err("影视工程已关闭".into());
@@ -280,21 +293,20 @@ impl Service {
                 if value["ready"].as_bool() == Some(true) {
                     service.resolved = value["resolved"].as_str().unwrap_or_default().to_owned();
                     service.offline = value["offline"].as_bool().unwrap_or(false);
+                    service.generation = value["generation"].as_str().unwrap_or_default().to_owned();
                     return Ok(service);
                 }
                 if value.get("error").is_some() {
+                    diagnostic(format!("startup failed node={pid} local=127.0.0.1:{port} cached={} elapsed_ms={}", cached.is_some(), started.elapsed().as_millis()));
                     return Err("JS 订阅刷新或启动失败，未找到可用缓存或服务不兼容".into());
                 }
             }
-            if service
-                .child
-                .try_wait()
-                .map_err(|e| e.to_string())?
-                .is_some()
-            {
+            if let Some(status) = service.child.try_wait().map_err(|e| e.to_string())? {
+                diagnostic(format!("startup exited pid={} code={:?}", service.child.id(), status.code()));
                 return Err("JS 订阅服务已退出".into());
             }
         }
+        diagnostic(format!("startup timeout pid={} cache={}", service.child.id(), cached.is_some()));
         Err("JS 订阅服务启动超时".into())
     }
 }
@@ -310,40 +322,87 @@ fn startup_stage(stage: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-pub(super) fn config(service: &Service) -> Result<Value, String> {
+pub(super) mod diagnostics;
+use diagnostics::{Trace, cause, diagnostic};
+
+pub(super) fn config(base: &str) -> Result<Value, String> {
+    let trace = Trace::new("js", "config", base, 10);
+    let local = local_endpoint(base);
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(10))
         .build()
+        .inspect_err(|e| diagnostic(format!("{trace} local={local} stage=client{}",cause(e))))
         .map_err(|e| e.to_string())?;
     json(
         client
-            .get(format!("{}/config", service.base))
+            .get(format!("{base}/config"))
             .send()
+            .and_then(|response| response.error_for_status())
+            .inspect_err(|e| diagnostic(format!("{trace} local={local} stage=send{}",cause(e))))
             .map_err(|e| e.to_string())?,
-    )
+    ).inspect_err(|_| diagnostic(format!("{trace} local={local} stage=config_body")))
 }
-pub(super) fn request_timeout(
+
+fn local_endpoint(api: &str) -> String {
+    reqwest::Url::parse(api).ok()
+        .filter(|url| url.host_str() == Some("127.0.0.1"))
+        .and_then(|url| url.port_or_known_default())
+        .map(|port| format!("127.0.0.1:{port}"))
+        .unwrap_or_else(|| "-".into())
+}
+struct Failure {
+    message: String,
+    transport: bool,
+}
+impl Failure {
+    fn other(message: impl ToString) -> Self {
+        Self { message: message.to_string(), transport: false }
+    }
+}
+
+fn post(
     api: &str,
     route: &str,
     body: &Value,
-    seconds: u64,
-) -> Result<Value, String> {
+    trace: Trace,
+) -> Result<Value, Failure> {
+    let report = |detail: String| {
+        diagnostic(format!("{trace} local={} step={} {detail}", local_endpoint(api), diagnostics::operation(route)));
+    };
+    let remaining = trace.deadline().saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        report("stage=deadline".into());
+        return Err(Failure::other(crate::localization::tr("加载超时，请重试或更换站点")));
+    }
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
-        .timeout(Duration::from_secs(seconds))
+        .timeout(remaining)
         .build()
-        .map_err(|e| e.to_string())?;
+        .inspect_err(|e| report(format!("stage=client{}", cause(e))))
+        .map_err(Failure::other)?;
     let response = client
         .post(format!("{}/{route}", api.trim_end_matches('/')))
         .json(body)
         .send()
-        .map_err(|e| e.to_string())?;
+        .map_err(|error| {
+            report(format!("stage=send{}", cause(&error)));
+            Failure {
+                transport: error.is_timeout() || error.is_connect() || error.is_request(),
+                message: error.without_url().to_string(),
+            }
+        })?;
     let status = response.status();
+    if route == "init" && (status.is_success() || status == reqwest::StatusCode::NOT_FOUND) {
+        return Ok(Value::Null);
+    }
     if !status.is_success() {
         let mut data = Vec::new();
-        let _ = response.take(64 * 1024).read_to_end(&mut data);
+        let read = response.take(64 * 1024).read_to_end(&mut data);
         let value = serde_json::from_slice::<Value>(&data).unwrap_or_default();
+        report(format!("stage=response http={} bytes={} {}{}", status.as_u16(), data.len(),
+            diagnostics::adapter_failure(&value).unwrap_or_default(),
+            read.err().map(|e| cause(&e)).unwrap_or_default()));
         let message = value["message"]
             .as_str()
             .or_else(|| value["msg"].as_str())
@@ -355,7 +414,7 @@ pub(super) fn request_timeout(
             .filter(|ch| !ch.is_control())
             .take(300)
             .collect::<String>();
-        return Err(if sanitized.is_empty() {
+        return Err(Failure::other(if sanitized.is_empty() {
             format!(
                 "{} HTTP {}",
                 crate::localization::tr("源接口请求失败"),
@@ -363,32 +422,49 @@ pub(super) fn request_timeout(
             )
         } else {
             format!("{}（HTTP {}）", crate::localization::tr(&sanitized), status.as_u16())
-        });
+        }));
     }
-    json(response)
+    const MAX: u64 = 8 * 1024 * 1024;
+    let mut data = Vec::new();
+    response.take(MAX + 1).read_to_end(&mut data).map_err(|e| {
+        report(format!("stage=read http={} bytes={}{}", status.as_u16(), data.len(), cause(&e)));
+        Failure { message: e.to_string(), transport: true }
+    })?;
+    if data.len() as u64 > MAX {
+        report(format!("stage=body_too_large http={} limit={MAX}",status.as_u16()));
+        return Err(Failure::other("响应文件过大"));
+    }
+    let value = serde_json::from_slice::<Value>(&data).map_err(|e| {
+        report(format!("stage=decode http={} bytes={}{}", status.as_u16(), data.len(), cause(&e)));
+        Failure::other(e)
+    })?;
+    if let Some(reason) = diagnostics::adapter_failure(&value) {
+        report(format!("stage=adapter http={} {reason}",status.as_u16()));
+    } else if matches!(route,"search"|"detail"|"category") && !value["list"].is_array() {
+        report(format!("stage=adapter http={} missing_list=true",status.as_u16()));
+    }
+    Ok(value)
 }
-pub(super) fn initialize_timeout(api: &str, ext: &Value, seconds: u64) -> Result<(), String> {
+
+fn init_body(ext: &Value) -> Value {
     let ext = ext
         .as_str()
         .and_then(|v| serde_json::from_str::<Value>(v).ok())
         .unwrap_or_else(|| ext.clone());
-    let client = reqwest::blocking::Client::builder()
-        .no_proxy()
-        .timeout(Duration::from_secs(seconds))
-        .build()
-        .map_err(|e| e.to_string())?;
-    let response = client
-        .post(format!("{}/init", api.trim_end_matches('/')))
-        .json(&serde_json::json!({"ext":ext,"extend":ext}))
-        .send()
-        .map_err(|e| e.to_string())?;
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Ok(());
+    serde_json::json!({"ext":ext,"extend":ext})
+}
+
+pub(super) fn request(site: &super::Site, route: &str, body: &Value, seconds: u64) -> Result<Value, String> {
+    let trace = Trace::new("js", route, &site.key, seconds);
+    if let Some(lease) = &site.lease {
+        lease._inner.request(site, route, body, trace)
+    } else {
+        post(&site.api, route, body, trace).map_err(|e| e.message)
     }
-    response
-        .error_for_status()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+}
+
+pub(super) fn initialize(site: &super::Site, seconds: u64) -> Result<(), String> {
+    request(site, "init", &init_body(&site.ext), seconds).map(|_| ())
 }
 mod poster_cache;
 pub(super) fn poster(url:&str)->Result<eframe::egui::ColorImage,String>{poster_cache::load(url)}

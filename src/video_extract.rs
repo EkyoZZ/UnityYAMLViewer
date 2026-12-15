@@ -1158,7 +1158,7 @@ mod tests {
     }
 }
 
-fn filename(title: &str) -> String {
+pub(crate) fn filename(title: &str) -> String {
     let safe: String = title.chars().map(|c| if c.is_control() || "<>:\"/\\|?*".contains(c) { '_' } else { c }).take(80).collect();
     let safe = safe.trim_matches([' ', '.']);
     if safe.is_empty() { "video".into() } else { safe.to_owned() }
@@ -1186,7 +1186,7 @@ fn transfer(tool: &Path, url: &str, browser_session: Option<&Session>, selector:
         let audio_id = parts.next();
         let cached_video = selection.track_cache(Track::Video);
         let cached_audio = selection.track_cache(Track::Audio);
-        if let Some(downloaded) = selection.downloaded() {
+        if let Some(downloaded) = selection.downloaded().or_else(|| selection.merged_cache()) {
             if downloaded.extension().is_some_and(|ext| ext.eq_ignore_ascii_case(extension)) {
                 save_copy(&downloaded, &payload)?;
             } else {
@@ -1265,7 +1265,7 @@ fn combine(ffmpeg: &Path, video: &Path, audio: Option<&Path>, target: &Path,
     run(command.args(["-c", "copy", "-abort_on", "empty_output"]).arg(target)).map(|_| ())
 }
 
-fn save_copy(source: &Path, target: &Path) -> Result<(), String> {
+pub(crate) fn save_copy(source: &Path, target: &Path) -> Result<(), String> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let temporary = target.with_file_name(format!(".unity-video-{}-{}.part",
         std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));

@@ -1,6 +1,5 @@
 //! Small persistent thumbnails, keyed by URL, with pooled HTTP connections.
 use super::*;
-use std::sync::OnceLock;
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_FILES: usize = 256;
 const MAX_DISK: u64 = 64 * 1024 * 1024;
@@ -85,21 +84,10 @@ fn load_at(url: &str, root: &Path) -> Result<eframe::egui::ColorImage, String> {
     let decoded = if let Some(image) = read_cache(&path) {
         image
     } else {
-        static CLIENT: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
-        let client = CLIENT
-            .get_or_init(|| {
-                reqwest::blocking::Client::builder()
-                    .connect_timeout(Duration::from_secs(4))
-                    .timeout(Duration::from_secs(12))
-                    .pool_max_idle_per_host(8)
-                    .user_agent("UnityYAMLViewer/utvbox")
-                    .build()
-                    .map_err(|e| e.to_string())
-            })
-            .as_ref()
-            .map_err(Clone::clone)?;
         let data = bytes(
-            client.get(parsed).send().map_err(|e| e.to_string())?,
+            http_pool::POSTERS
+                .send(|client| client.get(parsed))
+                .map_err(|e| e.to_string())?,
             MAX_BYTES,
         )?;
         let image = decode(data)?;

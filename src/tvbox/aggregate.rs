@@ -112,6 +112,11 @@ impl Aggregate {
     pub fn close(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
         self.generation = self.generation.wrapping_add(1);
+        self.groups.clear();
+        self.ranked.clear();
+        self.visible.clear();
+        self.counts.clear();
+        self.filter = None;
         self.active = false;
         self.done = 0;
         self.total = 0;

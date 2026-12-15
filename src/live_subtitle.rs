@@ -788,7 +788,7 @@ impl Live {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
     }
-    pub(crate) fn paint(&self, ui: &egui::Ui, canvas: egui::Rect) {
+    pub(crate) fn paint(&self, ui: &egui::Ui, canvas: egui::Rect, refresh:bool) {
         let caption = self
             .replay_caption
             .as_ref()
@@ -852,7 +852,7 @@ impl Live {
             if let Some(heading)=heading {let position=egui::pos2(safe.center().x-heading.size().x/2.0,lane_y+2.0);painter.galley(position,heading,egui::Color32::from_gray(190));}
             painter.galley(position,galley,egui::Color32::WHITE);
         }
-        ui.ctx().request_repaint_after(Duration::from_millis(100));
+        if refresh {ui.ctx().request_repaint_after(Duration::from_millis(100));}
     }
 }
 

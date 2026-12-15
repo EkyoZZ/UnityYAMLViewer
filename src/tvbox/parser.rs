@@ -259,10 +259,12 @@ pub(super) fn resolve(site:&Site,body:&Value,mut value:Value,cancel:&AtomicBool)
             if cancel.load(Ordering::Relaxed){return Err(tr("已停止加载").into());}
         }
     }
-    let prefix=value["playUrl"].as_str().or_else(||site.parsing["playUrl"].as_str()).unwrap_or("");
+    let updated = site.lease.as_ref().and_then(|lease| lease._inner.updated_urls(&site.parsing));
+    let parsing = updated.as_ref().unwrap_or(&site.parsing);
+    let prefix=value["playUrl"].as_str().or_else(||parsing["playUrl"].as_str()).unwrap_or("");
     if crate::network_video::playback_url(Path::new(&url)).is_none()&&prefix.is_empty(){
         if let Some(resolved)=resolve_hongguo(site,&url,body,cancel)?{return Ok(resolved);}
-        if !truth(&value["parse"])&&!truth(&value["jx"])||site.parsing["parses"].as_array().is_none_or(Vec::is_empty){
+        if !truth(&value["parse"])&&!truth(&value["jx"])||parsing["parses"].as_array().is_none_or(Vec::is_empty){
             return Err(tr("播放接口未将内部标识转换为视频地址").into());
         }
     }
@@ -271,9 +273,9 @@ pub(super) fn resolve(site:&Site,body:&Value,mut value:Value,cancel:&AtomicBool)
         return Ok(value);
     }
     if prefix.is_empty() && media_url(&url) && !truth(&value["jx"]) {value["parse"]=json!(0);return Ok(value);}
-    let base=headers(&value);let parses=site.parsing["parses"].as_array().cloned().unwrap_or_default();
+    let base=headers(&value);let parses=parsing["parses"].as_array().cloned().unwrap_or_default();
     let flag=value["flag"].as_str().or_else(||body["flag"].as_str()).unwrap_or("");
-    let use_default=truth(&value["jx"])||prefix.is_empty()&&site.parsing["flags"].as_array().is_some_and(|flags|flags.iter().any(|v|v==flag));
+    let use_default=truth(&value["jx"])||prefix.is_empty()&&parsing["flags"].as_array().is_some_and(|flags|flags.iter().any(|v|v==flag));
     let mut candidates=if let Some(prefix)=prefix.strip_prefix("json:"){vec![json!({"type":1,"url":prefix})]}
         else if let Some(name)=prefix.strip_prefix("parse:"){parses.iter().filter(|p|p["name"]==name).cloned().collect()}
         else if use_default&&!parses.is_empty(){parses.clone()}
@@ -287,7 +289,7 @@ pub(super) fn resolve(site:&Site,body:&Value,mut value:Value,cancel:&AtomicBool)
         let target=format!("{}{}",parse["url"].as_str().unwrap_or(""),url);
         if !http(&target){last=tr("解析地址无效").into();continue;}
         let headers=parser_headers(&parse,&base);
-        let click=site.parsing["click"].as_str().or_else(||value["click"].as_str()).or_else(||parse["click"].as_str()).unwrap_or("");
+        let click=parsing["click"].as_str().or_else(||value["click"].as_str()).or_else(||parse["click"].as_str()).unwrap_or("");
         let result=if kind(&parse["type"])==1{json_parse(&target,&headers,remaining.min(Duration::from_secs(15)))}else{sniff(&target,&headers,click,cancel,remaining.min(Duration::from_secs(15)))};
         match result {Ok(value)=>return Ok(value),Err(error)=>last=error}
     }

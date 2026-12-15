@@ -1,5 +1,15 @@
 use super::*;
+use crate::media_preview::EpisodeRetry;
 use std::sync::Mutex;
+mod song_cache;
+pub(super) fn batch_setting(ctx:&egui::Context, path:&Path, threads:usize) -> Arc<std::sync::atomic::AtomicUsize> {
+    let id = egui::Id::unique(("tvbox_batch_threads",path));
+    ctx.data_mut(|data| {
+        let value=data.get_temp_mut_or_default::<Arc<std::sync::atomic::AtomicUsize>>(id);
+        value.store(threads.clamp(1,8),Ordering::Relaxed);
+        value.clone()
+    })
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -650,12 +660,31 @@ fn next_auto_line(movie:&Movie,line:usize,episode:usize,tried:&HashSet<usize>)->
     None
 }
 
+// A resolver can also exit without sending a result. Wake the UI after the sender
+// has been dropped so poll() can observe disconnection without a periodic timer.
+struct ResolutionWake(egui::Context, PathBuf);
+impl Drop for ResolutionWake {
+    fn drop(&mut self) {
+        use crate::media_preview::floating;
+        // The player may have changed windows during the request.
+        let viewport=if floating::contains(&self.0,&self.1){floating::viewport_for(&self.1)}else{egui::ViewportId::ROOT};
+        self.0.request_repaint_of(viewport);
+    }
+}
+
+#[derive(Clone,Copy,PartialEq)]
+enum EpisodeStep { Previous, Next, Ended }
+
 pub(crate) struct Player {
+    pub(super) batch_threads:Arc<std::sync::atomic::AtomicUsize>,
+    song_line: Option<(usize, bool)>,
     audio_shuffle:Vec<usize>,
     audio_random:u64,
     project: PathBuf,
     key: String,
     site: Site,
+    site_index: usize,
+    initialize_on_play: bool,
     movie: Movie,
     preferences: SharedPreferences,
     line: usize,
@@ -677,6 +706,9 @@ pub(crate) struct Player {
     history_recorded: bool,
     resume_after_reload: Option<(f64, bool)>,
     initial_resume: Option<f64>,
+    initial_fraction: Option<f64>,
+    // While a different episode resolves the preview still belongs to the old one.
+    different_episode: bool,
     automatic_refresh: RefreshBudget,
     last_playing: bool,
     paused_since: Option<std::time::Instant>,
@@ -690,6 +722,12 @@ pub(crate) struct Player {
     resolution_failed:Option<(usize,usize)>,
     failed_resume:Option<(f64,bool)>,
     auto_switch_failure:Option<(usize,usize,String)>,
+}
+impl super::Projects {
+    pub(crate) fn sync_player_site(&self, ctx: &egui::Context, player: &mut Player) {
+        let Some(Ok(project)) = self.open.get(&player.project) else { return; };
+        player.follow_sites(ctx, &project.sites, &project.initialized);
+    }
 }
 impl Player {
     pub(super) fn new(
@@ -712,10 +750,14 @@ impl Player {
         }
         Self {
             audio_shuffle:Vec::new(),
+            song_line: None,
+            batch_threads:Arc::new(std::sync::atomic::AtomicUsize::new(default_batch_threads())),
             audio_random:std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64,
             project: project.to_owned(),
             key: key(&site.key, &movie.vod_id),
             site,
+            site_index: 0,
+            initialize_on_play: false,
             movie,
             preferences,
             line,
@@ -733,6 +775,8 @@ impl Player {
             history_recorded: false,
             resume_after_reload: None,
             initial_resume: None,
+            initial_fraction: None,
+            different_episode: false,
             automatic_refresh: Default::default(),
             last_playing: true,
             paused_since: None,
@@ -749,8 +793,54 @@ impl Player {
         }
     }
     pub(super) fn set_auto_switch(&mut self,setting:Arc<AtomicBool>){self.auto_switch=setting;}
-    pub(crate) fn take_initial_resume(&mut self)->Option<f64>{self.initial_resume.take()}
-    pub(super) fn lease(&self)->Option<ServiceLease>{self.site.lease.clone()}
+    pub(crate) fn take_initial_resume(&mut self)->Option<f64>{
+        if self.pending.is_some()||self.resolution_failed.is_some(){return None;}
+        self.initial_resume.take()
+    }
+    pub(crate) fn take_initial_fraction(&mut self)->Option<f64>{
+        if self.pending.is_some()||self.resolution_failed.is_some(){return None;}
+        self.initial_fraction.take()
+    }
+    pub(crate) fn lease(&self)->Option<ServiceLease>{self.site.lease.clone()}
+    fn follow_sites(&mut self, ctx: &egui::Context, sites: &[Site], initialized: &HashSet<String>) {
+        // The active list can be reordered or filtered independently of the open player.
+        let matches = |site: &Site| site.key == self.site.key
+            && site.subscription == self.site.subscription
+            && site.source_url == self.site.source_url
+            && site.kind == self.site.kind;
+        if !sites.get(self.site_index).is_some_and(matches) {
+            let Some(index) = sites.iter().position(matches) else { return; };
+            self.site_index = index;
+        }
+        let next = &sites[self.site_index];
+        let changed = match (&self.site.lease, &next.lease) {
+            (Some(old), Some(new)) => !Arc::ptr_eq(&old._inner, &new._inner),
+            (Some(_), None) => false,
+            (None, Some(_)) => true,
+            (None, None) => self.site.api != next.api,
+        };
+        if !changed { return; }
+
+        // The network tab still owns the current stream's lease. Use the new
+        // endpoint for resolution without interrupting a healthy decoder.
+        self.site = next.clone();
+        self.initialize_on_play = next.kind == SiteKind::CatPaw && !initialized.contains(&next.key);
+        self.automatic_refresh = Default::default();
+        self.fallback_tried.clear();
+        self.fallback_refreshed.clear();
+        self.fallback_exhausted = false;
+        if self.auto_switch_pending && !self.auto_switch.load(Ordering::Relaxed) {
+            return; // poll will cancel the disabled automatic selection.
+        }
+        if let Some((_, line, episode)) = self.pending.take() {
+            // Drop even an already queued result from the former service.
+            self.resolve_cancel.store(true, Ordering::Relaxed);
+            self.request(ctx, line, episode);
+        } else if let Some((line, episode)) = self.resolution_failed {
+            self.resume_after_reload = self.failed_resume.take();
+            self.request(ctx, line, episode);
+        }
+    }
     pub(crate) fn tab_key(&self) -> PathBuf {tab_key(&self.project,&self.key)}
     pub(super) fn ready(&mut self, ctx: &egui::Context) {
         {
@@ -769,17 +859,72 @@ impl Player {
     fn cancel_pending_selection(&mut self){
         self.resolve_cancel.store(true,Ordering::Relaxed);self.pending=None;self.auto_switch_pending=false;
     }
-    fn request_selected(&mut self, ctx: &egui::Context, line: usize, episode: usize, preview: &crate::media_preview::Preview) {
-        if !lines(&self.movie).get(line).is_some_and(|(_,entries)|episode<entries.len()){return;}
-        self.cancel_pending_selection();
+    fn control_selection(&self)->(usize,usize){
+        self.pending.as_ref().map(|(_,line,episode)|(*line,*episode))
+            .or(self.resolution_failed).unwrap_or((self.line,self.episode))
+    }
+    fn resolution_target(&self)->Option<EpisodeRetry>{
+        self.initial_fraction.map(EpisodeRetry::Fraction)
+            .or_else(||self.resume_after_reload.or(self.failed_resume).map(|(seconds,_)|EpisodeRetry::Seek(seconds)))
+            .or_else(||self.initial_resume.map(EpisodeRetry::Seek))
+    }
+    fn recovery_resume(&self,preview:&crate::media_preview::Preview)->Option<(f64,bool)>{
+        self.resume_after_reload.or(self.failed_resume)
+            .or_else(||self.initial_resume.map(|position|(position,true)))
+            .or_else(||(!self.different_episode).then(||(finite_seconds(preview.playlist_position()),self.last_playing)))
+    }
+    fn reset_manual_recovery(&mut self){
         self.fallback_tried.clear();self.fallback_refreshed.clear();self.fallback_exhausted=false;self.failed_resume=None;self.auto_switch_failure=None;
         self.automatic_refresh=Default::default();
+        self.auto_switch_pending=false;
+        self.last_playing=true;
+        self.paused_since=None;
+    }
+    fn retry_episode(&mut self,ctx:&egui::Context,preview:&crate::media_preview::Preview,retry:EpisodeRetry){
+        let (line,episode)=self.control_selection();
+        let seconds=match retry {
+            EpisodeRetry::Resume=>self.recovery_resume(preview).map(|(position,_)|position),
+            EpisodeRetry::Seek(seconds)=>{
+                self.initial_fraction=None;
+                Some(finite_seconds(seconds))
+            }
+            EpisodeRetry::Fraction(fraction)=>{
+                self.initial_fraction=Some(if fraction.is_finite(){fraction.clamp(0.0,1.0)}else{0.0});
+                Some(0.0)
+            }
+        };
+        self.initial_resume=None;
+        self.reset_manual_recovery();
+        self.resume_after_reload=seconds.map(|position|(position,true));
+        // Reuse the in-flight lookup. It resolves a URL independently of the seek target.
+        if self.pending.is_none(){self.request(ctx,line,episode);}
+        ctx.request_repaint();
+    }
+    fn request_selected(&mut self, ctx: &egui::Context, line: usize, episode: usize, preview: Option<&crate::media_preview::Preview>) {
         let sources=lines(&self.movie);
-        let current=sources.get(self.line).and_then(|(_,entries)|entries.get(self.episode)).map(|(name,_)|episode_number(name,self.episode));
-        let target=sources.get(line).and_then(|(_,entries)|entries.get(episode)).map(|(name,_)|episode_number(name,episode));
-        self.resume_after_reload = (current.is_some()&&current==target)
-            .then(|| (self.initial_resume.unwrap_or_else(||preview.playlist_position()), true));
+        let Some((_,entries))=sources.get(line) else{return;};
+        if episode>=entries.len(){
+            if self.pending.is_none() && self.resolution_failed.is_none(){self.error=tr("已是最后一集").into();}
+            return;
+        }
+        // Only a route change for the same episode can inherit a seek. Navigation,
+        // including audio repeat, starts with a fresh timeline.
+        let (current,index)=self.control_selection();
+        let same=preview.is_some() && if line==current {episode==index} else {
+            sources.get(current).is_some_and(|(_,previous)|matching_episode(entries,previous,index)==Some(episode))
+        };
+        self.resume_after_reload=if same {
+            preview.and_then(|preview|self.recovery_resume(preview)).map(|(position,_)|(position,true))
+        }else{
+            self.different_episode=true;
+            self.initial_fraction=None;
+            None
+        };
+        self.initial_resume=None;
+        self.cancel_pending_selection();
+        self.reset_manual_recovery();
         self.request(ctx, line, episode);
+        ctx.request_repaint();
     }
     fn request(&mut self, ctx: &egui::Context, line: usize, episode: usize) {
         if self.pending.is_some() {
@@ -793,30 +938,30 @@ impl Player {
             self.error = tr("已是最后一集").into();
             return;
         };
-        if !self.auto_switch_pending {
-            let current=lines.get(self.line).and_then(|(_,entries)|entries.get(self.episode)).map(|(name,_)|episode_number(name,self.episode));
-            if current!=Some(episode_number(name,episode)) {self.fallback_tried.clear();self.fallback_refreshed.clear();self.fallback_exhausted=false;self.failed_resume=None;}
-        }
         let origin=projected_lines(&self.movie).get(line).map(|(origin,_,_)|*origin).unwrap_or(line);
         let source_flag=raw_lines(&self.movie).get(origin).map(|(flag,_)|flag.clone()).unwrap_or_else(||flag.clone());
         let body = json!({"flag":source_flag,"id":id,"vipFlags":[]});
         let mut resolve_body=body.clone();
         resolve_body["_utvbox_movie"]=super::parser::movie_context(&self.movie,entries,id);
         let site = self.site.clone();
+        let initialize = self.initialize_on_play;
         let title = format!("{} · {}", self.movie.vod_name, name);
         let (tx, rx) = mpsc::channel();
-        let ctx = ctx.clone();
+        let wake = ResolutionWake(ctx.clone(),self.tab_key());
         self.error.clear();
         self.resolution_failed=None;
         self.pending = Some((rx, line, episode));
         self.resolve_cancel.store(true,Ordering::Relaxed);
         self.resolve_cancel=Arc::new(AtomicBool::new(false));let cancel=self.resolve_cancel.clone();
         std::thread::spawn(move || {
-            let result = site.request("play", &body,25)
+            let _wake = wake;
+            let sender = tx;
+            let ready = if initialize { site.initialize(25) } else { Ok(()) };
+            if cancel.load(Ordering::Relaxed) { return; }
+            let result = ready.and_then(|()| site.request("play", &body,25))
                 .and_then(|value| super::parser::resolve(&site,&resolve_body,value,&cancel))
                 .and_then(|value| super::playback_source(&value, title));
-            let _ = tx.send(result);
-            ctx.request_repaint();
+            let _ = sender.send(result);
         });
     }
     pub(crate) fn poll(&mut self, ctx: &egui::Context) -> Option<(crate::network_video::Source, Option<(f64, bool)>)> {
@@ -838,6 +983,7 @@ impl Player {
         self.auto_switch_pending=false;
         match result {
             Ok(source) => {
+                self.initialize_on_play = false;
                 self.failed_resume=None;
                 self.auto_switch_failure=None;
                 let changed_line=self.line!=line;
@@ -849,9 +995,15 @@ impl Player {
                     self.panel_range = episode / 40;
                 }
                 self.finished = false;
-                let resume = self.resume_after_reload.take();
+                let mut resume = self.resume_after_reload.take();
+                if self.different_episode {
+                    // A None resume makes the viewer discard the previous episode's
+                    // metadata and frame. Apply any new target to its fresh preview.
+                    self.different_episode=false;
+                    self.initial_resume=resume.take().map(|(position,_)|position).filter(|_|self.initial_fraction.is_none());
+                }
                 self.refreshed_position=resume.map(|(position,_)|position);
-                if changed_line{self.history_recorded=false;}
+                if changed_selection{self.history_recorded=false;}
                 if resume.is_none() { self.history_recorded = false;  self.automatic_refresh=Default::default(); }
                 self.ready(ctx);
                 Some((source, resume))
@@ -860,6 +1012,8 @@ impl Player {
                 self.failed_resume=self.resume_after_reload.take();
                 self.error = error;
                 self.resolution_failed=Some((line,episode));
+                // The tab header is laid out before render passes this error to the preview.
+                ctx.request_repaint();
                 None
             }
         }
@@ -867,7 +1021,7 @@ impl Player {
     fn panel(&mut self, ui: &mut egui::Ui, preview: &crate::media_preview::Preview) {
         if crate::media_preview::floating::is_window(ui.ctx()) && !crate::media_preview::is_fullscreen(ui.ctx()) {
             if let Some((line,episode))=picker(ui,&self.movie,&self.preferences,&mut self.panel_line,&mut self.panel_range,false,false,true) {
-                self.request_selected(ui.ctx(),line,episode,preview);
+                self.request_selected(ui.ctx(),line,episode,Some(preview));
             }
             return;
         }
@@ -884,7 +1038,7 @@ impl Player {
                     egui::RichText::new(tr(if favorite {
                         "取消收藏"
                     } else {
-                        "收藏影片"
+                        "收藏"
                     }))
                     .color(color),
                 )
@@ -994,7 +1148,7 @@ impl Player {
             })
             .inner;
         if let Some((line, episode)) = chosen {
-            self.request_selected(ui.ctx(), line, episode, preview);
+            self.request_selected(ui.ctx(), line, episode, Some(preview));
         }
         ui.allocate_rect(bounds, egui::Sense::hover());
     }
@@ -1003,7 +1157,7 @@ impl Player {
         if self.fallback_exhausted{return true;}
         let (line,episode)=self.resolution_failed.unwrap_or((self.line,self.episode));
         if self.resolution_failed.is_none()&&self.fallback_refreshed.insert(line){
-            self.resume_after_reload=Some((finite_seconds(preview.playlist_position()),self.last_playing));
+            self.resume_after_reload=self.recovery_resume(preview);
             self.auto_switch_pending=true;self.auto_switch_failure=None;
             self.request(ctx,line,episode);
             return true;
@@ -1014,12 +1168,7 @@ impl Player {
             self.fallback_exhausted=true;return true;
         };
         self.fallback_tried.insert(target);
-        let same_episode=lines(&self.movie).get(self.line).and_then(|(_,items)|items.get(self.episode))
-            .zip(lines(&self.movie).get(line).and_then(|(_,items)|items.get(episode)))
-            .is_some_and(|((a,_),(b,_))|episode_number(a,self.episode)==episode_number(b,episode));
-        let resume=self.failed_resume.or_else(||self.initial_resume.map(|position|(position,true)))
-            .unwrap_or((if same_episode{preview.playlist_position()}else{0.0},if same_episode{self.last_playing}else{true}));
-        self.resume_after_reload=Some((finite_seconds(resume.0),resume.1));
+        self.resume_after_reload=self.recovery_resume(preview);
         self.auto_switch_failure=self.resolution_failed.map(|(line,episode)|(line,episode,self.error.clone()));
         self.auto_switch_pending=true;
         self.request(ctx,target,index);
@@ -1032,7 +1181,7 @@ impl Player {
         path: &Path,
         fullscreen: bool,
     ) {
-        if self.pending.is_none() && preview.has_media_info() && !preview.playlist_failed() && !preview.playback_starting() {
+        if self.pending.is_none() && self.resolution_failed.is_none() && preview.has_media_info() && !preview.playlist_failed() && !preview.playback_starting() {
             if preview.playlist_playing() && self.refreshed_position.is_some_and(|position|preview.playlist_position()>position+5.0) {
                 self.refreshed_position=None;self.automatic_refresh=Default::default();self.fallback_tried.clear();self.fallback_refreshed.clear();self.fallback_exhausted=false;
             }
@@ -1049,7 +1198,7 @@ impl Player {
                 // The route budget owns recovery until success or exhaustion.
             } else if self.automatic_refresh.allow_at(preview.playlist_position(),now) {
                 let (line,episode)=self.resolution_failed.unwrap_or((self.line,self.episode));
-                self.resume_after_reload = self.failed_resume.or(Some((preview.playlist_position(), self.last_playing)));
+                self.resume_after_reload = self.recovery_resume(preview);
                 self.request(ui.ctx(),line,episode);
             } else if self.automatic_refresh.attempts<3 {
                 if let Some(next)=self.automatic_refresh.next {ui.ctx().request_repaint_after(next.saturating_duration_since(now));}
@@ -1057,7 +1206,10 @@ impl Player {
         } else if !preview.playlist_failed() && self.pending.is_none() && preview.has_media_info() && !preview.playback_starting() {
             self.last_playing = preview.playlist_playing();
         }
-        preview.enable_episode_controls(self.episode > 0);
+        let (control_line,control_episode)=self.control_selection();
+        preview.enable_episode_controls(control_episode > 0);
+        let was_failed=preview.playlist_failed();
+        preview.set_episode_resolution(self.pending.is_some(),self.resolution_failed.is_some(),self.different_episode,self.resolution_target());
         let compact = crate::media_preview::floating::is_window(ui.ctx())
             && !crate::media_preview::is_fullscreen(ui.ctx());
         let open = if compact {
@@ -1070,11 +1222,11 @@ impl Player {
         }
         preview.set_unresolved_error((!self.error.is_empty()).then(||self.error.clone()));
         if compact && preview.is_audio_presentation(){
-            preview.audio_mini.items=lines(&self.movie).get(self.line).map_or_else(Vec::new,|(_,items)|items.iter().enumerate().map(|(i,(name,_))|(i,name.clone())).collect());
-            preview.audio_mini.current=self.episode;preview.audio_mini.mode=read_preferences(&self.preferences).audio_mode.min(2);
-            preview.set_network_refresh_pending(self.pending.is_some());preview.show(ui,path);
+            preview.audio_mini.items=lines(&self.movie).get(control_line).map_or_else(Vec::new,|(_,items)|items.iter().enumerate().map(|(i,(name,_))|(i,name.clone())).collect());
+            preview.audio_mini.current=control_episode;preview.audio_mini.mode=read_preferences(&self.preferences).audio_mode.min(2);
+            preview.show(ui,path);
             if preview.audio_mini.mode_changed{preview.audio_mini.mode_changed=false;self.preferences.lock().unwrap_or_else(|e|e.into_inner()).audio_mode=preview.audio_mini.mode;self.audio_shuffle.clear();queue(ui.ctx(),&self.project,&self.key,&self.preferences,None);}
-            if let Some(index)=preview.audio_mini.pick.take(){preview.pause();self.request(ui.ctx(),self.line,index);}
+            if let Some(index)=preview.audio_mini.pick.take(){self.request_selected(ui.ctx(),control_line,index,None);}
         }else{
         let bounds = ui.available_rect_before_wrap();
         let controls_visible =
@@ -1131,7 +1283,6 @@ impl Player {
                 )
             });
         }
-        preview.set_network_refresh_pending(self.pending.is_some());
         preview.set_overlay_interactive(interactive);
         preview.set_sidebar_width(if fullscreen { 0.0 } else { panel_width });
         preview.show(ui, path);
@@ -1262,8 +1413,9 @@ impl Player {
             })
         };
         if interactive && pointer.is_some_and(|pos| player.contains(pos) || arrow.contains(pos)) {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(100));
+            if let Some(last)=self.arrow_last_motion {
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((last+1.0-now).clamp(0.0,1.0)));
+            }
             egui::Area::new(egui::Id::new(("tvbox_episode_toggle", path)))
                 .order(egui::Order::Foreground)
                 .fixed_pos(arrow.min)
@@ -1336,43 +1488,31 @@ impl Player {
                 }),
             );
         }
-        if self.history_recorded && self.pending.is_none() && preview.has_media_info() && !preview.playlist_failed() {
+        if self.history_recorded && self.pending.is_none() && self.resolution_failed.is_none() && preview.has_media_info() && !preview.playlist_failed() {
             let position=finite_seconds(preview.playlist_position());
             let changed={let mut prefs=self.preferences.lock().unwrap_or_else(|e|e.into_inner());
                 let threshold=if preview.playlist_playing(){5.0}else{0.1};
                 if prefs.watched_line==self.line && prefs.watched_episode==self.episode && (prefs.watched_position-position).abs()>=threshold {prefs.watched_position=position;true}else{false}};
             if changed {queue(ui.ctx(),&self.project,&self.key,&self.preferences,None);}
         }
-        if self.pending.is_none() && preview.take_episode_retry() {
-            let (line,episode)=self.resolution_failed.unwrap_or((self.line,self.episode));
-            self.automatic_refresh=Default::default();
-            self.fallback_tried.clear();self.fallback_refreshed.clear();self.fallback_exhausted=false;self.auto_switch_failure=None;
-            self.last_playing=true;
-
-            self.resume_after_reload = self.failed_resume.or(Some((preview.playlist_position(), true)));
-            self.request(ui.ctx(),line,episode);
-        }
+        let retry = preview.take_episode_retry();
         let next = preview.take_playlist_next();
         let previous = preview.take_playlist_previous();
         let ended = preview.take_playlist_end();
+        if next || previous {
+            let step=if next{EpisodeStep::Next}else{EpisodeStep::Previous};
+            self.navigate(ui.ctx(),step,preview.audio_only_codec().is_some());
+        } else if let Some(retry)=retry {
+            self.retry_episode(ui.ctx(),preview,retry);
+        }
         if self.pending.is_some() {
             preview.pause();
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(100));
             return;
         }
-        if next {
-            preview.pause();
-            let episode=if preview.audio_only_codec().is_some(){self.next_audio_episode(false)}else{self.episode+1};
-            self.request(ui.ctx(), self.line, episode);
-            return;
-        }
-        if previous && self.episode > 0 {
-            preview.pause();
-            self.request(ui.ctx(), self.line, self.episode - 1);
-            return;
-        }
-        if self.finished || preview.playlist_failed() {
+        // A decoder failure may first appear inside preview.show, after this
+        // frame's recovery decision. Schedule that decision once.
+        if !was_failed && preview.playlist_failed(){ui.ctx().request_repaint();}
+        if next || previous || self.finished || preview.playlist_failed() || self.resolution_failed.is_some() {
             return;
         }
         let mut effective_settings=read_preferences(&self.preferences);
@@ -1393,8 +1533,7 @@ impl Player {
             Advance::Next => {
                 preview.pause();
                 self.finished = true;
-                let episode=if preview.audio_only_codec().is_some(){self.next_audio_episode(true)}else{self.episode+1};
-                self.request(ui.ctx(), self.line, episode);
+                self.navigate(ui.ctx(),EpisodeStep::Ended,preview.audio_only_codec().is_some());
             }
             Advance::Invalid => {
                 preview.pause();
@@ -1406,16 +1545,25 @@ impl Player {
 }
 
 impl Player {
+    fn navigate(&mut self,ctx:&egui::Context,step:EpisodeStep,audio:bool) {
+        let (line,current)=self.control_selection();
+        let episode=if step==EpisodeStep::Previous {
+            let Some(previous)=current.checked_sub(1) else{return;};
+            previous
+        }else if audio{self.next_audio_episode(step==EpisodeStep::Ended)}else{current+1};
+        self.request_selected(ctx,line,episode,None);
+    }
     fn next_audio_episode(&mut self,ended:bool)->usize {
+        let (line,episode)=self.control_selection();
         let mode=read_preferences(&self.preferences).audio_mode;
-        if mode==2&&ended{return self.episode;}
-        let count=lines(&self.movie).get(self.line).map_or(0,|(_,items)|items.len());
-        if count==0{return self.episode;}
+        if mode==2&&ended{return episode;}
+        let count=lines(&self.movie).get(line).map_or(0,|(_,items)|items.len());
+        if count==0{return episode;}
         if mode==1 {
-            self.audio_shuffle.retain(|&index|index<count&&index!=self.episode);
-            if self.audio_shuffle.is_empty(){self.audio_shuffle=crate::playlist::shuffle_order(count,self.episode,true,&mut self.audio_random);}
-            self.audio_shuffle.pop().unwrap_or(self.episode)
-        }else{(self.episode+1)%count}
+            self.audio_shuffle.retain(|&index|index<count&&index!=episode);
+            if self.audio_shuffle.is_empty(){self.audio_shuffle=crate::playlist::shuffle_order(count,episode,true,&mut self.audio_random);}
+            self.audio_shuffle.pop().unwrap_or(episode)
+        }else{(episode+1)%count}
     }
 }
 
@@ -1423,6 +1571,130 @@ impl Drop for Player {fn drop(&mut self){self.resolve_cancel.store(true,Ordering
 
 #[cfg(test)]
 mod tests {
+    fn reconnect_player() -> Player {
+        let site = Site {
+            key: "first:fixture".into(), subscription: "first".into(),
+            source_url: "fixture.cjs".into(), api: "http://127.0.0.1:1/spider/fixture".into(),
+            enabled: true, ..Default::default()
+        };
+        let movie = Movie {
+            vod_play_from: "main".into(), vod_play_url: "one$a#two$b".into(), ..Default::default()
+        };
+        Player::new(Path::new("reconnect-player.utv"), site, movie,
+            Arc::new(Mutex::new(Preferences::default())), 0, 0)
+    }
+
+    #[test]
+    fn song_list_requires_multiple_entries_on_the_active_line() {
+        let mut player = reconnect_player();
+        player.movie.vod_play_from = "main$$$single".into();
+        player.movie.vod_play_url = "one$a#two$b$$$only$c".into();
+        assert!(player.has_song_list());
+        player.line = 1;
+        assert!(!player.has_song_list());
+    }
+
+    #[test]
+    fn reconnect_only_rebinds_the_same_subscription_and_keeps_healthy_playback_idle() {
+        let ctx = egui::Context::default();
+        let mut player = reconnect_player();
+        let next = Site { api: "http://127.0.0.1:2/spider/fixture".into(), ..player.site.clone() };
+        let mut sites = vec![
+            Site { key: "first:other".into(), ..next.clone() },
+            Site { subscription: "second".into(), ..next.clone() },
+            Site { source_url: "other.cjs".into(), ..next.clone() },
+            Site { kind: SiteKind::Cms, ..next.clone() },
+        ];
+        let initialized = HashSet::from([next.key.clone()]);
+        player.fallback_exhausted = true;
+        player.follow_sites(&ctx, &sites, &initialized);
+        assert_ne!(player.site.api, next.api);
+        assert!(player.fallback_exhausted);
+        sites.push(next.clone());
+        player.follow_sites(&ctx, &sites, &initialized);
+        assert_eq!(player.site.api, next.api);
+        assert!(!player.fallback_exhausted);
+        assert!(!player.initialize_on_play);
+        assert!(player.pending.is_none());
+        player.automatic_refresh.attempts = 2;
+        sites.reverse();
+        player.follow_sites(&ctx, &sites, &initialized);
+        assert_eq!(player.automatic_refresh.attempts, 2);
+    }
+
+    #[test]
+    fn reconnect_initializes_new_service_and_replays_pending_or_failed_episode_once() {
+        use std::io::{BufRead, BufReader, Read};
+        use std::time::{Duration, Instant};
+        let ctx = egui::Context::default();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = format!("http://{}/spider/fixture", listener.local_addr().unwrap());
+        let worker = std::thread::spawn(move || {
+            for route in ["init", "play", "play"] {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut first = String::new();
+                reader.read_line(&mut first).unwrap();
+                assert!(first.starts_with(&format!("POST /spider/fixture/{route} ")));
+                let mut length = 0;
+                for line in reader.by_ref().lines() {
+                    let line = line.unwrap();
+                    if line.is_empty() { break; }
+                    if let Some((name, value)) = line.split_once(':') {
+                        if name.eq_ignore_ascii_case("content-length") { length = value.trim().parse().unwrap(); }
+                    }
+                }
+                let mut bytes = vec![0; length];
+                reader.read_exact(&mut bytes).unwrap();
+                let request: Value = serde_json::from_slice(&bytes).unwrap();
+                let response = if route == "init" {
+                    assert_eq!(request["ext"]["id"], "updated");
+                    "{}"
+                } else {
+                    assert_eq!(request["id"], "b");
+                    r#"{"url":"http://127.0.0.1/new.m3u8","parse":0}"#
+                };
+                write!(stream, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{response}", response.len()).unwrap();
+            }
+        });
+        for pending in [true, false] {
+            let mut player = reconnect_player();
+            let site = Site { api: api.clone(), ext: json!({"id":"updated"}), ..player.site.clone() };
+            let resume = Some((68.25, false));
+            let mut initialized = HashSet::new();
+            if pending {
+                let (tx, rx) = mpsc::channel();
+                player.pending = Some((rx, 0, 1));
+                player.resume_after_reload = resume;
+                tx.send(Err("old service".into())).unwrap();
+            } else {
+                initialized.insert(site.key.clone());
+                player.resolution_failed = Some((0, 1));
+                player.failed_resume = resume;
+                player.fallback_exhausted = true;
+            }
+            let old = player.resolve_cancel.clone();
+            let sites = [site];
+            player.follow_sites(&ctx, &sites, &initialized);
+            assert!(old.load(Ordering::Relaxed));
+            let current = player.resolve_cancel.clone();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let (source, actual) = loop {
+                player.follow_sites(&ctx, &sites, &initialized);
+                assert!(Arc::ptr_eq(&current, &player.resolve_cancel));
+                if let Some(result) = player.poll(&ctx) { break result; }
+                assert!(player.pending.is_some() && Instant::now() < deadline, "{}", player.error);
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            assert_eq!(source.url, "http://127.0.0.1/new.m3u8");
+            assert_eq!(actual, resume);
+            assert_eq!(player.episode, 1);
+            assert!(!player.initialize_on_play && !player.fallback_exhausted);
+        }
+        worker.join().unwrap();
+    }
+
     #[test]
     fn auto_line_setting_is_live_shared_and_project_scoped(){
         let ctx=egui::Context::default();let path=Path::new("live-auto-lines.utv");
@@ -1569,6 +1841,91 @@ mod tests {
         player.cancel_pending_selection();assert!(old_cancel.load(Ordering::Relaxed));assert!(player.pending.is_none());
         assert!(tx.send(Err("obsolete response".into())).is_err());
     }
+    fn resolved_episode()->crate::network_video::Source {
+        crate::network_video::Source{lyrics:None,url:"https://example.org/fresh.m3u8".into(),title:"Episode".into(),video:Vec::new(),audio:Vec::new(),selected_video:0,selected_audio:0}
+    }
+    #[test]
+    fn retry_reuses_pending_lookup_and_last_seek_wins_over_paused_and_saved_progress(){
+        let ctx=egui::Context::default();
+        let mut player=reconnect_player();
+        let preview=crate::media_preview::Preview::for_playlist(23.0,false);
+        let (tx,rx)=mpsc::channel();
+        player.pending=Some((rx,0,0));
+        player.auto_switch_pending=true;
+        player.resume_after_reload=Some((45.25,false));
+        player.failed_resume=Some((12.5,false));
+        player.initial_resume=Some(88.0);
+        player.fallback_exhausted=true;
+        player.retry_episode(&ctx,&preview,EpisodeRetry::Resume);
+        assert_eq!(player.resume_after_reload,Some((45.25,true)));
+        assert!(!player.auto_switch_pending&&!player.fallback_exhausted);
+        player.auto_switch.store(false,Ordering::Relaxed);
+        player.retry_episode(&ctx,&preview,EpisodeRetry::Fraction(0.4));
+        player.retry_episode(&ctx,&preview,EpisodeRetry::Seek(75.125));
+        tx.send(Ok(resolved_episode())).unwrap();
+        player.retry_episode(&ctx,&preview,EpisodeRetry::Seek(0.0));
+        assert_eq!(player.resolution_target(),Some(EpisodeRetry::Seek(0.0)));
+        assert_eq!(player.poll(&ctx).unwrap().1,Some((0.0,true)));
+        assert_eq!(player.take_initial_resume(),None);
+        assert_eq!(player.take_initial_fraction(),None);
+    }
+    #[test]
+    fn new_episode_fraction_survives_failed_lookup_without_reusing_old_duration_or_progress(){
+        let ctx=egui::Context::default();
+        let mut player=reconnect_player();
+        let previous=crate::media_preview::Preview::for_playlist(712.0,false);
+        player.different_episode=true;
+        player.history_recorded=true;
+        let (tx,rx)=mpsc::channel();
+        player.pending=Some((rx,0,1));
+        player.retry_episode(&ctx,&previous,EpisodeRetry::Resume);
+        assert_eq!(player.resume_after_reload,None);
+        player.retry_episode(&ctx,&previous,EpisodeRetry::Fraction(0.625));
+        assert_eq!(player.take_initial_fraction(),None);
+        tx.send(Err("resolution failed".into())).unwrap();
+        assert!(player.poll(&ctx).is_none());
+        assert_eq!(player.control_selection(),(0,1));
+        assert_eq!(player.take_initial_fraction(),None);
+        assert_eq!(player.resolution_target(),Some(EpisodeRetry::Fraction(0.625)));
+        let (tx,rx)=mpsc::channel();
+        player.pending=Some((rx,0,1));
+        player.resolution_failed=None;
+        player.retry_episode(&ctx,&previous,EpisodeRetry::Resume);
+        tx.send(Ok(resolved_episode())).unwrap();
+        assert_eq!(player.poll(&ctx).unwrap().1,None);
+        assert_eq!(player.episode,1);
+        assert!(!player.different_episode&&!player.history_recorded);
+        assert_eq!(player.take_initial_resume(),None);
+        assert_eq!(player.take_initial_fraction(),Some(0.625));
+        assert_eq!(player.take_initial_fraction(),None);
+    }
+    #[test]
+    fn transport_navigation_cancels_old_lookup_and_uses_the_pending_episode_as_origin(){
+        let ctx=egui::Context::default();
+        let mut player=reconnect_player();
+        player.site=Site::default();
+        let (tx,rx)=mpsc::channel();
+        player.pending=Some((rx,0,0));
+        player.auto_switch_pending=true;
+        player.initial_resume=Some(701.0);
+        player.initial_fraction=Some(0.25);
+        player.resume_after_reload=Some((50.5,true));
+        let old=player.resolve_cancel.clone();
+        player.navigate(&ctx,EpisodeStep::Next,false);
+        assert!(old.load(Ordering::Relaxed));
+        assert!(tx.send(Ok(resolved_episode())).is_err());
+        assert_eq!(player.control_selection(),(0,1));
+        assert!(player.different_episode);
+        assert_eq!(player.resolution_target(),None);
+        let second=player.resolve_cancel.clone();
+        player.navigate(&ctx,EpisodeStep::Next,false);
+        assert!(!second.load(Ordering::Relaxed));
+        assert_eq!(player.next_audio_episode(false),0);
+        player.navigate(&ctx,EpisodeStep::Previous,false);
+        assert!(second.load(Ordering::Relaxed));
+        assert_eq!(player.control_selection(),(0,0));
+        player.cancel_pending_selection();
+    }
     #[test]
     fn automatic_refresh_is_bounded_and_backed_off_but_new_seek_gets_a_fresh_budget(){
         let mut budget=RefreshBudget::default();let now=std::time::Instant::now();
@@ -1602,7 +1959,7 @@ mod tests {
         player.resume_after_reload=Some((728.704,false));
         let (tx,rx)=mpsc::channel();
         player.pending=Some((rx,0,0));
-        tx.send(Ok(crate::network_video::Source{lyrics:None,url:"https://example.org/fresh.m3u8".into(),title:"Episode".into(),video:Vec::new(),audio:Vec::new(),selected_video:0,selected_audio:0})).unwrap();
+        tx.send(Ok(resolved_episode())).unwrap();
         let (source,resume)=player.poll(&ctx).unwrap();
         assert!(source.url.contains("fresh"));
         assert_eq!(resume,Some((728.704,false)));

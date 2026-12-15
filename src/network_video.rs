@@ -301,8 +301,86 @@ fn source_dir(url: &str) -> PathBuf {
         .join(digest(url))
 }
 
+#[cfg(windows)]
+fn rename_song_pair(old: &Path, new: &Path) -> Result<(), String> {
+    let lyrics = old.with_extension("lrc");
+    let target = new.with_extension("lrc");
+    if new.try_exists().map_err(|e| e.to_string())? || target.try_exists().map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+    let paired = lyrics.try_exists().map_err(|e| e.to_string())?;
+    if paired {
+        crate::playlist::move_new(&lyrics, &target)?;
+    }
+    if let Err(error) = crate::playlist::move_new(old, new) {
+        if paired {
+            crate::playlist::move_new(&target, &lyrics)?;
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 impl Selection {
+    #[cfg(windows)]
+    pub fn migrate_song(&self) {
+        if self.split() || self.title.trim().is_empty() {
+            return;
+        }
+        let Some(old) = self.track_cache(Track::Video) else { return };
+        let Some(ext @ ("m4a" | "mp3" | "ogg" | "flac" | "wav" | "mka")) =
+            old.extension().and_then(|e| e.to_str()) else { return };
+        if old.file_stem().and_then(|s| s.to_str()) != Some(&format!("muxed-{}", digest(&self.video.id))) {
+            return;
+        }
+        let Some(new) = self.track_file(Track::Video, ext) else { return };
+        let _guard = crate::app_cache::mutation_guard();
+        let Some(record) = read_record(&self.dir()) else { return };
+        if record.video != self.video.id || record.separate_audio || record.title != self.title {
+            return;
+        }
+        if let Err(error) = rename_song_pair(&old, &new) {
+            log::warn!("Cannot rename cached audio: {error}");
+        }
+    }
+
+    pub fn separate_pair(&self) -> bool {
+        self.split() && self.audio.is_some()
+    }
+
+    fn named_cache(&self, kind: &str, key: &str, extension: &str) -> PathBuf {
+        let title = self.title.rsplit_once(" · ").map(|(_, name)| name.trim())
+            .filter(|name| !name.is_empty()).unwrap_or(&self.title);
+        let title = crate::video_extract::filename(title);
+        let dir = source_dir(&self.url).join("tracks");
+        let tag = match kind { "picture" => "V-", "audio" => "A-", "muxed" => "", _ => kind };
+        let suffix = format!(" [{tag}{}].{extension}", &key[..10]);
+        let budget = 244usize.saturating_sub(dir.to_string_lossy().encode_utf16().count() + 16).clamp(8, 64);
+        let mut name = String::new();
+        let mut left = budget;
+        for ch in title.chars() {
+            if ch.len_utf16() > left { break; }
+            name.push(ch);
+            left -= ch.len_utf16();
+        }
+        dir.join(format!("{name}{suffix}"))
+    }
+
+    pub fn merged_file(&self, extension: &str) -> PathBuf {
+        self.named_cache("AV-", &self.key(), extension)
+    }
+
+    pub fn merged_cache(&self) -> Option<PathBuf> {
+        if !self.split() || self.audio.is_none() {
+            return None;
+        }
+        ["mp4", "mkv"].into_iter().map(|ext| self.merged_file(ext)).find(|path| path.is_file())
+    }
+
     pub fn inputs(&self) -> Option<(Input, Option<Input>)> {
+        if let Some(path) = self.merged_cache() {
+            return Some((Input::cached(path), None));
+        }
         let video = self
             .track_cache(Track::Video)
             .map(Input::cached)
@@ -323,13 +401,19 @@ impl Selection {
             Track::Video => &["mp4", "mkv", "m4a", "mp3", "ogg", "flac", "wav", "mka"],
             Track::Audio => &["m4a", "mka"],
         };
-        extensions
-            .iter()
-            .filter_map(|ext| self.track_file(track, ext))
+        let (kind, key) = self.track_identity(track)?;
+        let current = self.named_cache(kind, &key, "tmp");
+        let legacy = source_dir(&self.url).join("tracks").join(format!("{kind}-{key}"));
+        [current, legacy].into_iter().flat_map(|path| extensions.iter().map(move |ext| path.with_extension(ext)))
             .find(|path| path.is_file())
     }
 
     pub fn track_file(&self, track: Track, extension: &str) -> Option<PathBuf> {
+        let (kind, key) = self.track_identity(track)?;
+        Some(self.named_cache(kind, &key, extension))
+    }
+
+    fn track_identity(&self, track: Track) -> Option<(&'static str, String)> {
         let (kind, id) = match track {
             Track::Video => (
                 if self.video.separate_audio {
@@ -341,19 +425,15 @@ impl Selection {
             ),
             Track::Audio => ("audio", &self.audio.as_ref()?.id),
         };
-        Some(
-            source_dir(&self.url)
-                .join("tracks")
-                .join(format!("{kind}-{}.{extension}", digest(id))),
-        )
+        Some((kind, digest(id)))
     }
 
     pub fn split(&self) -> bool {
         self.video.separate_audio
     }
     pub fn fully_cached(&self) -> bool {
-        self.track_cache(Track::Video).is_some()
-            && (self.audio.is_none() || self.track_cache(Track::Audio).is_some())
+        self.merged_cache().is_some() || (self.track_cache(Track::Video).is_some()
+            && (self.audio.is_none() || self.track_cache(Track::Audio).is_some()))
     }
 
     pub fn key(&self) -> String {
@@ -518,6 +598,29 @@ pub(crate) fn cached_source(url: &str) -> Option<Source> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[test]
+    fn song_rename_preserves_lyrics_and_skips_conflicts() {
+        let dir = std::env::temp_dir().join(format!("uyv-song-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&dir).unwrap();
+        let old = dir.join("muxed-old.flac");
+        let new = dir.join("歌名.flac");
+        fs::write(&old, b"music").unwrap();
+        fs::write(old.with_extension("lrc"), b"lyrics").unwrap();
+        fs::write(new.with_extension("lrc"), b"other").unwrap();
+        rename_song_pair(&old, &new).unwrap();
+        assert!(old.is_file() && !new.exists());
+        assert_eq!(fs::read(new.with_extension("lrc")).unwrap(), b"other");
+        fs::remove_file(new.with_extension("lrc")).unwrap();
+        rename_song_pair(&old, &new).unwrap();
+        assert!(!old.exists() && !old.with_extension("lrc").exists());
+        assert_eq!(fs::read(&new).unwrap(), b"music");
+        assert_eq!(fs::read(new.with_extension("lrc")).unwrap(), b"lyrics");
+        fs::remove_file(&new).unwrap();
+        fs::remove_file(new.with_extension("lrc")).unwrap();
+        fs::remove_dir(dir).unwrap();
+    }
     #[test]
     fn extensionless_and_query_named_hls_sources_receive_the_hls_input_flags() {
         for address in ["http://127.0.0.1:60141/spider/a/3/proxy/a/m3u8?type=ts", "https://example.org/m.php?data=abc&xfy.m3u8"] {
@@ -564,7 +667,7 @@ mod tests {
         let mut source = Source {
             lyrics: None,
             url: "https://example.invalid/video".into(),
-            title: "Test".into(),
+            title: "歌单 · 阿肆 - 现在立刻马上".into(),
             video: vec![format("720p", "", true), format("1080p", "", true)],
             audio: vec![
                 format("en-128", "en-US", false),
@@ -575,8 +678,12 @@ mod tests {
             selected_audio: 0,
         };
         let first = source.selection();
+        let music = first.track_file(Track::Video, "flac").unwrap();
+        assert!(music.file_name().unwrap().to_string_lossy().starts_with("阿肆 - 现在立刻马上 ["));
+        assert_eq!(music.file_stem(), music.with_extension("lrc").file_stem());
         source.selected_audio = 2;
         let other_language = source.selection();
+        assert_ne!(first.merged_file("mp4"), other_language.merged_file("mp4"));
         assert_ne!(first.key(), other_language.key());
         assert_eq!(
             first.track_file(Track::Video, "mp4"),

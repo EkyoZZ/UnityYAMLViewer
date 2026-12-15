@@ -101,7 +101,7 @@ impl Project {
                             {
                                 ui.hyperlink_to(
                                     tr("源配置中心"),
-                                    format!("{}/website", service._inner.base),
+                                    format!("{}/website", service._inner.base()),
                                 );
                             }
                         });
@@ -207,6 +207,34 @@ impl Project {
                     episodes::auto_switch_setting(ui.ctx(),path,self.doc.auto_switch_lines);changed=true;
                 }
                 ui.weak(tr("默认开启；失败时尝试同一影片的其他线路，保持对应集数。"));
+                ui.horizontal(|ui| {
+                    ui.label(tr("批量缓存线程数"));
+                    self.doc.batch_threads=self.doc.batch_threads.clamp(1,8);
+                    egui::ComboBox::from_id_salt("batch_threads").width(56.0)
+                        .selected_text(self.doc.batch_threads.to_string()).show_ui(ui,|ui|{
+                            for n in 1..=8 {
+                                if ui.selectable_value(&mut self.doc.batch_threads,n,n.to_string()).changed(){
+                                    episodes::batch_setting(ui.ctx(),path,n);
+                                    changed=true;
+                                }
+                            }
+                        });
+                });
+            });
+            ui.add_space(8.0);
+            egui::Frame::group(ui.style()).inner_margin(12).show(ui,|ui|{
+                ui.horizontal_wrapped(|ui|{
+                    changed |= ui.checkbox(&mut self.doc.auto_refresh,tr("自动更新")).changed();
+                    ui.add_enabled_ui(self.doc.auto_refresh,|ui|{
+                        ui.horizontal(|ui|{
+                            ui.label(tr("每"));
+                            changed |= ui.add(egui::DragValue::new(&mut self.doc.refresh_hours).range(1..=u32::MAX)).changed();
+                            ui.label(tr("小时更新一次"));
+                        });
+                    });
+                    if ui.add_enabled(!busy,egui::Button::new(tr("刷新全部订阅"))).clicked(){refresh=Some(None);}
+                });
+                ui.weak(tr("优先使用订阅缓存，关闭自动更新后可手动刷新。"));
             });
             ui.add_space(8.0);
             egui::Frame::group(ui.style()).inner_margin(12).show(ui,|ui|{
@@ -215,7 +243,6 @@ impl Project {
                     if ui.add_enabled(!busy&&self.doc.subscriptions.len()<16,egui::Button::new(tr("添加订阅"))).clicked(){
                         self.doc.subscriptions.push(subscriptions::Subscription::blank());changed=true;
                     }
-                    if ui.add_enabled(!busy,egui::Button::new(tr("刷新全部订阅"))).clicked(){refresh=Some(None);}
                 });
                 ui.weak(tr("启用的订阅合并浏览和搜索；修改自动保存。"));
                 self.subscription_rows(ui,busy,"catpaw",&mut changed,&mut reload,&mut refresh,&mut remove);
@@ -247,30 +274,7 @@ impl Project {
                 ui.weak(tr("首页推荐与搜索热门共用来源，播放站点和分类独立。"));
             });
             ui.add_space(8.0);
-            egui::Frame::group(ui.style()).inner_margin(12).show(ui,|ui|{
-                ui.heading("Node.js");
-                ui.add_enabled_ui(!busy,|ui|ui.horizontal_wrapped(|ui|{
-                    if self.node.is_none()&&ui.button(tr("下载 Node.js 组件")).clicked(){
-                        let progress=Arc::new(runtime::NodeDownload::default());
-                        let download=progress.clone();
-                        self.job(ui.ctx(),"正在下载 Node.js…",move |_cancel|{runtime::install_node(&download)?;Ok(Event::Installed)});
-                        self.node_download=Some(progress);
-                    }
-                    if ui.button(tr("选择 Node.js…")).clicked(){if let Some(node)=rfd::FileDialog::new().add_filter("Node.js",&["exe"]).pick_file(){match runtime::select_node(&node){Ok(())=>{self.node=Some(node);self.error.clear();},Err(error)=>self.error=error}}}
-                }));
-                if self.pending.as_ref().is_some_and(|job|job.kind=="正在下载 Node.js…") {
-                    if let Some(progress)=&self.node_download {
-                        let downloaded=progress.downloaded.load(Ordering::Relaxed);
-                        let total=progress.total.load(Ordering::Relaxed);
-                        let fraction=if total>0{(downloaded as f64/total as f64).clamp(0.0,1.0) as f32}else{0.0};
-                        let amount=if total>0{format!("{:.1} / {:.1} MiB",downloaded as f64/1048576.0,total as f64/1048576.0)}else{format!("{:.1} MiB",downloaded as f64/1048576.0)};
-                        ui.add(egui::ProgressBar::new(fraction).desired_width(ui.available_width().min(480.0)).animate(total==0).text(format!("{} · {amount}",tr("正在下载 Node.js…"))));
-                    }
-                }
-                if let Some(node)=&self.node{ui.label(tr("Node.js 已就绪"));ui.weak(node.display().to_string());}
-                ui.hyperlink_to(tr("组件来源与许可"),"https://github.com/nodejs/node/blob/main/LICENSE");
-                ui.weak(tr("支持 CatPaw JS 订阅及播放地址解析；安卓 JAR 和普通 JS Spider 暂不支持。"));
-            });
+            if let Some(error) = crate::node_component::card(ui, busy, tr("支持 CatPaw JS 订阅及播放地址解析；安卓 JAR 和普通 JS Spider 暂不支持。")) { self.error = error; }
         });
         if let Some(id) = remove {
             self.doc.subscriptions.retain(|source| source.id != id);
@@ -278,6 +282,7 @@ impl Project {
             reload = true;
         }
         if changed {
+            if reload {subscriptions::prune_times(&mut self.doc);}
             self.persist(path);
         }
         if reload {

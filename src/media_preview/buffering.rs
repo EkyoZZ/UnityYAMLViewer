@@ -151,6 +151,12 @@ pub(super) struct Notice {
     visible_until: Option<Instant>,
 }
 impl Notice {
+    // A static frame only needs a wake when the notice appears or expires.
+    pub fn next_change(&self, now: Instant) -> Option<Duration> {
+        let show=self.waiting_since.map(|start|start+Duration::from_secs(8));
+        [self.visible_until,show].into_iter().flatten()
+            .filter(|time|*time>now).min().map(|time|time-now)
+    }
     pub fn update(&mut self, now: Instant, buffering: bool, paused: bool) -> bool {
         if paused {
             self.waiting_since = None;
@@ -297,6 +303,19 @@ mod tests {
         assert!(budget.allow(15.0));assert!(budget.allow(3.0));
     }
     #[test]
+    fn static_network_frame_wakes_at_slow_source_notice_boundaries() {
+        let start=Instant::now();
+        let mut notice=Notice::default();
+        assert!(!notice.update(start,true,false));
+        assert_eq!(notice.next_change(start),Some(Duration::from_secs(8)));
+        let shown=start+Duration::from_secs(8);
+        assert!(notice.update(shown,true,false));
+        assert_eq!(notice.next_change(shown),Some(Duration::from_secs(5)));
+        let hidden=shown+Duration::from_secs(5);
+        assert!(!notice.update(hidden,true,false));
+        assert_eq!(notice.next_change(hidden),None);
+    }
+    #[test]
     fn buffering_watchdog_ignores_pause_and_tracks_missing_stream_progress(){
         let mut control=frame_control();let state=Arc::get_mut(&mut control).unwrap();
         state.network_buffer=true;state.network_video=true;
@@ -305,11 +324,13 @@ mod tests {
         state.recovery.lock().unwrap().start(Instant::now(),true);
         *state.video_queue.last_data.lock().unwrap()=Instant::now()-Duration::from_secs(21);
         assert!(control.network_stalled(120.0,10.0));
+        assert!(control.next_network_check().is_zero());
         control.paused.store(true,Ordering::Relaxed);
         assert!(!control.network_stalled(120.0,10.0));
         control.paused.store(false,Ordering::Relaxed);
         *control.video_queue.last_data.lock().unwrap()=Instant::now();
         assert!(!control.network_stalled(120.0,10.0));
+        assert!(control.next_network_check()>Duration::from_secs(18));
         control.video_queue.queued.store(7,Ordering::Relaxed);
         *control.video_queue.last_data.lock().unwrap()=Instant::now()-Duration::from_secs(21);
         assert!(!control.network_stalled(120.0,10.0));

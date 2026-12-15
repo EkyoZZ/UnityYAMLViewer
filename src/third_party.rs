@@ -261,8 +261,18 @@ impl LibreOfficeSettings {
         if let Some(error)=&self.error{ui.add(egui::Label::new(egui::RichText::new(error).color(ui.visuals().warn_fg_color)).wrap().selectable(true));}
     }
 }
+pub(crate) fn component_card(ui: &mut egui::Ui, id: &str, contents: impl FnOnce(&mut egui::Ui)) {
+    ui.push_id(id, |ui| {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            contents(ui);
+        });
+    });
+    ui.add_space(5.0);
+}
+
 #[derive(Default)]
-pub struct Manager {open:bool,ai:crate::ai_runtime::Controls,ffmpeg:crate::media_tools::DecoderSettings,pdfium:PdfiumSettings,libreoffice:LibreOfficeSettings,yt_dlp:yt_dlp::Settings,sensevoice:crate::auto_subtitle::Installer,translation:crate::subtitle_translation::Installer}
+pub struct Manager {open:bool,ai:crate::ai_runtime::Controls,ffmpeg:crate::media_tools::DecoderSettings,pdfium:PdfiumSettings,libreoffice:LibreOfficeSettings,yt_dlp:yt_dlp::Settings,sensevoice:crate::auto_subtitle::Installer,kokoro:crate::speech_component::Installer,qwen:crate::speech_component::Installer,translation:crate::subtitle_translation::Installer}
 impl Manager {
     pub fn is_open(&self)->bool{self.open}
     pub fn open(&mut self,ctx:&egui::Context){if !self.is_open(){self.ffmpeg.refresh(ctx);}self.open=true;crate::native_window::wake(ctx,egui::Id::new("third_party_window"));}
@@ -272,21 +282,25 @@ impl Manager {
         if std::mem::take(&mut self.pdfium.ready_event){request_pdf_retry(ctx);}
         if !self.open{return;}
         crate::native_window::Window::new(tr("第三方支持")).id(egui::Id::new("third_party_window")).open(&mut self.open).default_width(560.0).default_height(500.0).show(ctx,|ui|{
-            self.ffmpeg.show(ui);
-            ui.separator();self.ai.show(ui);
-            ui.separator();self.sensevoice.show(ui);
-            ui.separator();self.translation.show(ui);
-            ui.separator();self.yt_dlp.show(ui);
-            ui.separator();
-            crate::theme::section_heading(ui, tr("网页浏览器HLS嗅探助手"));
-            ui.label(tr("需要先安装油猴插件,再安装此脚本"));
-            ui.horizontal_wrapped(|ui| {
-                ui.hyperlink_to(tr("安装油猴插件"), "https://www.tampermonkey.net/");
-                ui.add_space(12.0);
-                ui.hyperlink_to(tr("安装脚本"), "https://greasyfork.org/zh-CN/scripts/604041-unityyamlviewer-hls-%E5%97%85%E6%8E%A2%E5%8A%A9%E6%89%8B");
+            use crate::speech_component::Engine;
+            component_card(ui, "ffmpeg", |ui| self.ffmpeg.show(ui));
+            component_card(ui, "subtitle-ai", |ui| self.ai.show(ui));
+            component_card(ui, "sensevoice", |ui| self.sensevoice.show(ui));
+            component_card(ui, "kokoro", |ui| self.kokoro.show(ui, Engine::Kokoro));
+            component_card(ui, "qwen3-tts", |ui| self.qwen.show(ui, Engine::Qwen3));
+            component_card(ui, "m2m100", |ui| self.translation.show(ui));
+            component_card(ui, "yt-dlp", |ui| self.yt_dlp.show(ui));
+            component_card(ui, "hls-helper", |ui| {
+                crate::theme::section_heading(ui, tr("网页浏览器HLS嗅探助手"));
+                ui.label(tr("需要先安装油猴插件,再安装此脚本"));
+                ui.horizontal_wrapped(|ui| {
+                    ui.hyperlink_to(tr("安装油猴插件"), "https://www.tampermonkey.net/");
+                    ui.add_space(12.0);
+                    ui.hyperlink_to(tr("安装脚本"), "https://greasyfork.org/zh-CN/scripts/604041-unityyamlviewer-hls-%E5%97%85%E6%8E%A2%E5%8A%A9%E6%89%8B");
+                });
             });
-            ui.separator();self.pdfium.show(ui);
-            ui.separator();self.libreoffice.show(ui);
+            component_card(ui, "pdfium", |ui| self.pdfium.show(ui));
+            component_card(ui, "libreoffice", |ui| self.libreoffice.show(ui));
         });
 
     }

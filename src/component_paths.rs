@@ -57,20 +57,44 @@ pub(crate) fn yt_dlp_version(path: &Path) -> Result<String, String> {
 }
 #[derive(Default)]
 pub(crate) struct Picker {value:Option<String>,error:Option<String>}
+
+fn path_controls(ui: &mut egui::Ui, value: &mut String, labels: [&str; 3]) -> [bool; 3] {
+    // Reserve the actual translated buttons and gaps. An oversized row widens
+    // the parent scroll area, including all subsequent component cards.
+    let mut measure = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("measure_path_actions")
+            .layout(egui::Layout::left_to_right(egui::Align::Center))
+            .sizing_pass()
+            .invisible(),
+    );
+    for label in labels {
+        let _ = measure.button(label);
+    }
+    let width = ui.available_width();
+    let remaining = (width - measure.min_size().x - ui.spacing().item_spacing.x).floor();
+    let input_width = if remaining >= 80.0 { remaining } else { width };
+    ui.horizontal_wrapped(|ui| {
+        ui.add(egui::TextEdit::singleline(value).desired_width(input_width));
+        labels.map(|label| ui.button(label).clicked())
+    }).inner
+}
+
 impl Picker {
     pub(crate) fn show(&mut self,ui:&mut egui::Ui,key:&str,label:&str)->bool {
         if self.value.is_none(){match read(){Ok(values)=>self.value=Some(values.get(key).map(|p|p.to_string_lossy().into_owned()).unwrap_or_default()),Err(e)=>{self.value=Some(String::new());self.error=Some(e);}}}
         let mut changed=false;let mut commit=false;let mut clear=false;
         ui.push_id(key,|ui|{
             ui.label(label);
-            ui.horizontal(|ui|{
-                ui.add(egui::TextEdit::singleline(self.value.as_mut().unwrap()).desired_width((ui.available_width()-180.).max(80.)));
-                if ui.button(tr("选择文件")).clicked(){
-                    let extension=if key=="pdfium" {"dll"}else{"exe"};
-                    if let Some(path)=rfd::FileDialog::new().add_filter(label,&[extension]).pick_file(){self.value=Some(path.to_string_lossy().into_owned());commit=true;}
-                }
-                commit|=ui.button(tr("保存")).clicked();clear=ui.button(tr("恢复自动")).clicked();
-            });
+            let [choose, save_path, reset] = path_controls(
+                ui, self.value.as_mut().unwrap(), [tr("选择文件"), tr("保存"), tr("恢复自动")],
+            );
+            if choose {
+                let extension=if key=="pdfium" {"dll"}else{"exe"};
+                if let Some(path)=rfd::FileDialog::new().add_filter(label,&[extension]).pick_file(){self.value=Some(path.to_string_lossy().into_owned());commit=true;}
+            }
+            commit |= save_path;
+            clear = reset;
         });
         if commit||clear {
             let path=if clear||self.value.as_deref()==Some(""){None}else{Some(PathBuf::from(self.value.as_deref().unwrap()))};
@@ -79,5 +103,55 @@ impl Picker {
         }
         if let Some(error)=&self.error{ui.colored_label(ui.visuals().error_fg_color,error);}
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::third_party::{component_card, install_progress::Shared};
+
+    #[test]
+    fn path_rows_keep_following_cards_inside_the_scroll_area() {
+        let ctx = egui::Context::default();
+        let progress = Shared::default();
+        progress.phase(2);
+        progress.bytes(1_792_645_120, 3_406_736_596);
+        progress.log(format!("https://example.org/resolve/{}/windows/model.zip", "a".repeat(40)));
+        for (width, labels) in [
+            (524.0, ["选择文件", "保存", "恢复自动"]),
+            (524.0, ["Choose file", "Save", "Use automatic detection"]),
+            (260.0, ["Datei wählen", "Speichern", "Automatisch erkennen"]),
+        ] {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.set_width(width);
+                // Exercise wide actions even on test machines without CJK fonts.
+                ui.spacing_mut().button_padding.x = 18.0;
+                egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+                    let available = ui.available_width();
+                    let mut card_width = 0.0;
+                    component_card(ui, "ffmpeg", |ui| {
+                        card_width = ui.available_width();
+                        for key in ["ffmpeg", "ffprobe"] {
+                            ui.push_id(key, |ui| {
+                                let mut path = format!("C:/{}{key}.exe", "long_path/".repeat(20));
+                                path_controls(ui, &mut path, labels);
+                            });
+                            assert!(ui.available_width() <= card_width + 0.5);
+                        }
+                    });
+                    component_card(ui, "subtitle-ai", |ui| {
+                        let toggle = crate::theme::toggle_switch(ui, "GPU", &mut true);
+                        assert!(toggle.rect.width() <= card_width + 0.5);
+                    });
+                    component_card(ui, "qwen3-tts", |ui| {
+                        progress.show_for(ui, "Qwen3-TTS 1.7B");
+                        assert!((ui.min_size().x - card_width).abs() <= 0.5);
+                    });
+                    assert!(ui.min_size().x <= available + 0.5);
+                });
+            });
+            output.textures_delta.clear();
+        }
     }
 }

@@ -186,7 +186,7 @@ fn show_on(ui: &mut egui::Ui, name: &str, rgba: [f64; 4], drawing: bool, size: O
                     ui.small(crate::localization::tr("之前"));
                     if ui.add(egui::Button::new(egui::RichText::new(crate::localization::tr("恢复原始颜色")).small())).clicked() { state.rgba = state.original; state.hue = state.original_hue; }
                 });
-                palette(ui, &mut state.rgba, &mut state.hue);
+                palette(ui, &mut state.rgba, &mut state.hue, 220.0);
                 egui::ComboBox::from_id_salt("color_units")
                     .selected_text(["RGB 0–1", "RGB 0–255", "HSV"][state.mode as usize])
                     .show_ui(ui, |ui| {
@@ -304,11 +304,11 @@ fn gradient(ui: &egui::Ui, rect: Rect, colors: [Color32; 4]) {
     ui.painter().add(egui::Shape::mesh(mesh));
 }
 
-fn palette(ui: &mut egui::Ui, rgba: &mut [f64; 4], hue: &mut f32) {
+pub(crate) fn palette(ui: &mut egui::Ui, rgba: &mut [f64; 4], hue: &mut f32, side: f32) {
     let mut hsv = picker_hsv(*rgba, hue);
     let hue_rgb = egui::ecolor::Hsva { h: hsv.h, s: 1.0, v: 1.0, a: 1.0 }.to_rgba_unmultiplied();
     let hue_color = rgb_color(hue_rgb.map(f64::from));
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(220.0, 220.0), Sense::click_and_drag());
+    let (rect, response) = ui.allocate_exact_size(egui::Vec2::splat(side), Sense::click_and_drag());
     // Layer saturation then transparent-to-black value, for a bilinear SV field.
     gradient(ui, rect, [Color32::WHITE, hue_color, hue_color, Color32::WHITE]);
     gradient(ui, rect, [Color32::TRANSPARENT, Color32::TRANSPARENT, Color32::BLACK, Color32::BLACK]);
@@ -320,7 +320,7 @@ fn palette(ui: &mut egui::Ui, rgba: &mut [f64; 4], hue: &mut f32) {
     let marker = egui::pos2(rect.left() + hsv.s * rect.width(), rect.top() + (1.0 - hsv.v) * rect.height());
     ui.painter().circle_stroke(marker, 5.0, Stroke::new(2.0_f32, Color32::BLACK));
     ui.painter().circle_stroke(marker, 3.0, Stroke::new(1.0_f32, Color32::WHITE));
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(220.0, 16.0), Sense::click_and_drag());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(side, 16.0), Sense::click_and_drag());
     let colors = [Color32::RED, Color32::YELLOW, Color32::GREEN, Color32::CYAN, Color32::BLUE, Color32::MAGENTA, Color32::RED];
     for i in 0..6 {
         let segment = Rect::from_min_max(egui::pos2(rect.left() + rect.width() * i as f32 / 6.0, rect.top()),

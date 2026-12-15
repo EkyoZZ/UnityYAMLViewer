@@ -1,19 +1,6 @@
 //! JSON CMS collection APIs and compatible entries in a sites JSON document.
 use super::*;
-use std::{io::Read, sync::OnceLock, time::Duration};
-fn client() -> Result<&'static reqwest::blocking::Client, String> {
-    static CLIENT: OnceLock<Result<reqwest::blocking::Client, String>> = OnceLock::new();
-    CLIENT
-        .get_or_init(|| {
-            reqwest::blocking::Client::builder()
-                .connect_timeout(Duration::from_secs(5))
-                .user_agent("UnityYAMLViewer/CMS")
-                .build()
-                .map_err(|e| e.to_string())
-        })
-        .as_ref()
-        .map_err(Clone::clone)
-}
+use std::{io::Read, time::Duration};
 fn encode(value: &str) -> String {
     value
         .bytes()
@@ -78,34 +65,45 @@ fn parse(bytes: &[u8]) -> Result<Value, String> {
 }
 fn get<K: AsRef<str>>(
     api: &str,
+    route: &str,
     params: &[(K, String)],
     headers: &Value,
     seconds: u64,
 ) -> Result<Value, String> {
-    let mut request = client()?
-        .get(url(api, params)?)
-        .timeout(Duration::from_secs(seconds.max(1)));
-    if let Some(headers) = headers.as_object() {
-        for (name, value) in headers {
-            if let Some(value) = value.as_str() {
-                request = request.header(name, value);
+    use super::runtime::diagnostics::{Trace, cause, diagnostic};
+    let trace = Trace::new("cms", route, api, seconds);
+    let target = url(api, params).inspect_err(|_| diagnostic(format!("{trace} stage=invalid_url")))?;
+    let response = super::runtime::http_pool::CMS
+        .send(|client| {
+            let mut request = client
+                .get(target)
+                .timeout(Duration::from_secs(seconds.max(1)));
+            if let Some(headers) = headers.as_object() {
+                for (name, value) in headers {
+                    if let Some(value) = value.as_str() {
+                        request = request.header(name, value);
+                    }
+                }
             }
-        }
-    }
-    let response = request
-        .send()
-        .map_err(|e| e.to_string())?
-        .error_for_status()
-        .map_err(|e| e.to_string())?;
+            request
+        })
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(|error| {
+            diagnostic(format!("{trace} stage=send{}", cause(&error)));
+            error.without_url().to_string()
+        })?;
+    let status = response.status().as_u16();
     let mut bytes = Vec::new();
     response
         .take(8 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)
+        .inspect_err(|e| diagnostic(format!("{trace} stage=read http={status} bytes={}{}",bytes.len(),cause(e))))
         .map_err(|e| e.to_string())?;
     if bytes.len() > 8 * 1024 * 1024 {
+        diagnostic(format!("{trace} stage=body_too_large http={status}"));
         return Err(tr("响应文件过大").into());
     }
-    parse(&bytes)
+    parse(&bytes).inspect_err(|_| diagnostic(format!("{trace} stage=decode http={status} bytes={}",bytes.len())))
 }
 pub(super) fn request(
     site: &Site,
@@ -197,7 +195,7 @@ pub(super) fn request(
         }
     }
     let started = std::time::Instant::now();
-    let mut value = get(&site.api, &params, &site.ext["headers"], seconds)?;
+    let mut value = get(&site.api, route, &params, &site.ext["headers"], seconds)?;
     if route == "home" {
         // ac=list often omits posters and episode URLs. Keep its classes but
         // fetch the detailed first page for actual cards and multi-line playback.
@@ -334,7 +332,7 @@ pub(super) fn load(
         } else {
             Vec::new()
         };
-        get(&source.source, &params, &Value::Null, 12)?
+        get(&source.source, "subscription", &params, &Value::Null, 12)?
     };
     let (sites, skipped) = from_config(source, &value)?;
     Ok((

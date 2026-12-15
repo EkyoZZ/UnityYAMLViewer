@@ -29,7 +29,31 @@ fn words(value: &Value) -> Vec<String> {
         })
         .unwrap_or_default()
 }
-pub(super) fn history_ui(ui:&mut egui::Ui,history:&[String])->(Option<String>,bool,Option<usize>){
+pub(crate) fn history_popup(ui: &mut egui::Ui, input: &egui::Response, history: &[String]) -> (Option<String>, bool, Option<usize>) {
+    let id = input.id.with("search_history_popup");
+    if input.gained_focus() || input.changed() || input.clicked() {
+        egui::Popup::open_id(ui.ctx(), id);
+    }
+    crate::egui_compat::popup_above_or_below_widget(
+        ui, id, input, crate::egui_compat::AboveOrBelow::Below,
+        egui::PopupCloseBehavior::CloseOnClickOutside, |ui| {
+            ui.set_width(input.rect.width().max(240.0));
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                egui::ScrollArea::vertical().max_height(200.0)
+                    .show(ui, |ui| history_ui(ui, history)).inner
+            }).inner
+        }
+    ).unwrap_or_default()
+}
+fn history_caption(word: &str) -> String {
+    const LIMIT: usize = 16;
+    match word.char_indices().nth(LIMIT) {
+        Some((end, _)) => format!("{}…", &word[..end]),
+        None => word.to_owned(),
+    }
+}
+
+pub(crate) fn history_ui(ui:&mut egui::Ui,history:&[String])->(Option<String>,bool,Option<usize>){
     let mut chosen=None;let mut clear_history=false;let mut remove_history=None;
                 ui.horizontal(|ui| {
                     ui.strong(tr("搜索历史"));
@@ -38,17 +62,26 @@ pub(super) fn history_ui(ui:&mut egui::Ui,history:&[String])->(Option<String>,bo
                 if history.is_empty() {
                     ui.weak(tr("暂无搜索记录"));
                 } else {
+                    let max_history_width = ui.available_width().max(1.0);
                     ui.horizontal_wrapped(|ui| {
                         for (index, word) in history.iter().enumerate() {
                             let font = egui::TextStyle::Button.resolve(ui.style());
-                            let text_width = ui.painter().layout_no_wrap(word.clone(), font, ui.visuals().text_color()).size().x;
-                            let width = (text_width + 28.0).min(ui.available_width().max(80.0));
+                            let caption = history_caption(word);
+                            let text_width = ui.painter().layout_no_wrap(caption.clone(), font, ui.visuals().text_color()).size().x;
+                            let button_width = text_width.ceil() + ui.spacing().button_padding.x * 2.0 + 2.0;
+                            let width = (button_width + 18.0).min(max_history_width);
                             ui.allocate_ui_with_layout(
                                 egui::vec2(width, ui.spacing().interact_size.y),
                                 egui::Layout::left_to_right(egui::Align::Center),
                                 |ui| {
                                     ui.spacing_mut().item_spacing.x = 2.0;
-                                    if ui.add_sized([(width-18.0).max(1.0),ui.spacing().interact_size.y],egui::Button::new(word).truncate()).on_hover_text(word).clicked() {
+                                    let button = egui::Button::new(caption);
+                                    let response = if button_width + 18.0 <= max_history_width {
+                                        ui.add(button.wrap_mode(egui::TextWrapMode::Extend))
+                                    } else {
+                                        ui.add_sized([(width-18.0).max(1.0),ui.spacing().interact_size.y],button.wrap_mode(egui::TextWrapMode::Wrap))
+                                    };
+                                    if response.on_hover_text(word).clicked() {
                                         chosen = Some(word.clone());
                                     }
                                     let remove=ui.add_sized([16.0,16.0],egui::Button::new("").frame(false));
@@ -183,6 +216,13 @@ impl Suggestions {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn history_caption_only_shortens_after_sixteen_characters() {
+        for word in ["剑来", "君九龄", "第九特区", "一二三四五六七八九十甲乙丙丁戊己"] {
+            assert_eq!(super::history_caption(word), word);
+        }
+        assert_eq!(super::history_caption("一二三四五六七八九十甲乙丙丁戊己庚"), "一二三四五六七八九十甲乙丙丁戊己…");
+    }
     use super::*;
     #[test]
     fn failed_recommendations_can_retry_without_discarding_known_source_data(){

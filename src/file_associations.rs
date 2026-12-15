@@ -14,7 +14,7 @@ pub const FORMAT_GROUPS: &[(&str, &str)] = &[
     ("视频", ".mp4 .m4v .mkv .webm .mov .avi .wmv .flv .mpeg .mpg .ts .mts .m2ts .3gp"),
     ("文本 / 代码", ".cs .txt .md .json .xml .shader .hlsl .cginc .compute .glsl .uxml .uss .asmdef .asmref .meta .csv .tsv .psv .log .ini .toml .js .ts .lua .py .pyw .c .cpp .h .hpp .rs .java .html .css .sh .ps1 .bat .cmd"),
     ("播放列表", ".m3u8 .m3u"),
-    ("编辑工程", ".uyap .uyvp .uytile .uyatlas .utv .utvbox"),
+    ("编辑工程", ".uyap .uyvp .uytile .uyatlas .utv .utvbox .uybk"),
 ];
 
 fn extensions(group: usize) -> Vec<String> {
@@ -328,6 +328,8 @@ fn register_file_types() -> Result<(), String> {
     icon.push(&exe);
     icon.push("\",-2"); // Explicit resource ID, independent of icon order.
     let mut tvbox_icon=std::ffi::OsString::from("\"");tvbox_icon.push(&exe);tvbox_icon.push("\",-3");
+    let mut reading_icon = std::ffi::OsString::from("\"");
+    reading_icon.push(&exe); reading_icon.push("\",-4");
     let mut command = std::ffi::OsString::from("\"");
     command.push(&exe);
     command.push("\" \"%1\"");
@@ -354,7 +356,7 @@ fn register_file_types() -> Result<(), String> {
     for ext in all {
         set(&format!("Software\\Classes\\{ext}\\OpenWithProgids"), "UnityYAMLViewer.File", "".as_ref())?;
         set(&format!("{app}\\SupportedTypes"), &ext, "".as_ref())?;
-        let id=match ext.as_str(){".utv"|".utvbox"=>"UnityYAMLViewer.TVBoxProject",".uyap"=>"UnityYAMLViewer.AudioProject",".uyvp"=>"UnityYAMLViewer.VideoProject",_=>"UnityYAMLViewer.File"};
+        let id=match ext.as_str(){".uybk"=>"UnityYAMLViewer.ReadingProject",".utv"|".utvbox"=>"UnityYAMLViewer.TVBoxProject",".uyap"=>"UnityYAMLViewer.AudioProject",".uyvp"=>"UnityYAMLViewer.VideoProject",_=>"UnityYAMLViewer.File"};
         set(&format!("{capabilities}\\FileAssociations"),&ext,id.as_ref())?;
     }
     for (ext, id, description) in [
@@ -362,15 +364,16 @@ fn register_file_types() -> Result<(), String> {
         (".uyvp", "UnityYAMLViewer.VideoProject", "Unity YAML Viewer Video Project"),
         (".utv", "UnityYAMLViewer.TVBoxProject", "TvBox Project"),
         (".utvbox", "UnityYAMLViewer.TVBoxProject", "TvBox Project"),
+        (".uybk", "UnityYAMLViewer.ReadingProject", "Reading Project"),
     ] {
         let class = format!("Software\\Classes\\{id}");
         set(&class, "", description.as_ref())?;
         set(&format!("{class}\\Application"), "ApplicationName", "Unity YAML Viewer".as_ref())?;
-        set(&format!("{class}\\DefaultIcon"), "", if matches!(ext,".utv"|".utvbox"){&tvbox_icon}else{&icon})?;
+        set(&format!("{class}\\DefaultIcon"), "", if ext == ".uybk" { &reading_icon } else if matches!(ext,".utv"|".utvbox"){&tvbox_icon}else{&icon})?;
         set(&format!("{class}\\shell\\open\\command"), "", &command)?;
         set(&format!("Software\\Classes\\{ext}\\OpenWithProgids"), id, "".as_ref())?;
         let association=query(ext,Some(&exe));
-        if matches!(association, Association::Unset)||matches!(ext,".utv"|".utvbox")&&matches!(association,Association::App{is_current:true,..}) {
+        if matches!(association, Association::Unset)||matches!(ext,".utv"|".utvbox"|".uybk")&&matches!(association,Association::App{is_current:true,..}) {
             set(&format!("Software\\Classes\\{ext}"), "", id.as_ref())?;
         }
     }

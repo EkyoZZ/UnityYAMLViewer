@@ -18,14 +18,16 @@ mod aggregate;
 mod catalog_cache;
 mod duplicates;
 mod episodes;
-mod runtime;
+pub(crate) mod runtime;
 mod posters;
 mod subscriptions;
 mod cms;
 mod parser;
 mod settings;
-use posters::Posters;
+pub(crate) use posters::Posters;
 mod search;
+pub(crate) use search::history_ui as search_history_ui;
+pub(crate) use search::history_popup as search_history_popup;
 mod stations;
 pub(crate) use episodes::Player as EpisodePlayer;
 
@@ -81,6 +83,14 @@ struct Document {
     #[serde(default)] recommendation_source:String,
     #[serde(default="enabled_by_default")]
     auto_switch_lines:bool,
+    #[serde(default="default_batch_threads")]
+    batch_threads:usize,
+    #[serde(default="enabled_by_default")]
+    auto_refresh:bool,
+    #[serde(default="default_refresh_hours")]
+    refresh_hours:u32,
+    #[serde(default,skip_serializing_if="HashMap::is_empty")]
+    subscription_times:HashMap<String,u64>,
     #[serde(default)]
     last_browse: Option<BrowseState>,
     #[serde(default)]
@@ -111,6 +121,8 @@ impl Default for Document {
             search_history: Vec::new(),
             recommendation_source:String::new(),
             auto_switch_lines:true,
+            batch_threads:default_batch_threads(),
+            auto_refresh:true,refresh_hours:default_refresh_hours(),subscription_times:HashMap::new(),
             last_browse: None,
             favorites: Vec::new(),
             library_section:2,
@@ -122,6 +134,8 @@ impl Default for Document {
 }
 fn history_section()->u8{2}
 fn enabled_by_default()->bool{true}
+fn default_refresh_hours()->u32{24}
+fn default_batch_threads()->usize{4}
 fn first_page() -> u32 {
     1
 }
@@ -193,8 +207,8 @@ struct Site {
     parsing: Value,
 }
 impl Site {
-    fn initialize(&self,seconds:u64)->Result<(),String>{if self.kind==SiteKind::Cms{Ok(())}else{runtime::initialize_timeout(&self.api,&self.ext,seconds)}}
-    fn request(&self,route:&str,body:&Value,seconds:u64)->Result<Value,String>{if self.kind==SiteKind::Cms{cms::request(self,route,body,seconds)}else{runtime::request_timeout(&self.api,route,body,seconds)}}
+    fn initialize(&self,seconds:u64)->Result<(),String>{if self.kind==SiteKind::Cms{Ok(())}else{runtime::initialize(self,seconds)}}
+    fn request(&self,route:&str,body:&Value,seconds:u64)->Result<Value,String>{if self.kind==SiteKind::Cms{cms::request(self,route,body,seconds)}else{runtime::request(self,route,body,seconds)}}
 }
 #[cfg(test)]
 fn sites(config:&Value,base:&str)->Result<Vec<Site>,String>{parse_sites(config,base,false)}
@@ -340,11 +354,11 @@ pub fn create() -> Option<PathBuf> {
 }
 
 enum Event {
-    Started(subscriptions::Loaded, Result<Value,String>, BrowseState),
+    Started(subscriptions::Loaded, BrowseState),
+    InitialContent(Result<Value,String>, BrowseState, String),
     Content(Value, BrowseState),
     More(Value, BrowseState),
     Detail(String,Value),
-    Installed,
 }
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct BrowseState {
@@ -666,8 +680,8 @@ fn apply_favorite(doc: &mut Document, change: Option<&(SavedMovie, bool)>) {
         doc.favorites.truncate(1000);
     }
 }
-enum DetailAction {Play,Favorite(bool),Search}
-fn detail_action(ui:&mut egui::Ui,label:&str,action:DetailAction)->egui::Response{
+pub(crate) enum DetailAction {Play,Favorite(bool),Search}
+pub(crate) fn detail_action(ui:&mut egui::Ui,label:&str,action:DetailAction)->egui::Response{
     let primary=matches!(action,DetailAction::Play);
     let font=egui::TextStyle::Button.resolve(ui.style());
     let text=ui.painter().layout_no_wrap(label.to_owned(),font,egui::Color32::WHITE);
@@ -684,7 +698,10 @@ fn detail_action(ui:&mut egui::Ui,label:&str,action:DetailAction)->egui::Respons
     ui.painter().galley(egui::pos2(response.rect.left()+32.0,response.rect.center().y-text.mesh_bounds.center().y),text,color);
     response
 }
-fn description_ui(ui:&mut egui::Ui,text:&str,expanded:&mut bool){
+pub(crate) fn description_ui(ui:&mut egui::Ui,text:&str,expanded:&mut bool){
+    description_with_toggle(ui, text, expanded, egui::RichText::new);
+}
+pub(crate) fn description_with_toggle(ui:&mut egui::Ui,text:&str,expanded:&mut bool,style:impl FnOnce(&'static str)->egui::RichText){
     if text.trim().is_empty(){return;}
     let font=egui::TextStyle::Body.resolve(ui.style());let color=ui.visuals().text_color();
     let label=tr(if *expanded{"收起"}else{"展开"});
@@ -699,7 +716,7 @@ fn description_ui(ui:&mut egui::Ui,text:&str,expanded:&mut bool){
     if let Some(row)=galley.rows.last(){
         let center=rect.min+egui::vec2(row.rect().right()+gap+button_width/2.0,row.rect().center().y+2.0);
         let button=egui::Rect::from_center_size(center,egui::vec2(button_width,ui.spacing().interact_size.y));
-        if ui.put(button,egui::Button::new(label).frame(false)).clicked(){*expanded=!*expanded;}
+        if ui.put(button,egui::Button::new(style(label)).frame(false)).clicked(){*expanded=!*expanded;}
     }
     ui.painter().galley(rect.min+egui::vec2(0.0,2.0),galley,color);
 }
@@ -854,10 +871,10 @@ struct Project {
     all_sites:Vec<Site>,
     subscription_status:HashMap<String,String>,
     settings_reload:Option<std::time::Instant>,
+    refresh_attempts:HashMap<String,u64>,
     settings_filter:String,
     recommendation_reload:bool,
     node: Option<PathBuf>,
-    node_download: Option<Arc<runtime::NodeDownload>>,
     page: u32,
     pages: u32,
     catalog_end_confirmed: bool,
@@ -937,10 +954,10 @@ impl Project {
             title_editing: false,
             title_focus: false,
             title_input: String::new(),
+            refresh_attempts:HashMap::new(),
             services:HashMap::new(),all_sites:Vec::new(),subscription_status:HashMap::new(),settings_reload:None,settings_filter:String::new(),recommendation_reload:false,
             duplicates: Default::default(),
             node: runtime::node_path(),
-            node_download: None,
             page,
             pages: 1,
             catalog_end_confirmed: false,
@@ -997,7 +1014,7 @@ impl Project {
         let source_site=self.sites.iter().find(|site|site.key==self.shown.site);
         Some(catalog_cache::Snapshot {
             source:source_site.map(|site|site.source_url.clone()).filter(|source|!source.is_empty()).unwrap_or_else(||self.doc.source.clone()),
-            base:source_site.and_then(|site|site.lease.clone()).or_else(||self.service.clone()).map(|service|service._inner.base.clone()).unwrap_or_default(),
+            base:source_site.and_then(|site|site.lease.clone()).or_else(||self.service.clone()).map(|service|service._inner.base()).unwrap_or_default(),
             state: self.shown.clone(),
             classes: self.classes.clone(),
             filter_definitions: self.filter_definitions.clone(),
@@ -1016,7 +1033,7 @@ impl Project {
         self.duplicates.invalidate(true);
         self.repeated_pages.clear();
         if let Some(service)=self.sites.iter().find(|site|site.key==snapshot.state.site).and_then(|site|site.lease.as_ref()).or(self.service.as_ref()){
-            snapshot.rebase(&service._inner.base);
+            snapshot.rebase(&service._inner.base());
         }
         self.apply_state(&snapshot.state);
         self.filter_definitions = snapshot.filter_definitions.clone();
@@ -1047,7 +1064,7 @@ impl Project {
         self.refreshing_cache = false;
         if let Some(previous) = self.navigation_return.take() {
             self.restore_catalog(previous);
-        } else {
+        } else if self.shown.site == self.doc.site || self.sites.iter().any(|s|s.key == self.shown.site) {
             self.apply_state(&self.shown.clone());
         }
         self.notice = "已停止加载".into();
@@ -1093,11 +1110,7 @@ impl Project {
         self.pending = Some(Pending {
             rx,
             cancel: cancel.clone(),
-            deadline: if kind == "正在检查订阅更新…" {
-                Some(std::time::Instant::now() + std::time::Duration::from_secs(60))
-            } else {
-                None
-            },
+            deadline: None,
             kind,
             started: std::time::Instant::now(),
         });
@@ -1107,7 +1120,7 @@ impl Project {
         });
     }
     fn start(&mut self, ctx: &egui::Context, path: &Path) {
-        self.start_subscriptions(ctx,path,None);
+        self.load_subscriptions(ctx,path,None,true);
     }
     fn state(&self) -> BrowseState {
         BrowseState {
@@ -1133,41 +1146,114 @@ impl Project {
         self.extend = state.extend.clone();
     }
     fn start_subscriptions(&mut self,ctx:&egui::Context,path:&Path,refresh:Option<String>){
+        let now=subscriptions::now();
+        for source in &self.doc.subscriptions {
+            if source.enabled && refresh.as_ref().is_none_or(|id| id==&source.id) {
+                self.refresh_attempts.insert(source.id.clone(),now);
+            }
+        }
+        self.load_subscriptions(ctx, path, refresh, false);
+    }
+    fn load_subscriptions(&mut self,ctx:&egui::Context,path:&Path,refresh:Option<String>,cache_first:bool){
         self.settings_reload=None;
         if !self.doc.subscriptions.iter().any(|source|source.enabled&&!source.source.is_empty()){
             self.pending=None;self.more=None;self.aggregate.close();self.sites.clear();self.all_sites.clear();self.services.clear();self.service=None;self.list.clear();self.status_error.clear();self.error.clear();
             if self.doc.subscriptions.is_empty(){self.editing=true;self.section=3;}return;
         }
-        let needs_node=self.doc.subscriptions.iter().any(|source|source.enabled&&source.kind!="cms"&&!source.source.is_empty());
+        let needs_node=self.doc.subscriptions.iter().any(|source|source.enabled&&source.kind!="cms"
+            && !source.source.is_empty() && refresh.as_ref().is_none_or(|id| id == &source.id));
         if needs_node&&self.node.is_none(){self.editing=true;self.section=3;self.error=tr("请先下载或选择 Node.js 组件").into();return;}
         let node=self.node.clone().unwrap_or_default();
         self.remember_catalog();
+        self.more = None;
+        self.posters.retry_failed();
+        let refresh = refresh.map(|id| subscriptions::Refresh {
+            id, all: self.all_sites.clone(), status: self.subscription_status.clone(),
+        });
         let doc=self.doc.clone();let existing=self.services.clone();let path=path.to_owned();let mut state=self.state();
         let (progress,phases)=mpsc::channel();
-        let count=doc.subscriptions.iter().filter(|source|source.enabled).count();
-        self.job(ctx,"正在检查订阅更新…",move|cancel|{
+        let count=if refresh.is_some(){1}else{doc.subscriptions.iter().filter(|source|source.enabled).count()};
+        self.job(ctx,if cache_first{"正在恢复订阅缓存…"}else{"正在检查订阅更新…"},move|cancel|{
+            runtime::http_pool::reset();
             let report=|stage:&str|{let _=progress.send(stage.to_owned());};
-            let loaded=subscriptions::load(&doc,&existing,refresh.as_deref(),&path,&node,&cancel,&report)?;
-            let mut value=Ok(json!({"list":[]}));
+            let started = std::time::Instant::now();
+            let result=subscriptions::load(&doc,&existing,refresh.as_ref(),cache_first,&path,&node,&cancel,&report);
+            if !cancel.load(Ordering::Relaxed) && (refresh.is_some() || !result.as_ref().is_ok_and(|loaded| loaded.warnings.is_empty())) {
+                let outcome = match &result {
+                    Err(_) => "failed",
+                    Ok(loaded) if !loaded.warnings.is_empty() => "warning",
+                    Ok(_) => "loaded",
+                };
+                runtime::diagnostics::diagnostic(format!("stage=subscriptions targeted={} cache_first={cache_first} outcome={outcome} elapsed_ms={}",refresh.is_some(),started.elapsed().as_millis()));
+            }
+            let loaded = result?;
             if !loaded.sites.is_empty(){
                 let selected=loaded.sites.iter().position(|site|site.key==state.site).unwrap_or(0);
                 let site=&loaded.sites[selected];
                 if state.site!=site.key{state.site=site.key.clone();state.category.clear();state.extend.clear();state.page=1;state.search=false;}
-                report("正在加载站点内容…");
-                let home=homepage(site,&loaded.sites,&state,true,&doc.recommendation_source);
-                match home {
-                    Ok(home)=>{
-                        value=if !state.category.is_empty()&&!state.search{
-                            fetch_content(site,&state,false,false).map(|mut page|{page["class"]=home["class"].clone();page["filters"]=merged_filter_metadata(&page,&home,&state.category);page})
-                        }else{Ok(home)};
-                    }
-                    Err(error)=>{value=Err(error);}
-                }
             }else{state.site.clear();state.category.clear();state.page=1;state.search=false;}
-            Ok(Event::Started(loaded,value,state))
+            Ok(Event::Started(loaded,state))
         });
-        if let Some(pending)=&mut self.pending{pending.deadline=Some(std::time::Instant::now()+std::time::Duration::from_secs((count.div_ceil(3).max(1)*60) as u64));}
+        // Per batch: online start (45s), verified cache (15s), /config (10s),
+        // plus process overhead. Homepage and category have separate budgets.
+        if let Some(pending)=&mut self.pending{pending.deadline=Some(std::time::Instant::now()+std::time::Duration::from_secs((count.div_ceil(3).max(1)*75) as u64));}
         self.progress=Some(phases);
+    }
+
+    fn accept_subscriptions(&mut self, ctx: &egui::Context, path: &Path, loaded: subscriptions::Loaded, state: BrowseState) {
+        self.aggregate.close();
+        self.suggestions.reset();
+        self.duplicates.invalidate(true);
+        self.doc.site_cache.extend(loaded.snapshots);
+        self.doc.subscription_times.extend(loaded.times);
+        subscriptions::prune_times(&mut self.doc);
+        self.services = loaded.services;
+        self.all_sites = loaded.all;
+        self.sites = loaded.sites;
+        self.subscription_status = loaded.status;
+        self.initialized.clear();
+        self.apply_state(&state);
+        let selected = self.selected();
+        self.service = selected.as_ref().and_then(|site| site.lease.clone()).or_else(|| self.services.values().next().cloned());
+        if let Some(service) = &self.service { self.doc.resolved = service._inner.resolved.clone(); }
+        if self.browse_return.as_ref().is_some_and(|previous|!self.sites.iter().any(|site|site.key==previous.site)){
+            self.browse_return = Some(state.clone());
+        }
+        let warnings = loaded.warnings.join("\n");
+        self.persist(path);
+        let Some(site) = selected else {
+            self.subscription_notice(warnings);
+            self.list.clear();
+            self.catalog_pages.clear();
+            self.classes.clear();
+            return;
+        };
+        if state.search && !state.query.is_empty() {
+            self.subscription_notice(warnings);
+            self.aggregate.start(ctx, state.query, &self.sites, &self.doc.site, self.service.clone());
+            return;
+        }
+        // Commit the service before doing any upstream I/O. Stopping a slow
+        // homepage, switching tabs or failing a category cannot roll it back.
+        let sites = self.sites.clone();
+        let preference = self.doc.recommendation_source.clone();
+        self.job(ctx, "正在加载站点内容…", move |cancel| {
+            let value = homepage(&site, &sites, &state, true, &preference).and_then(|home| {
+                if state.category.is_empty() || state.search { return Ok(home); }
+                if cancel.load(Ordering::Relaxed) { return Err("Cancelled".into()); }
+                fetch_content(&site, &state, false, false).map(|mut page| {
+                    page["class"] = home["class"].clone();
+                    page["filters"] = merged_filter_metadata(&page, &home, &state.category);
+                    page
+                })
+            });
+            Ok(Event::InitialContent(value, state, warnings))
+        });
+    }
+
+    fn subscription_notice(&mut self, warnings: String) {
+        self.status_error = warnings;
+        self.notice = if self.status_error.is_empty() { "订阅已加载" } else { "部分订阅更新失败" }.into();
     }
     fn selected(&self) -> Option<Site> {
         self.sites.iter().find(|s| s.key == self.doc.site).cloned()
@@ -1531,7 +1617,10 @@ impl Project {
                 let updating = self
                     .pending
                     .as_ref()
-                    .is_some_and(|job| job.kind == "正在检查订阅更新…");
+                    .is_some_and(|job| matches!(job.kind,"正在检查订阅更新…"|"正在恢复订阅缓存…"));
+                if let Some(job) = self.pending.as_ref() {
+                    runtime::diagnostics::diagnostic(format!("stage=task_timeout subscription={updating} elapsed_ms={}", job.started.elapsed().as_millis()));
+                }
                 self.pending = None;
                 self.progress = None;
                 self.phase_started = None;
@@ -1548,7 +1637,7 @@ impl Project {
         let updating = self
             .pending
             .as_ref()
-            .is_some_and(|job| job.kind == "正在检查订阅更新…");
+            .is_some_and(|job| matches!(job.kind,"正在检查订阅更新…"|"正在恢复订阅缓存…"));
         self.pending = None;
         self.progress = None;
         self.phase_started = None;
@@ -1567,29 +1656,13 @@ impl Project {
                 self.refreshing_cache = false;
                 self.navigation_return = None;
             }
-            Ok(Event::Installed) => {
-                self.node = runtime::node_path();
-                self.start(ui.ctx(), path);
-            }
-            Ok(Event::Started(loaded,value,state))=>{
-                if state.site != self.doc.site {
-                    self.filter_definitions = Value::Null;
-                    self.filter_panel_open = false;
-                }
-                self.aggregate.close();
-                self.suggestions.reset();
-                self.doc.site_cache.extend(loaded.snapshots);
-                self.status_error=loaded.warnings.join("\n");self.notice=if self.status_error.is_empty(){"订阅已更新"}else{"部分订阅更新失败"}.into();
-                self.services=loaded.services;self.all_sites=loaded.all;self.sites=loaded.sites;self.subscription_status=loaded.status;
-                self.service=self.selected().and_then(|site|site.lease).or_else(||self.services.values().next().cloned());
-                if let Some(service)=&self.service{self.doc.resolved=service._inner.resolved.clone();}
-                self.initialized.clear();
-                if self.browse_return.as_ref().is_some_and(|previous|!self.sites.iter().any(|site|site.key==previous.site)){self.browse_return=Some(state.clone());}
+            Ok(Event::Started(loaded,state))=>self.accept_subscriptions(ui.ctx(),path,loaded,state),
+            Ok(Event::InitialContent(value,state,warnings))=>{
+                self.subscription_notice(warnings);
                 match value {
                     Ok(value)=>{
                         self.apply_state(&state);
                         if let Err(error)=self.commit_content(&value,path){self.error=error;}
-                        else if self.search&&!self.query.is_empty(){self.aggregate.start(ui.ctx(),self.query.clone(),&self.sites,&self.doc.site,self.service.clone());}
                     }
                     Err(error)=>{
                         self.notice="更新失败".into();self.status_error=error;
@@ -1653,8 +1726,12 @@ impl Project {
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
         self.posters.poll(ui.ctx());
+        let node = crate::node_component::path();
+        let node_ready = self.node.is_none() && node.is_some();
+        self.node = node;
+        if node_ready && self.started && self.pending.is_none() { self.start(ui.ctx(), path); }
         if let Some(deadline)=self.settings_reload{
-            if std::time::Instant::now()>=deadline&&self.pending.is_none(){self.start_subscriptions(ui.ctx(),path,None);}
+            if std::time::Instant::now()>=deadline&&self.pending.is_none(){self.load_subscriptions(ui.ctx(),path,None,true);}
             else{ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));}
         }
         if !self.started {
@@ -1662,6 +1739,14 @@ impl Project {
             self.start(ui.ctx(), path);
         }
         if self.recommendation_reload&&self.section==0&&self.category.is_empty()&&self.pending.is_none(){self.content(ui.ctx(),true);}
+        if self.doc.auto_refresh && !self.doc.subscription_times.is_empty() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(60));
+            if self.pending.is_none() && self.more.is_none() && self.settings_reload.is_none()
+                && !self.aggregate.running() && !self.sites.is_empty() && !matches!(self.section,5|6)
+                && let Some(id)=subscriptions::due(&self.doc,subscriptions::now(),&self.refresh_attempts) {
+                self.start_subscriptions(ui.ctx(),path,Some(id));
+            }
+        }
         let busy = self.pending.is_some() && !self.refreshing_cache;
         ui.horizontal_wrapped(|ui| {
             if self.title_editing {
@@ -1723,7 +1808,7 @@ impl Project {
                 for (index,label) in [(0,"影视"),(5,"搜索"),(1,"过刻"),(3,"设置"),(4,"站点管理")] {
                     let selected=if index==1{matches!(self.section,1|2)}else{self.section==index};
                     if ui.selectable_label(selected,tr(label)).clicked(){self.select_section(index);}
-                    if index==0 {if let Some((_,movie))=&self.detail_tab {
+                    if index==5 {if let Some((_,movie))=&self.detail_tab {
                         let title=movie.vod_name.clone();
                         let text=egui::RichText::new(&title);
                         let title_width=(ui.painter().layout_no_wrap(title.clone(),egui::TextStyle::Button.resolve(ui.style()),ui.visuals().text_color()).size().x+ui.spacing().button_padding.x*2.0).min(150.0);
@@ -1762,9 +1847,9 @@ impl Project {
                 ui.colored_label(color, status)
                     .on_hover_text(tr(&self.status_error));
                 if !self.status_error.is_empty()&&self.pending.is_none()&&self.more.is_none()
-                    &&ui.button(tr("重连当前订阅")).on_hover_text(tr("重新启动当前订阅后台服务；在线更新不可用时尝试已校验缓存，不重启主程序。")).clicked(){
+                    &&ui.button(tr("重连当前订阅")).on_hover_text(tr("重连当前订阅。JS 服务优先从校验通过的缓存启动，缓存不可用时再在线更新。")).clicked(){
                     let source=self.selected().map(|site|site.subscription).filter(|source|!source.is_empty());
-                    self.start_subscriptions(ui.ctx(),path,source);
+                    self.load_subscriptions(ui.ctx(),path,source,true);
                 }
                 if self
                     .pending
@@ -1852,15 +1937,7 @@ impl Project {
                 }).inner
             }).inner;
             let submit=clicked || (!right_to_left&&ui.button(tr("搜索")).clicked()) || input.lost_focus()&&ui.input(|input|input.key_pressed(egui::Key::Enter));
-            let popup=ui.id().with("film_search_history_popup");
-            if right_to_left&&(input.gained_focus()||input.changed()||input.clicked()){egui::Popup::open_id(ui.ctx(), popup);}
-            let mut chosen=None;let mut clear_history=false;let mut remove=None;
-            if right_to_left {crate::egui_compat::popup_above_or_below_widget(ui,popup,&input,crate::egui_compat::AboveOrBelow::Below,egui::PopupCloseBehavior::CloseOnClickOutside,|ui|{
-                ui.set_width(input.rect.width().max(240.0));
-                ui.with_layout(egui::Layout::top_down(egui::Align::Min),|ui|{
-                    egui::ScrollArea::vertical().max_height(200.0).show(ui,|ui|{(chosen,clear_history,remove)=search::history_ui(ui,&self.doc.search_history);});
-                });
-            });}
+            let (chosen,clear_history,remove)=if right_to_left {search::history_popup(ui,&input,&self.doc.search_history)} else {Default::default()};
             if let Some(index)=remove {self.doc.search_history.remove(index);self.persist(path);}
             if clear_history{self.doc.search_history.clear();self.persist(path);}
             if clear {input.surrender_focus();egui::Popup::close_all(ui.ctx());self.clear_current_search(ui.ctx(),path);}
@@ -2520,6 +2597,7 @@ impl Project {
             let title=format!("{} · {}",movie.vod_name,name);
             let mut player=EpisodePlayer::new(path,site,movie.clone(),preferences,line,episode);
             player.set_auto_switch(episodes::auto_switch_setting(ctx,path,self.doc.auto_switch_lines));
+            player.batch_threads=episodes::batch_setting(ctx,path,self.doc.batch_threads);
             player.restore_saved_position();
             let key=player.tab_key();let lease=player.lease();player.start_resolution(ctx);
             ctx.data_mut(|data|data.insert_temp(egui::Id::new("tvbox_play"),Playback{title,key:Some(key),lease,player:Some(Arc::new(std::sync::Mutex::new(player))),..Default::default()}));
@@ -2786,6 +2864,40 @@ fn playback_source(value: &Value, title: String) -> Result<crate::network_video:
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reconnect_commits_new_sites_before_homepage_and_survives_stop() {
+        let path = std::env::temp_dir().join(format!("utv-reconnect-{}.utv", std::process::id()));
+        save(&path, &Document { site: "gone".into(), ..Default::default() }, None).unwrap();
+        let mut project = Project::load(&path).unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let api = format!("http://{}/spider/fixture", listener.local_addr().unwrap());
+        let site = Site { key: "new".into(), api: api.clone(), enabled: true, ..Default::default() };
+        let loaded = subscriptions::Loaded {
+            times:HashMap::new(),
+            sites: vec![site.clone()], all: vec![site], services: HashMap::new(),
+            snapshots: HashMap::new(), status: HashMap::new(), warnings: vec![],
+        };
+        let state = BrowseState { site: "new".into(), page: 1, ..Default::default() };
+        project.accept_subscriptions(&egui::Context::default(), &path, loaded, state);
+        assert_eq!(project.selected().unwrap().api, api);
+        assert_eq!(project.pending.as_ref().unwrap().kind,"正在加载站点内容…");
+        project.stop_loading();
+        drop(listener);
+        assert!(project.pending.is_none());
+        assert_eq!(project.selected().unwrap().api, api);
+        assert_eq!(read(&path).unwrap().0.site,"new");
+        fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn legacy_batch_threads_default_and_persist() {
+        let mut value=serde_json::to_value(Document::default()).unwrap();
+        value.as_object_mut().unwrap().remove("batch_threads");
+        let mut doc:Document=serde_json::from_value(value).unwrap();
+        assert_eq!(doc.batch_threads,4);
+        doc.batch_threads=8;
+        assert_eq!(serde_json::from_value::<Document>(serde_json::to_value(doc).unwrap()).unwrap().batch_threads,8);
+    }
+
     #[test]
     fn auto_switch_defaults_on_for_legacy_documents_and_persists_explicit_off(){
         let mut value=serde_json::to_value(Document::default()).unwrap();value.as_object_mut().unwrap().remove("auto_switch_lines");

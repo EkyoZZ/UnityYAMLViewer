@@ -7,6 +7,43 @@ const http = require('node:http');
 const Module = require('node:module');
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const hash = (data, kind = 'sha256') => crypto.createHash(kind).update(data).digest('hex');
+// Only fixed categories and HTTP status numbers may cross the diagnostic
+// channel. Errors from downloaded scripts can contain signed URLs and tokens.
+function reason(error) {
+  for (let depth = 0; depth < 5 && error; depth++) {
+    const status = error.statusCode;
+    if (Number.isInteger(status) && status >= 100 && status <= 599) return {code:'HTTP', http:status};
+    if (error.name === 'TimeoutError') return {code:'TIMEOUT'};
+    switch (error.code) {
+      case 'ETIMEDOUT': case 'UND_ERR_CONNECT_TIMEOUT': case 'UND_ERR_HEADERS_TIMEOUT':
+      case 'UND_ERR_BODY_TIMEOUT': return {code:'TIMEOUT'};
+      case 'ENOTFOUND': case 'EAI_AGAIN': return {code:'DNS'};
+      case 'ECONNREFUSED': return {code:'REFUSED'};
+      case 'ECONNRESET': case 'EPIPE': case 'UND_ERR_SOCKET': return {code:'RESET'};
+      case 'ENETUNREACH': case 'EHOSTUNREACH': case 'ENETDOWN': return {code:'UNREACHABLE'};
+      case 'CERT_HAS_EXPIRED': case 'DEPTH_ZERO_SELF_SIGNED_CERT': case 'ERR_TLS_CERT_ALTNAME_INVALID':
+      case 'UNABLE_TO_VERIFY_LEAF_SIGNATURE': case 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY': return {code:'TLS'};
+      case 'ENOENT': case 'MODULE_NOT_FOUND': return {code:'MISSING'};
+      case 'EACCES': case 'EPERM': return {code:'ACCESS'};
+      case 'EADDRINUSE': return {code:'IN_USE'};
+      case 'EMFILE': case 'ENFILE': case 'ENOBUFS': case 'ENOMEM': case 'ENOSPC':
+      case 'EADDRNOTAVAIL': return {code:'RESOURCE'};
+      case 'CHECKSUM': return {code:'CHECKSUM'};
+      case 'CACHE_CHANGED': return {code:'CACHE_CHANGED'};
+      case 'ERR_INVALID_URL': case 'INVALID': return {code:'INVALID'};
+    }
+    if (error instanceof SyntaxError) return {code:'INVALID'};
+    error = error.cause ?? (Array.isArray(error.errors) ? error.errors[0] : undefined);
+  }
+  return {code:'OTHER'};
+}
+function diagnostic(stage, error) {
+  let detail;
+  try { detail = reason(error); } catch { detail = {code:'OTHER'}; }
+  // An uncaught exception may terminate the process immediately.
+  try { fs.writeSync(1, 'UTVBOX_DIAG ' + JSON.stringify({stage, ...detail}) + '\n'); } catch {}
+}
+let phase = 'start';
 function checkedUrl(value) {
   const url = new URL(value);
   if (!['http:', 'https:'].includes(url.protocol)) throw Error('Only HTTP/HTTPS subscriptions are supported');
@@ -41,7 +78,10 @@ async function download(value, limit = 16 * 1024 * 1024) {
       url = checkedUrl(new URL(response.headers.get('location'), url).href);
       continue;
     }
-    if (!response.ok) throw Error('Subscription HTTP ' + response.status);
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw Object.assign(Error('Subscription HTTP ' + response.status), {statusCode: response.status});
+    }
     const chunks = []; let size = 0;
     for await (const chunk of response.body) {
       size += chunk.length;
@@ -76,24 +116,34 @@ async function resolve(value) {
   return discover(response.bytes.toString('utf8'), response.url);
 }
 async function verified(url, previous) {
-  status("check");
-  const local = !/^https?:/i.test(url);
-  const md5 = local && !fs.existsSync(url)
-    ? hash((await download(suffix(url, '.md5', ''))).bytes, 'md5')
-    : (await download(url, 1024)).bytes.toString('utf8').trim().toLowerCase();
-  if (!/^[a-f0-9]{32}$/.test(md5)) throw Error('Invalid subscription MD5');
-  if (previous && hash(previous, 'md5') === md5) return previous;
-  status("download");
-  const bytes = (await download(suffix(url, '.md5', ''))).bytes;
-  if (hash(bytes, 'md5') !== md5) throw Error('Subscription MD5 mismatch');
-  return bytes;
+  // Script and config checks run concurrently and can be in different stages.
+  let step = 'check';
+  try {
+    status(step);
+    const local = !/^https?:/i.test(url);
+    const md5 = local && !fs.existsSync(url)
+      ? hash((await download(suffix(url, '.md5', ''))).bytes, 'md5')
+      : (await download(url, 1024)).bytes.toString('utf8').trim().toLowerCase();
+    if (!/^[a-f0-9]{32}$/.test(md5)) throw Object.assign(Error('Invalid subscription MD5'), {code:'CHECKSUM'});
+    if (previous && hash(previous, 'md5') === md5) return previous;
+    step = 'download';
+    if (phase === 'check' || phase === 'download') status(step);
+    const bytes = (await download(suffix(url, '.md5', ''))).bytes;
+    if (hash(bytes, 'md5') !== md5) throw Object.assign(Error('Subscription MD5 mismatch'), {code:'CHECKSUM'});
+    return bytes;
+  } catch (cause) {
+    throw Object.assign(Error('Subscription verification failed', {cause}), {step});
+  }
 }
-function cached(root) {
+function cached(root, expectedGeneration) {
   const record = JSON.parse(fs.readFileSync(path.join(root, 'current.json'), 'utf8'));
-  if (!/^[a-f0-9]{64}$/.test(record.generation)) throw Error('Invalid cache record');
+  if (!/^[a-f0-9]{64}$/.test(record.generation)) throw Object.assign(Error('Invalid cache record'), {code:'INVALID'});
+  if (expectedGeneration !== undefined && record.generation !== expectedGeneration) {
+    throw Object.assign(Error('Cached subscription changed during recovery'), {code:'CACHE_CHANGED'});
+  }
   const dir = path.join(root, record.generation);
   for (const name of ['index.cjs', 'index.config.cjs']) {
-    if (hash(fs.readFileSync(path.join(dir, name))) !== record.hashes[name]) throw Error('Cached subscription checksum mismatch');
+    if (hash(fs.readFileSync(path.join(dir, name))) !== record.hashes?.[name]) throw Object.assign(Error('Cached subscription checksum mismatch'), {code:'CHECKSUM'});
   }
   return { ...record, dir };
 }
@@ -114,7 +164,7 @@ async function prepare(source, root) {
   }
   return { resolved, generation, dir, hashes: { 'index.cjs': hash(script), 'index.config.cjs': hash(config) } };
 }
-function status(stage) { process.stdout.write("UTVBOX_STATUS " + JSON.stringify({stage}) + "\n"); }
+function status(stage) { phase = stage; process.stdout.write("UTVBOX_STATUS " + JSON.stringify({stage}) + "\n"); }
 function emit(value) { process.stdout.write('UTVBOX ' + JSON.stringify(value) + '\n'); }
 
 // The CatPaw app adapter discards getCategory.converUrl while mapping classes.
@@ -182,11 +232,21 @@ function loadRuntime(entry) {
   finally { Module._extensions['.js'] = original; }
 }
 async function main() {
-  const [source, root, port, mode] = process.argv.slice(2);
+  const [source, root, port, mode, expectedGeneration] = process.argv.slice(2);
   fs.mkdirSync(root, { recursive: true });
   let record; let offline = false;
-  try { if (mode === '--cached') throw Error('Use last working cache'); record = await prepare(source, root); }
-  catch { status("cached"); record = cached(root); offline = true; }
+  if (mode !== '--cached') {
+    try { record = await prepare(source, root); }
+    catch (error) {
+      diagnostic(error?.step === 'check' || error?.step === 'download' ? error.step : phase, error);
+    }
+  }
+  if (!record) {
+    status("cached");
+    record = cached(root, mode === '--cached' ? expectedGeneration : undefined);
+    offline = true;
+  }
+  phase = 'start';
   process.env.CATVOD_DISABLE_AUTOSTART = '1';
   process.env.DEV_HTTP_PORT = port;
   process.env.PORT = port;
@@ -214,31 +274,47 @@ async function main() {
   status("start");
   const loaded = loadRuntime(path.join(record.dir, 'index.cjs'));
   const runtime = typeof loaded.start === 'function' ? loaded : loaded.default;
-  if (typeof runtime?.start !== 'function') throw Error('Not a CatPaw service module');
+  if (typeof runtime?.start !== 'function') throw Object.assign(Error('Not a CatPaw service module'), {code:'INVALID'});
   const companion = require(path.join(record.dir, 'index.config.cjs'));
   await runtime.start(companion.default ?? companion);
   // Commit only after the service has actually exposed a valid configuration.
   status("verify");
-  let healthy = false;
+  let healthy = false; let lastError;
   for (let i = 0; i < 80; i++) {
     try {
       const response = await fetch(`http://127.0.0.1:${port}/config`, { signal: AbortSignal.timeout(1000) });
-      const config = await response.json();
+      const config = await response.json().catch(error => {
+        if (!response.ok) throw Object.assign(error, {statusCode: response.status});
+        throw error;
+      });
       if (response.ok && Array.isArray(config.video?.sites)) { healthy = true; break; }
-    } catch {}
+      lastError = response.ok ? {code:'INVALID'} : {statusCode:response.status};
+    } catch (error) { lastError = error; }
     await new Promise(done => setTimeout(done, 250));
   }
-  if (!healthy) throw Error('CatPaw service did not expose /config');
+  if (!healthy) throw Error('CatPaw service did not expose /config', {cause:lastError});
   if (!offline) {
+    phase = 'commit';
     const { dir, ...stored } = record;
     const temporary = path.join(root, 'current.' + process.pid + '.next.json');
     fs.writeFileSync(temporary, JSON.stringify(stored));
     fs.renameSync(temporary, path.join(root, 'current.json'));
   }
-  emit({ ready: true, resolved: record.resolved, offline });
+  phase = 'runtime';
+  emit({ ready: true, resolved: record.resolved, generation: record.generation, offline });
   // The parent closes stdin when its owning project or application closes.
   process.stdin.resume();
   process.stdin.once('end', () => process.exit(0));
 }
-if (require.main === module) main().catch(() => { emit({ error: 'JS subscription refresh/start failed; no usable cache or incompatible service' }); process.exit(1); });
+if (require.main === module) {
+  // Monitor only. Do not swallow fatal exceptions or change rejection policy.
+  process.on('uncaughtExceptionMonitor', (error, origin) => {
+    diagnostic(origin === 'unhandledRejection' ? 'rejection' : phase, error);
+  });
+  main().catch(error => {
+    diagnostic(phase, error);
+    emit({ error: 'JS subscription refresh/start failed; no usable cache or incompatible service' });
+    process.exit(1);
+  });
+}
 module.exports = { discover, suffix, hash, checkedUrl, appleCategoryExtend, preserveAppleCategoryExtend, preserveCiyuanPlaybackStatus, loadRuntime };

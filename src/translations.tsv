@@ -5,7 +5,7 @@ PSB仅预览已保存的合成图，不支持图层编辑或原位写回。	PSB�
 固定首个页签，只能在目录栏关闭瀑布流。	固定第一個頁籤，只能在目錄欄關閉瀑布流。	Pinned first tab; turn off Masonry in the folder sidebar to remove it.	先頭固定タブです。閉じるにはディレクトリ欄のメイソンリーをオフにしてください。	첫 번째 고정 탭입니다. 제거하려면 폴더 사이드바에서 모자이크 보기를 끄세요.	Fest angehefteter erster Tab; zum Entfernen Bildkacheln in der Ordnerleiste ausschalten.	Premier onglet fixe ; désactivez Mosaïque dans le panneau des dossiers pour le retirer.
 继续搜索其他页	繼續搜尋其他頁	Search more pages	他のページも検索	다른 페이지 계속 검색	Weitere Seiten durchsuchen	Rechercher dans les pages suivantes
 重连当前订阅	重新連線目前訂閱	Reconnect current subscription	現在の購読に再接続	현재 구독 다시 연결	Aktuelles Abonnement neu verbinden	Reconnecter l’abonnement actuel
-重新启动当前订阅后台服务；在线更新不可用时尝试已校验缓存，不重启主程序。	重新啟動目前訂閱背景服務；線上更新無法使用時嘗試已驗證快取，不重新啟動主程式。	Restart the current subscription service; try verified cache if online updates are unavailable, without restarting the app.	現在の購読サービスを再起動します。オンライン更新不可時は検証済みキャッシュを試し、アプリ本体は再起動しません。	현재 구독 서비스를 다시 시작합니다. 온라인 업데이트를 사용할 수 없으면 검증된 캐시를 시도하며 앱은 다시 시작하지 않습니다。	Aktuellen Abonnementdienst neu starten; bei nicht verfügbaren Online-Updates geprüften Cache versuchen, ohne die App neu zu starten.	Redémarre le service de l’abonnement actuel ; utilise le cache vérifié si la mise à jour est indisponible, sans redémarrer l’application.
+重连当前订阅。JS 服务优先从校验通过的缓存启动，缓存不可用时再在线更新。	重新連線目前訂閱。JS 服務優先從通過驗證的快取啟動，快取無法使用時再線上更新。	Reconnect the current subscription. The JS service tries the verified cache first and checks online if the cache is unavailable.	現在の購読に再接続します。JS サービスは検証済みのキャッシュから起動し、利用できない場合にオンラインで更新します。	현재 구독에 다시 연결합니다. JS 서비스는 검증된 캐시를 먼저 사용하고 캐시를 사용할 수 없으면 온라인으로 업데이트합니다.	Aktuelles Abonnement neu verbinden. Der JS-Dienst startet bevorzugt aus dem geprüften Cache und sucht bei Bedarf online nach Updates.	Reconnecte l’abonnement actuel. Le service JS utilise d’abord le cache vérifié et tente une mise à jour en ligne si le cache est indisponible.
 安全清除描述信息	安全清除描述資訊	Safely clear descriptions	説明情報を安全に消去	설명 정보 안전하게 지우기	Beschreibungen sicher leeren	Effacer les descriptions sans altérer l’image
 已安全清除描述信息	已安全清除描述資訊	Descriptions safely cleared	説明情報を安全に消去しました	설명 정보를 안전하게 지웠습니다	Beschreibungen sicher geleert	Descriptions effacées sans altérer l’image
 未发现可清理的已识别描述信息	未發現可清理的已識別描述資訊	No recognized descriptions to clear	消去可能な既知の説明情報はありません	지울 수 있는 알려진 설명 정보가 없습니다	Keine erkannten Beschreibungen zu leeren	Aucune description reconnue à effacer
@@ -1718,6 +1718,17 @@ PSD合成图只读预览	PSD 合成圖唯讀預覽	Read-only PSD composite	PSD �
 ICO图标只读预览	ICO 圖示唯讀預覽	Read-only ICO preview	ICO アイコンの読み取り専用表示	ICO 아이콘 읽기 전용 미리보기	Schreibgeschützte ICO-Vorschau	Aperçu ICO en lecture seule
 ICO 仅支持查看图标，不提供图片扩展工具。	ICO 僅支援檢視圖示，不提供圖片擴充工具。	ICO supports icon viewing only. Image tools are unavailable.	ICO はアイコンの表示専用です。画像ツールは使用できません。	ICO는 아이콘 보기만 지원합니다. 이미지 도구는 사용할 수 없습니다.	ICO unterstützt nur die Symbolvorschau. Bildwerkzeuge sind nicht verfügbar.	ICO permet uniquement de consulter les icônes. Les outils d’image sont indisponibles.
 当前播放已缓冲至	目前播放已緩衝至	Current playback buffered through	現在の再生バッファの終端	현재 재생 버퍼 끝	Aktuelle Wiedergabe gepuffert bis	Lecture actuelle mise en mémoire tampon jusqu’à
+音视分开缓存	音視分開快取	Cache separately	映像と音声を別々に保存	영상과 음성 분리 캐시	Getrennt speichern	Mettre en cache séparément
+音视合并缓存	音視合併快取	Cache merged	映像と音声を結合して保存	영상과 음성 병합 캐시	Zusammen speichern	Fusionner en cache
+音视已合并缓存	音視已合併快取	Merged cache	結合済みキャッシュ	병합 캐시 완료	Zusammen gespeichert	Cache fusionné
+批量缓存线程数	批次快取執行緒數	Batch cache threads	一括キャッシュのスレッド数	일괄 캐시 스레드 수	Threads für Stapelcache	Threads de cache par lot
+新下载	新下載	New downloads	新規保存	새 다운로드	Neu geladen	Nouveaux téléchargements
+复用	重用	Reused	再利用	재사용	Wiederverwendet	Réutilisés
+未完成	未完成	Unfinished	未完了	미완료	Offen	Inachevés
+歌词失败	歌詞失敗	Lyrics failed	歌詞の取得失敗	가사 실패	Liedtextfehler	Échec des paroles
+缓存本曲	快取本曲	Cache track	この曲を保存	현재 곡 캐시	Titel speichern	Mettre ce titre en cache
+缓存整个歌单	快取整個歌單	Cache playlist	プレイリスト全体を保存	전체 재생목록 캐시	Playlist speichern	Mettre toute la playlist en cache
+歌单缓存	歌單快取	Playlist cache	プレイリスト保存	재생목록 캐시	Playlist-Cache	Cache de playlist
 缓存到本地	快取到本機	Cache locally	ローカルにキャッシュ	로컬에 캐시	Lokal zwischenspeichern	Mettre en cache localement
 缓存中…	快取中…	Caching…	キャッシュ中…	캐시 중…	Wird zwischengespeichert…	Mise en cache…
 缓存完毕	快取完成	Cache complete	キャッシュ完了	캐시 완료	Cache vollständig	Mise en cache terminée
@@ -3034,3 +3045,241 @@ Unity	Unity	Unity	Unity	Unity	Unity	Unity
 信息	資訊	Info	情報	정보	Info	Infos
 玻璃效果	玻璃效果	Glass effect	ガラス効果	유리 효과	Glaseffekt	Effet verre
 背景透明度	背景透明度	Background transparency	背景の透明度	배경 투명도	Hintergrundtransparenz	Transparence du fond
+新建阅读	新增閱讀	New Reading	読書設定を新規作成	새 읽기 구성	Neue Lesekonfiguration	Nouvelle configuration de lecture
+
+阅读	閱讀	Reading	読書	읽기	Lesen	Lecture
+阅读配置或书源文件过大	閱讀設定或書源檔案過大	Reading configuration or source file is too large	読書設定または書籍ソースが大きすぎます	읽기 구성 또는 소스 파일이 너무 큽니다	Lesekonfiguration oder Quelldatei ist zu groß	Configuration ou fichier de sources trop volumineux
+请选择阅读书源 JSON，净化规则不能作为书源导入	請選擇閱讀書源 JSON，淨化規則不能作為書源匯入	Select a book-source JSON; cleanup rules are not book sources	書籍ソースのJSONを選択してください。除去ルールはソースではありません	책 소스 JSON을 선택하세요. 정리 규칙은 책 소스가 아닙니다	Buchquellen-JSON wählen; Bereinigungsregeln sind keine Buchquellen	Choisissez un JSON de sources ; les règles de nettoyage ne sont pas des sources
+书源列表为空	書源清單為空	Book-source list is empty	書籍ソース一覧が空です	책 소스 목록이 비어 있습니다	Buchquellenliste ist leer	La liste des sources est vide
+书源缺少名称或地址，未导入任何条目	書源缺少名稱或位址，未匯入任何項目	A source lacks a name or address; nothing was imported	名前またはURLがないため、何も取り込まれませんでした	이름 또는 주소가 없어 아무 항목도 가져오지 않았습니다	Name oder Adresse fehlt; nichts wurde importiert	Nom ou adresse manquant ; aucune source importée
+不支持的阅读工程格式或版本	不支援的閱讀工程格式或版本	Unsupported reading project format or version	未対応の読書設定形式またはバージョンです	지원하지 않는 읽기 프로젝트 형식 또는 버전입니다	Nicht unterstütztes Leseprojektformat oder Version	Format ou version de projet de lecture non pris en charge
+Latest Release 中没有 books.json，请填写书源 JSON 直链	Latest Release 中沒有 books.json，請填寫書源 JSON 直連	Latest Release has no books.json; enter a direct source JSON URL	Latest Releaseにbooks.jsonがありません。JSONの直接URLを入力してください	최신 릴리스에 books.json이 없습니다. JSON 직접 주소를 입력하세요	Kein books.json im Latest Release; direkte JSON-URL eingeben	Aucun books.json dans Latest Release ; saisissez une URL JSON directe
+无效的 GitHub 附件地址	無效的 GitHub 附件位址	Invalid GitHub asset URL	GitHub添付ファイルURLが無効です	잘못된 GitHub 첨부 주소	Ungültige GitHub-Anhang-URL	URL de pièce jointe GitHub invalide
+订阅地址仅支持 HTTP 或 HTTPS	訂閱位址僅支援 HTTP 或 HTTPS	Subscription URLs must use HTTP or HTTPS	購読URLはHTTPまたはHTTPSのみ対応しています	구독 주소는 HTTP 또는 HTTPS만 지원합니다	Abonnement-URLs müssen HTTP oder HTTPS verwenden	Les URL d’abonnement doivent utiliser HTTP ou HTTPS
+已导入或更新书源	已匯入或更新書源	Sources imported or updated	ソースを取り込み・更新しました	소스를 가져오거나 업데이트했습니다	Quellen importiert oder aktualisiert	Sources importées ou mises à jour
+书源导入中断	書源匯入中斷	Source import interrupted	ソースの取り込みが中断されました	소스 가져오기가 중단되었습니다	Quellenimport unterbrochen	Importation des sources interrompue
+书源由用户自行添加，程序不内置源。	書源由使用者自行新增，程式不內建源。	Add your own sources; none are bundled.	ソースは各自で追加してください。内蔵ソースはありません。	소스를 직접 추가하세요. 내장 소스는 없습니다.	Eigene Quellen hinzufügen; keine sind enthalten.	Ajoutez vos sources ; aucune n’est intégrée.
+当前可管理书源，在线浏览、搜书和阅读暂不可用。	目前可管理書源，線上瀏覽、搜尋和閱讀暫不可用。	Source management is available; online browsing, search and reading are not yet available.	ソース管理のみ利用できます。オンライン閲覧・検索・読書はまだ利用できません。	소스 관리는 가능합니다. 온라인 탐색, 검색 및 읽기는 아직 사용할 수 없습니다.	Quellenverwaltung verfügbar; Online-Stöbern, Suche und Lesen noch nicht verfügbar.	Gestion des sources disponible ; navigation, recherche et lecture en ligne pas encore disponibles.
+导入书源 JSON	匯入書源 JSON	Import source JSON	ソースJSONを取り込む	소스 JSON 가져오기	Quellen-JSON importieren	Importer un JSON de sources
+书源 JSON 或 GitHub 仓库地址	書源 JSON 或 GitHub 儲存庫位址	Source JSON or GitHub repository URL	ソースJSONまたはGitHubリポジトリURL	소스 JSON 또는 GitHub 저장소 주소	Quellen-JSON- oder GitHub-Repository-URL	URL JSON de sources ou de dépôt GitHub
+添加或更新订阅	新增或更新訂閱	Add or update subscription	購読を追加・更新	구독 추가 또는 업데이트	Abonnement hinzufügen oder aktualisieren	Ajouter ou mettre à jour l’abonnement
+更新订阅	更新訂閱	Update subscription	購読を更新	구독 업데이트	Abonnement aktualisieren	Mettre à jour l’abonnement
+筛选书源	篩選書源	Filter sources	ソースを絞り込む	소스 필터	Quellen filtern	Filtrer les sources
+尚未添加书源，请导入 JSON 或添加订阅地址。	尚未新增書源，請匯入 JSON 或新增訂閱位址。	No sources yet. Import JSON or add a subscription URL.	ソースがありません。JSONの取り込みか購読URLの追加を行ってください。	소스가 없습니다. JSON을 가져오거나 구독 주소를 추가하세요.	Noch keine Quellen. JSON importieren oder Abonnement-URL hinzufügen.	Aucune source. Importez un JSON ou ajoutez une URL d’abonnement.
+
+阅读响应或文件过大	閱讀回應或檔案過大	Reading response or file is too large	応答またはファイルが大きすぎます	응답 또는 파일이 너무 큽니다	Leseantwort oder Datei zu groß	Réponse ou fichier trop volumineux
+无法识别文本编码	無法辨識文字編碼	Cannot detect text encoding	文字コードを認識できません	텍스트 인코딩을 인식할 수 없습니다	Textkodierung nicht erkannt	Encodage du texte non reconnu
+文件包含二进制内容，无法作为小说阅读	檔案包含二進位內容，無法作為小說閱讀	Binary content cannot be read as a novel	バイナリ内容は小説として読めません	바이너리 파일은 소설로 읽을 수 없습니다	Binärinhalt kann nicht als Roman gelesen werden	Le contenu binaire ne peut pas être lu comme roman
+书源地址仅支持 HTTP 或 HTTPS	書源位址僅支援 HTTP 或 HTTPS	Source URLs must use HTTP or HTTPS	ソースURLはHTTPまたはHTTPSのみ対応	소스 주소는 HTTP 또는 HTTPS만 지원합니다	Quellen-URLs müssen HTTP oder HTTPS verwenden	Les URL de sources doivent utiliser HTTP ou HTTPS
+此规则依赖脚本或 XPath，当前暂不支持	此規則依賴指令碼或 XPath，目前暫不支援	Script or XPath rules are not supported yet	スクリプト・XPathルールは未対応です	스크립트 또는 XPath 규칙은 아직 지원하지 않습니다	Skript- oder XPath-Regeln noch nicht unterstützt	Règles de script ou XPath pas encore prises en charge
+此地址包含暂不支持的动态表达式	此位址包含暫不支援的動態運算式	This URL contains unsupported dynamic expressions	URLに未対応の動的式が含まれています	주소에 지원하지 않는 동적 식이 있습니다	URL enthält nicht unterstützte dynamische Ausdrücke	Cette URL contient des expressions dynamiques non prises en charge
+此请求需要浏览器、脚本或特殊编码，当前暂不支持	此請求需要瀏覽器、指令碼或特殊編碼，目前暫不支援	Browser, script or special-encoding requests are not supported yet	ブラウザー・スクリプト・特殊文字コードを要する要求は未対応です	브라우저, 스크립트 또는 특수 인코딩 요청은 아직 지원하지 않습니다	Browser-, Skript- oder Spezialkodierungsanfragen noch nicht unterstützt	Requêtes avec navigateur, script ou encodage spécial pas encore prises en charge
+此请求方法暂不支持	此請求方法暫不支援	Request method not supported	未対応のリクエスト方式です	지원하지 않는 요청 방식입니다	Anfragemethode nicht unterstützt	Méthode de requête non prise en charge
+书源请求头格式不支持	書源請求標頭格式不支援	Source header format not supported	ソースのヘッダー形式は未対応です	지원하지 않는 소스 헤더 형식입니다	Quellen-Headerformat nicht unterstützt	Format des en-têtes de source non pris en charge
+此正则规则暂不支持	此正規表示式暫不支援	Regular expression not supported	未対応の正規表現です	지원하지 않는 정규식입니다	Regulärer Ausdruck nicht unterstützt	Expression régulière non prise en charge
+此 JSON 路径暂不支持	此 JSON 路徑暫不支援	JSON path not supported	未対応のJSONパスです	지원하지 않는 JSON 경로입니다	JSON-Pfad nicht unterstützt	Chemin JSON non pris en charge
+此选择规则暂不支持	此選取規則暫不支援	Selector rule not supported	未対応の選択ルールです	지원하지 않는 선택 규칙입니다	Auswahlregel nicht unterstützt	Règle de sélection non prise en charge
+此源未提供对应的书籍列表规则	此源未提供對應的書籍清單規則	Source has no matching book-list rule	対応する書籍一覧ルールがありません	해당 책 목록 규칙이 없습니다	Keine passende Buchlistenregel in der Quelle	La source ne fournit pas de règle de liste correspondante
+此详情规则需要初始化处理，当前暂不支持	此詳情規則需要初始化處理，目前暫不支援	Detail initialization rules are not supported yet	詳細の初期化ルールは未対応です	상세 초기화 규칙은 아직 지원하지 않습니다	Initialisierungsregeln für Details noch nicht unterstützt	Initialisation des détails pas encore prise en charge
+此源未提供章节目录规则	此源未提供章節目錄規則	Source has no chapter-list rule	章一覧ルールがありません	장 목록 규칙이 없습니다	Quelle enthält keine Kapitelregel	La source ne fournit pas de règle de chapitres
+目录分页出现循环	目錄分頁出現循環	Chapter-list pagination loop detected	目次のページ送りが循環しています	목차 페이지 이동이 반복됩니다	Schleife in der Kapitellisten-Paginierung	Boucle détectée dans les pages du sommaire
+目录分页重复，章节可能不全	目錄分頁重複，章節可能不全	Repeated contents page. Some chapters may be missing.	目次ページが重複しています。一部の章がない可能性があります。	목차 페이지가 중복되어 일부 장이 누락될 수 있습니다.	Doppelte Verzeichnisseite. Kapitel können fehlen.	Page du sommaire répétée. Des chapitres peuvent manquer.
+章节目录过大	章節目錄過大	Chapter list is too large	章一覧が大きすぎます	장 목록이 너무 큽니다	Kapitelliste zu groß	Liste de chapitres trop volumineuse
+未解析到章节目录	未解析到章節目錄	No chapter list could be parsed	章一覧を解析できませんでした	장 목록을 분석하지 못했습니다	Keine Kapitelliste erkannt	Aucune liste de chapitres extraite
+目录分页超过本轮读取上限	目錄分頁超過本次讀取上限	Chapter-list pagination limit reached	目次のページ数上限に達しました	목차 페이지 읽기 한도에 도달했습니다	Seitenlimit der Kapitelliste erreicht	Limite de pages du sommaire atteinte
+此源未提供正文规则	此源未提供正文規則	Source has no body-text rule	本文ルールがありません	본문 규칙이 없습니다	Quelle enthält keine Textregel	La source ne fournit pas de règle de texte
+正文分页出现循环	正文分頁出現循環	Body pagination loop detected	本文のページ送りが循環しています	본문 페이지 이동이 반복됩니다	Schleife in der Textpaginierung	Boucle détectée dans les pages du texte
+未解析到正文，可能需要登录或规则已失效	未解析到正文，可能需要登入或規則已失效	No body text found; login may be required or rules may be outdated	本文がありません。ログインが必要かルールが古い可能性があります	본문이 없습니다. 로그인이 필요하거나 규칙이 오래되었을 수 있습니다	Kein Text gefunden; Anmeldung nötig oder Regeln veraltet	Aucun texte trouvé ; connexion requise ou règles obsolètes possibles
+章节正文过大	章節正文過大	Chapter text is too large	章の本文が大きすぎます	장 본문이 너무 큽니다	Kapiteltext zu groß	Texte du chapitre trop volumineux
+正文分页超过本轮读取上限	正文分頁超過本次讀取上限	Body pagination limit reached	本文のページ数上限に達しました	본문 페이지 읽기 한도에 도달했습니다	Seitenlimit des Kapiteltexts erreicht	Limite de pages du texte atteinte
+净化后正文为空	淨化後正文為空	Body text is empty after cleanup	除去処理後の本文が空です	정리 후 본문이 비어 있습니다	Text nach Bereinigung leer	Texte vide après nettoyage
+解析出的列表过大	解析出的清單過大	Parsed list is too large	解析した一覧が大きすぎます	분석된 목록이 너무 큽니다	Geparste Liste zu groß	Liste extraite trop volumineuse
+无效的书籍缓存标识	無效的書籍快取識別碼	Invalid book cache identifier	書籍キャッシュIDが無効です	잘못된 책 캐시 식별자	Ungültige Buchcache-Kennung	Identifiant de cache de livre invalide
+无效的章节位置	無效的章節位置	Invalid chapter position	章の位置が無効です	잘못된 장 위치	Ungültige Kapitelposition	Position de chapitre invalide
+无效的章节目录	無效的章節目錄	Invalid chapter list	章一覧が無効です	잘못된 장 목록	Ungültige Kapitelliste	Liste de chapitres invalide
+前言	前言	Preface	前書き	머리말	Vorwort	Préface
+正文	正文	Body	本文	본문	Text	Texte
+小说正文为空	小說正文為空	Novel text is empty	小説の本文が空です	소설 본문이 비어 있습니다	Romantext ist leer	Le texte du roman est vide
+下载内容是网页，无法作为 TXT 导入	下載內容是網頁，無法作為 TXT 匯入	Downloaded content is a webpage, not TXT	ダウンロード内容がウェブページのためTXTとして取り込めません	다운로드 내용이 웹 페이지여서 TXT로 가져올 수 없습니다	Download ist eine Webseite und kein TXT	Le contenu téléchargé est une page Web, pas un TXT
+本地缓存已变化，请重新导入 TXT	本機快取已變更，請重新匯入 TXT	Local cache has changed; import the TXT again	ローカルキャッシュが変更されました。TXTを再度取り込んでください	로컬 캐시가 변경되었습니다. TXT를 다시 가져오세요	Lokaler Cache geändert; TXT erneut importieren	Le cache local a changé ; réimportez le TXT
+漫画暂不支持导出 TXT	漫畫暫不支援匯出 TXT	Comics cannot be exported as TXT	漫画のTXT出力は未対応です	만화는 TXT로 내보낼 수 없습니다	Comics können nicht als TXT exportiert werden	Les mangas ne peuvent pas être exportés en TXT
+缺少缓存章节	缺少快取章節	Cached chapter missing	キャッシュされていない章があります	캐시된 장이 없습니다	Kapitel fehlt im Cache	Chapitre manquant dans le cache
+导出 TXT 过大	匯出 TXT 過大	Exported TXT is too large	出力TXTが大きすぎます	내보낼 TXT가 너무 큽니다	Exportierte TXT-Datei zu groß	TXT exporté trop volumineux
+书架记录过大，未覆盖原文件	書架紀錄過大，未覆寫原檔案	Library index is too large; original file preserved	本棚記録が大きすぎます。元のファイルは保持されました	서재 기록이 너무 큽니다. 원본 파일을 보존했습니다	Bibliotheksindex zu groß; Originaldatei erhalten	Index trop volumineux ; fichier original conservé
+源管理	源管理	Sources	ソース管理	소스 관리	Quellen	Sources
+重新加载	重新載入	Reload	再読み込み	다시 불러오기	Neu laden	Recharger
+本轮仅支持小说静态规则；漫画、脚本、XPath 和登录交互暂不开放。	目前僅支援小說靜態規則；漫畫、指令碼、XPath 和登入互動暫不開放。	Only static novel rules are supported; comics, scripts, XPath and login interaction are not yet available.	静的な小説ルールのみ対応。漫画、スクリプト、XPath、ログイン操作は未対応です。	정적 소설 규칙만 지원합니다. 만화, 스크립트, XPath 및 로그인 상호작용은 아직 지원하지 않습니다.	Nur statische Romanregeln; Comics, Skripte, XPath und Anmeldung noch nicht verfügbar.	Seules les règles statiques de romans sont prises en charge ; mangas, scripts, XPath et connexion pas encore disponibles.
+对应书源不存在或已停用	對應書源不存在或已停用	Source is missing or disabled	ソースが存在しないか無効です	소스가 없거나 비활성화되었습니다	Quelle fehlt oder ist deaktiviert	Source absente ou désactivée
+任务已取消，已缓存章节保留	任務已取消，已快取章節保留	Task cancelled; cached chapters retained	中止しました。キャッシュ済みの章は保持されます	작업을 취소했습니다. 캐시된 장은 유지됩니다	Aufgabe abgebrochen; Kapitelcache behalten	Tâche annulée ; chapitres en cache conservés
+阅读任务中断，请重试	閱讀任務中斷，請重試	Reading task interrupted; retry	読書処理が中断されました。再試行してください	읽기 작업이 중단되었습니다. 다시 시도하세요	Leseaufgabe unterbrochen; erneut versuchen	Tâche de lecture interrompue ; réessayez
+本轮阅读仅支持文本小说，此源类型暂未开放	目前閱讀僅支援文字小說，此源類型暫未開放	Only text novels are available; this source type is not supported yet	現在は文字小説のみ対応。このソースの種類は未対応です	현재 텍스트 소설만 지원합니다. 이 소스 유형은 아직 지원하지 않습니다	Derzeit nur Textromane; dieser Quellentyp ist noch nicht verfügbar	Seuls les romans textuels sont disponibles ; ce type de source n’est pas encore pris en charge
+部分章节缓存失败，未导出完整 TXT	部分章節快取失敗，未匯出完整 TXT	Some chapters failed; no complete TXT was exported	一部の章の取得に失敗し、完全なTXTは出力されませんでした	일부 장 캐시에 실패하여 전체 TXT를 내보내지 않았습니다	Einige Kapitel fehlgeschlagen; keine vollständige TXT exportiert	Échec de certains chapitres ; aucun TXT complet exporté
+已导出 TXT	已匯出 TXT	TXT exported	TXTを出力しました	TXT를 내보냈습니다	TXT exportiert	TXT exporté
+全书缓存完成，可离线阅读或导出 TXT	全書快取完成，可離線閱讀或匯出 TXT	Book cached; available offline or for TXT export	全巻キャッシュ済み。オフライン読書・TXT出力が可能です	전체 책을 캐시했습니다. 오프라인 읽기 또는 TXT 내보내기가 가능합니다	Buch zwischengespeichert; offline lesen oder als TXT exportieren	Livre en cache ; lecture hors ligne ou export TXT disponible
+此源未提供可用的静态分类或榜单	此源未提供可用的靜態分類或榜單	Source has no usable static categories or rankings	利用可能な静的分類・ランキングがありません	사용 가능한 정적 분류 또는 순위가 없습니다	Keine nutzbaren statischen Kategorien oder Ranglisten	Aucune catégorie ni aucun classement statique utilisable
+书籍	書籍	Books	書籍	책	Bücher	Livres
+发现	探索	Discover	見つける	둘러보기	Entdecken	Découvrir
+我的书架	我的書架	My library	本棚	내 서재	Meine Bibliothek	Ma bibliothèque
+继续阅读	繼續閱讀	Continue reading	続きを読む	계속 읽기	Weiterlesen	Continuer la lecture
+导入 TXT	匯入 TXT	Import TXT	TXTを取り込む	TXT 가져오기	TXT importieren	Importer un TXT
+书架记录读取失败，已停止写入以保留原文件。	書架紀錄讀取失敗，已停止寫入以保留原檔案。	Library index could not be read; writes stopped to preserve the original.	本棚記録を読めません。元のファイルを保護するため書き込みを停止しました。	서재 기록을 읽지 못했습니다. 원본 보존을 위해 쓰기를 중단했습니다.	Bibliotheksindex nicht lesbar; Schreibzugriffe zum Schutz des Originals gestoppt.	Index illisible ; écritures arrêtées pour préserver l’original.
+选择书源	選擇書源	Select source	ソースを選択	소스 선택	Quelle wählen	Choisir une source
+书名或作者	書名或作者	Title or author	書名・著者	제목 또는 작가	Titel oder Autor	Titre ou auteur
+本站	本站	This site	このサイト	현재 사이트	Diese Seite	Ce site
+跨源	跨源	All sources	全ソース	전체 출처	Alle Quellen	Toutes les sources
+模糊搜索	模糊搜尋	Fuzzy	あいまい	유사	Unscharf	Approximatif
+精准	精準	Exact	完全一致	일치	Exakt	Exact
+没有精准匹配的书名或作者	沒有精準符合的書名或作者	No exact title or author match	書名または著者の完全一致なし	정확히 일치하는 제목이나 작가가 없습니다	Kein exakter Treffer für Titel oder Autor	Aucun titre ou auteur ne correspond exactement
+跨源搜索	跨源搜尋	Search sources	複数ソース検索	여러 소스 검색	Quellenübergreifend suchen	Rechercher dans les sources
+请先在源管理中导入书源，也可以导入本地 TXT 阅读。	請先在源管理中匯入書源，也可以匯入本機 TXT 閱讀。	Add sources in Sources, or import a local TXT to read.	ソース管理でソースを追加するか、ローカルTXTを取り込んでください。	소스 관리에서 소스를 추가하거나 로컬 TXT를 가져오세요.	Quellen hinzufügen oder lokale TXT zum Lesen importieren.	Ajoutez des sources ou importez un TXT local pour lire.
+返回	返回	Back	戻る	뒤로	Zurück	Retour
+开始阅读	開始閱讀	Read	読む	읽기 시작	Lesen	Lire
+加入书架	加入書架	Add to library	本棚に追加	서재에 추가	Zur Bibliothek hinzufügen	Ajouter à la bibliothèque
+缓存全书	快取全書	Cache entire book	全巻キャッシュ	전체 책 캐시	Ganzes Buch zwischenspeichern	Mettre tout le livre en cache
+导出 TXT	匯出 TXT	Export TXT	TXTを出力	TXT 내보내기	TXT exportieren	Exporter en TXT
+移出书架	移出書架	Remove from library	本棚から削除	서재에서 제거	Aus Bibliothek entfernen	Retirer de la bibliothèque
+章节	章節	Chapters	章	장	Kapitel	Chapitres
+上一章	上一章	Previous chapter	前の章	이전 장	Voriges Kapitel	Chapitre précédent
+下一章	下一章	Next chapter	次の章	다음 장	Nächstes Kapitel	Chapitre suivant
+默认	預設	Default	既定	기본	Standard	Par défaut
+护眼	護眼	Soft green	緑色	눈 보호	Sanftes Grün	Vert doux
+夜间	夜間	Night	夜間	야간	Nacht	Nuit
+本轮跨源搜索仅查询前 24 个已启用的小说书源。	本次跨源搜尋僅查詢前 24 個已啟用的小說書源。	This search checks the first 24 enabled novel sources.	先頭の有効な小説ソース24件を検索します。	활성화된 소설 소스 중 앞의 24개를 검색합니다.	Diese Suche prüft die ersten 24 aktivierten Romanquellen.	Cette recherche interroge les 24 premières sources de romans actives.
+
+工程已被其他程序修改，请重新打开工程后再操作	工程已被其他程式修改，請重新開啟工程後再操作	Project changed externally; reopen it before continuing	外部で変更されました。プロジェクトを開き直してください	외부에서 프로젝트가 변경되었습니다. 다시 열어 주세요	Projekt extern geändert; vor weiteren Aktionen erneut öffnen	Projet modifié ailleurs ; rouvrez-le avant de continuer
+
+此源没有可用的分类入口，请使用搜索。	此源沒有可用的分類入口，請使用搜尋。	No usable categories in this source; use search.	利用可能な分類がありません。検索を使用してください。	사용 가능한 분류가 없습니다. 검색을 사용하세요.	Keine nutzbaren Kategorien; bitte die Suche verwenden.	Aucune catégorie utilisable ; utilisez la recherche.
+
+书架中找不到这本书，请重新加入书架。	書架中找不到這本書，請重新加入書架。	Book is missing from the library; add it again.	本棚にありません。もう一度追加してください。	서재에 책이 없습니다. 다시 추가하세요.	Buch fehlt in der Bibliothek; erneut hinzufügen.	Livre absent de la bibliothèque ; ajoutez-le à nouveau.
+
+全部站点	全部站點	All sites	すべてのサイト	모든 사이트	Alle Seiten	Tous les sites
+分类	分類	Category	分類	분류	Kategorie	Catégorie
+阅读书源（Legado）	閱讀書源（Legado）	Reading sources (Legado)	読書ソース（Legado）	읽기 소스 (Legado)	Lesequellen (Legado)	Sources de lecture (Legado)
+
+跨站搜索	跨站搜尋	Search across sites	複数サイト検索	여러 사이트 검색	Websiteübergreifend suchen	Rechercher sur plusieurs sites
+已加入书架	已加入書架	In library	本棚に追加済み	서재에 추가됨	In der Bibliothek	Dans la bibliothèque
+
+原站下载超时，请稍后重试	原站下載逾時，請稍後重試	Source download timed out. Try again later.	ダウンロードがタイムアウトしました。後で再試行してください。	다운로드 시간이 초과되었습니다. 잠시 후 다시 시도하세요.	Zeitüberschreitung beim Download. Später erneut versuchen.	Délai de téléchargement dépassé. Réessayez plus tard.
+原站拒绝下载（403），可尝试网页浏览	原站拒絕下載（403），可嘗試網頁瀏覽	Source refused the download (403). Try opening the website.	ダウンロードが拒否されました（403）。ブラウザーで開いてください。	다운로드가 거부되었습니다(403). 브라우저에서 열어 보세요.	Download abgelehnt (403). Im Browser versuchen.	Téléchargement refusé (403). Essayez dans le navigateur.
+正在获取下载文件	正在取得下載檔案	Fetching download file	ダウンロードファイルを取得中	다운로드 파일 가져오는 중	Downloaddatei wird abgerufen	Récupération du fichier
+已取消保存	已取消儲存	Save cancelled	保存をキャンセルしました	저장 취소됨	Speichern abgebrochen	Enregistrement annulé
+
+正在解析下载地址	正在解析下載位址	Resolving download address	ダウンロードURLを解析中	다운로드 주소 확인 중	Downloadadresse wird ermittelt	Résolution de l’adresse de téléchargement
+已拷贝下载地址	已複製下載位址	Download address copied	ダウンロードURLをコピーしました	다운로드 주소 복사됨	Downloadadresse kopiert	Adresse de téléchargement copiée
+拷贝地址	複製位址	Copy address	URLをコピー	주소 복사	Adresse kopieren	Copier l’adresse
+
+支持小说静态规则、XPath 和部分 Node.js 脚本接口；漫画及登录交互暂不支持。	支援小說靜態規則、XPath與部分Node.js腳本介面；漫畫及登入互動暫不支援。	Supports static novel rules, XPath and a Node.js API subset; comics and login interaction remain unsupported.	小説の静的ルール、XPath、一部のNode.js APIに対応。漫画とログイン操作は未対応。	소설 정적 규칙, XPath 및 일부 Node.js API를 지원합니다. 만화와 로그인 상호작용은 미지원입니다.	Statische Romanregeln, XPath und eine Node.js-API-Teilmenge; Comics und Login fehlen.	Règles statiques de romans, XPath et sous-ensemble Node.js ; mangas et connexion non pris en charge.
+阅读与 TVBox 共用 Node.js 组件，用于兼容部分书源脚本。	閱讀與TVBox共用Node.js元件，用於相容部分書源腳本。	Reading and TVBox share Node.js for compatible source scripts.	読書とTVBoxでNode.jsを共用し、一部のソーススクリプトに対応します。	읽기와 TVBox는 일부 소스 스크립트용 Node.js를 공유합니다.	Lesen und TVBox nutzen Node.js gemeinsam für kompatible Quellenskripte.	Lecture et TVBox partagent Node.js pour les scripts compatibles.
+章节字数	章節字數	Chapter characters	章の文字数	장 글자 수	Kapitelzeichen	Caractères du chapitre
+按已加载正文统计，包含标点，不计空白。	按已載入正文統計，包含標點，不計空白。	Counts loaded text including punctuation, excluding whitespace.	読込済み本文の句読点を含み、空白を除いた文字数。	불러온 본문의 문장부호를 포함하고 공백은 제외합니다.	Geladener Text einschließlich Satzzeichen, ohne Leerraum.	Texte chargé, ponctuation comprise, espaces exclus.
+共 {0} 章	共 {0} 章	{0} chapters	全{0}章	총 {0}장	{0} Kapitel	{0} chapitres
+总体进度	總體進度	Overall progress	全体の進捗	전체 진도	Gesamtfortschritt	Progression globale
+按章节位置与当前章内滚动比例估算。	按章節位置與目前章內捲動比例估算。	Estimated from chapter position and scrolling within this chapter.	章の位置と現在の章内スクロール位置による推定。	장 위치와 현재 장의 스크롤 비율로 추정합니다.	Geschätzt aus Kapitelposition und Scrollanteil im aktuellen Kapitel.	Estimation selon le chapitre et le défilement dans ce chapitre.
+自动滚动	自動捲動	Auto-scroll	自動スクロール	자동 스크롤	Automatisch scrollen	Défilement automatique
+自动下一章	自動下一章	Auto next chapter	自動で次の章へ	자동 다음 장	Automatisch nächstes Kapitel	Chapitre suivant automatique
+ 像素/秒	 像素/秒	 px/s	 px/秒	 px/초	 px/s	 px/s
+阅读进度	閱讀進度	Reading progress	読書の進捗	읽기 진도	Lesefortschritt	Progression de lecture
+请输入书名或作者	請輸入書名或作者	Enter a book title or author	書名または著者を入力	책 제목 또는 저자를 입력하세요	Buchtitel oder Autor eingeben	Saisissez un titre ou un auteur
+此正文规则需要网页脚本或预处理，当前暂不支持	此正文規則需要網頁腳本或前置處理，目前暫不支援	This body rule requires unsupported browser scripting or preprocessing	本文ルールに未対応のブラウザスクリプトまたは前処理が必要です	이 본문 규칙에는 미지원 브라우저 스크립트 또는 전처리가 필요합니다	Diese Textregel benötigt nicht unterstützte Browser-Skripte oder Vorverarbeitung	Cette règle nécessite des scripts navigateur ou un prétraitement non pris en charge
+
+正在写入 TXT	正在寫入 TXT	Writing TXT	TXTを書き込み中	TXT 쓰는 중	TXT wird geschrieben	Écriture du TXT
+
+已加载 {0} 本	已載入 {0} 本	{0} books loaded	{0}冊を読込済み	{0}권 로드됨	{0} Bücher geladen	{0} livres chargés
+第一章试读	第一章試讀	First-chapter preview	第1章の試読	첫 장 미리보기	Erstes Kapitel lesen	Aperçu du premier chapitre
+重新加载试读	重新載入試讀	Reload preview	試読を再読込	미리보기 다시 로드	Vorschau neu laden	Recharger l’aperçu
+正在读取目录页	正在讀取目錄頁	Loading catalog page	目次ページを読み込み中	목차 페이지 읽는 중	Lade Verzeichnisseite	Chargement de la page du sommaire
+正在加载第一章…	正在載入第一章…	Loading the first chapter…	第1章を読込中…	첫 장 로드 중…	Erstes Kapitel wird geladen…	Chargement du premier chapitre…
+试读已取消	試讀已取消	Preview cancelled	試読をキャンセルしました	미리보기 취소됨	Vorschau abgebrochen	Aperçu annulé
+试读任务中断，请重试	試讀工作中斷，請重試	Preview interrupted; please retry	試読が中断されました。再試行してください	미리보기가 중단되었습니다. 다시 시도하세요	Vorschau unterbrochen; bitte erneut versuchen	Aperçu interrompu ; réessayez
+书源已停用或不可用，无法加载试读	書源已停用或無法使用，無法載入試讀	Source disabled or unavailable; cannot load preview	ソースが無効または利用できず試読を読込できません	소스가 비활성화되었거나 사용할 수 없어 미리보기를 로드할 수 없습니다	Quelle deaktiviert oder nicht verfügbar; Vorschau nicht möglich	Source désactivée ou indisponible ; aperçu impossible
+下载地址解析中断	下載位址解析中斷	Download address resolution interrupted	ダウンロードURL解析が中断されました	다운로드 주소 확인이 중단되었습니다	Ermittlung der Downloadadresse unterbrochen	Résolution de l’adresse de téléchargement interrompue
+Kokoro 运行时加载失败	無法載入 Kokoro 執行環境	Failed to load the Kokoro runtime	Kokoro ランタイムを読み込めませんでした	Kokoro 런타임을 불러오지 못했습니다	Die Kokoro-Laufzeitumgebung konnte nicht geladen werden	Impossible de charger l’environnement d’exécution de Kokoro
+Kokoro 模型加载失败	無法載入 Kokoro 模型	Failed to load the Kokoro model	Kokoro モデルを読み込めませんでした	Kokoro 모델을 불러오지 못했습니다	Das Kokoro-Modell konnte nicht geladen werden	Impossible de charger le modèle Kokoro
+朗读参数无效	朗讀參數無效	Invalid read-aloud settings	読み上げの設定が無効です	소리 내어 읽기 설정이 올바르지 않습니다	Ungültige Vorleseeinstellungen	Paramètres de lecture à voix haute non valides
+Kokoro 语音合成失败	Kokoro 語音合成失敗	Kokoro speech synthesis failed	Kokoro の音声合成に失敗しました	Kokoro 음성 합성에 실패했습니다	Kokoro-Sprachsynthese fehlgeschlagen	Échec de la synthèse vocale avec Kokoro
+Kokoro 本地朗读	Kokoro 本機朗讀	Kokoro offline reader	Kokoro オフライン読み上げ	Kokoro 오프라인 읽기	Kokoro-Offline-Sprachausgabe	Lecture vocale hors ligne avec Kokoro
+中文小说离线朗读。安装时下载约 348 MiB 的模型包及独立运行环境，无需另装 Python。	中文小說離線朗讀。安裝時下載約 348 MiB 的模型套件及獨立執行環境，無需另裝 Python。	Read Chinese novels aloud offline. Setup downloads the model (about 348 MiB) and a private runtime. No separate Python installation is needed.	中国語の小説をオフラインで読み上げます。インストール時にモデル（約348 MiB）と専用の実行環境をダウンロードします。Python の別途インストールは不要です。	중국어 소설을 오프라인으로 읽어 줍니다. 설치 시 모델(약 348 MiB)과 전용 실행 환경을 다운로드합니다. Python을 따로 설치할 필요가 없습니다.	Chinesische Romane offline vorlesen lassen. Bei der Installation werden das Modell (ca. 348 MiB) und eine eigene Laufzeitumgebung heruntergeladen. Eine separate Python-Installation ist nicht erforderlich.	Lecture hors ligne de romans en chinois. L’installation télécharge le modèle (environ 348 Mio) et son environnement autonome. Aucune installation séparée de Python n’est nécessaire.
+请先在第三方支持中安装 Kokoro 朗读组件。	請先在第三方支援中安裝 Kokoro 朗讀元件。	Install the Kokoro read-aloud component in Third-party Support first.	まず「外部コンポーネント」で Kokoro 読み上げコンポーネントをインストールしてください。	먼저 타사 지원에서 Kokoro 읽기 구성 요소를 설치하세요.	Installieren Sie zuerst die Kokoro-Vorlesekomponente unter „Drittanbieter-Unterstützung“.	Installez d’abord le composant de lecture vocale Kokoro dans « Composants tiers ».
+Kokoro 朗读校验通过。	Kokoro 朗讀驗證通過。	Kokoro read-aloud check passed.	Kokoro の読み上げテストに成功しました。	Kokoro 읽기 테스트를 통과했습니다.	Kokoro-Vorlesetest erfolgreich.	Le test de lecture vocale de Kokoro a réussi.
+Kokoro 朗读校验失败。	Kokoro 朗讀驗證失敗。	Kokoro read-aloud check failed.	Kokoro の読み上げテストに失敗しました。	Kokoro 읽기 테스트에 실패했습니다.	Kokoro-Vorlesetest fehlgeschlagen.	Le test de lecture vocale de Kokoro a échoué.
+重新安装	重新安裝	Reinstall	再インストール	다시 설치	Neu installieren	Réinstaller
+无法打开音频输出设备	無法開啟音訊輸出裝置	Cannot open the audio output device	音声出力デバイスを開けません	오디오 출력 장치를 열 수 없습니다	Audioausgabegerät kann nicht geöffnet werden	Impossible d’ouvrir le périphérique de sortie audio
+无法启动朗读进程	無法啟動朗讀程序	Cannot start the read-aloud process	読み上げプロセスを開始できません	읽기 프로세스를 시작할 수 없습니다	Vorleseprozess kann nicht gestartet werden	Impossible de démarrer le processus de lecture vocale
+朗读进程通信中断	與朗讀程序的通訊中斷	Lost connection to the read-aloud process	読み上げプロセスとの通信が途切れました	읽기 프로세스와의 연결이 끊어졌습니다	Verbindung zum Vorleseprozess unterbrochen	Connexion au processus de lecture vocale interrompue
+朗读进程返回了无效音频	朗讀程序傳回無效的音訊	The read-aloud process returned invalid audio	読み上げプロセスから無効な音声データが返されました	읽기 프로세스가 잘못된 오디오를 반환했습니다	Der Vorleseprozess hat ungültige Audiodaten zurückgegeben	Le processus de lecture vocale a renvoyé des données audio non valides
+朗读	朗讀	Read aloud	読み上げ	소리 내어 읽기	Vorlesen	Lire à voix haute
+朗读设置	朗讀設定	Read-aloud settings	読み上げ設定	소리 내어 읽기 설정	Vorleseeinstellungen	Paramètres de lecture vocale
+音色	音色	Voice	声の種類	목소리	Stimme	Voix
+语速	語速	Speed	読み上げ速度	읽기 속도	Sprechtempo	Débit
+试听	試聽	Preview voice	試聴	미리 듣기	Stimme testen	Écouter un extrait
+停止试听	停止試聽	Stop preview	試聴を停止	미리 듣기 중지	Hörprobe stoppen	Arrêter l’extrait
+暂停朗读	暫停朗讀	Pause reading	読み上げを一時停止	읽기 일시 정지	Vorlesen pausieren	Suspendre la lecture
+继续朗读	繼續朗讀	Resume reading	読み上げを再開	이어서 읽기	Weiter vorlesen	Reprendre la lecture
+停止朗读	停止朗讀	Stop reading	読み上げを停止	읽기 중지	Vorlesen beenden	Arrêter la lecture
+女声	女聲	Female	女性の声	여성	Frauenstimme	Voix féminine
+男声	男聲	Male	男性の声	남성	Männerstimme	Voix masculine
+当前章节没有可朗读的内容。	目前章節沒有可朗讀的內容。	There is no text to read aloud in this chapter.	この章には読み上げられるテキストがありません。	이 장에는 읽어 줄 내용이 없습니다.	Dieses Kapitel enthält keinen Text zum Vorlesen.	Ce chapitre ne contient aucun texte à lire à voix haute.
+正在准备朗读…	正在準備朗讀…	Preparing to read aloud…	読み上げを準備しています…	소리 내어 읽기 준비 중…	Vorlesen wird vorbereitet…	Préparation de la lecture vocale…
+加载模型 {n} 秒	載入模型 {n} 秒	Loading model {n} s	モデル読込中 {n} 秒	모델 로딩 {n}초	Modell laden {n} s	Chargement du modèle {n} s
+合成语音 {n} 秒	合成語音 {n} 秒	Synthesizing {n} s	音声合成中 {n} 秒	음성 합성 {n}초	Sprachsynthese {n} s	Synthèse vocale {n} s
+缓冲语音 {n} 秒	緩衝語音 {n} 秒	Buffering {n} s	音声バッファ中 {n} 秒	음성 버퍼링 {n}초	Puffern {n} s	Mise en mémoire tampon {n} s
+朗读引擎正在使用中，请稍后重试。	朗讀引擎正在使用中，請稍後再試。	The narration engine is in use. Try again later.	読み上げエンジンは使用中です。しばらくしてからもう一度お試しください。	낭독 엔진이 사용 중입니다. 잠시 후 다시 시도하세요.	Die Vorlese-Engine wird gerade verwendet. Bitte versuchen Sie es später erneut.	Le moteur de lecture est en cours d’utilisation. Réessayez plus tard.
+朗读时按句高亮，自动滚动将暂停。	朗讀時會逐句醒目標示，並暫停自動捲動。	While reading aloud, the app highlights each sentence and pauses auto-scroll.	読み上げ中は文ごとに強調表示し、自動スクロールを一時停止します。	읽는 동안 문장별로 강조 표시하고 자동 스크롤을 일시 정지합니다.	Beim Vorlesen wird jeder Satz hervorgehoben und der automatische Bildlauf pausiert.	Pendant la lecture à voix haute, chaque phrase est surlignée et le défilement automatique est suspendu.
+引擎	引擎	Engine	エンジン	엔진	Engine	Moteur
+风格	風格	Style	スタイル	스타일	Stil	Style
+自然	自然	Natural	自然	자연스럽게	Natürlich	Naturel
+小说演绎	小說演繹	Storytelling	物語風	소설 낭독	Erzählung	Narration
+温柔	溫柔	Gentle	やさしく	부드럽게	Sanft	Doux
+沉稳	沉穩	Calm	落ち着いた声	차분하게	Ruhig	Posé
+悬疑	懸疑	Suspense	サスペンス	긴장감 있게	Spannend	Suspense
+苏瑶	蘇瑤	Serena	Serena	Serena	Serena	Serena
+福伯	福伯	Uncle Fu	Uncle Fu	Uncle Fu	Uncle Fu	Uncle Fu
+十三	十三	Vivian	Vivian	Vivian	Vivian	Vivian
+晓东	曉東	Dylan	Dylan	Dylan	Dylan	Dylan
+程川	程川	Eric	Eric	Eric	Eric	Eric
+甜茶	甜茶	Ryan	Ryan	Ryan	Ryan	Ryan
+艾登	艾登	Aiden	Aiden	Aiden	Aiden	Aiden
+小野杏	小野杏	Ono Anna	小野杏	Ono Anna	Ono Anna	Ono Anna
+素熙	素熙	Sohee	Sohee	소희	Sohee	Sohee
+Qwen3-TTS 1.7B 本地朗读	Qwen3-TTS 1.7B 本機朗讀	Qwen3-TTS 1.7B offline narration	Qwen3-TTS 1.7B ローカル読み上げ	Qwen3-TTS 1.7B 오프라인 낭독	Qwen3-TTS 1.7B offline vorlesen	Lecture locale Qwen3-TTS 1.7B
+模型及独立运行环境合计下载约	模型和獨立執行環境的下載量約為	Model and private runtime download about	モデルと専用環境の合計ダウンロード量は約	모델과 전용 런타임의 총 다운로드 용량 약	Download für Modell und eigene Laufzeitumgebung ca.	Téléchargement du modèle et de son environnement dédié, environ
+优先使用 NVIDIA 显卡。请预留 15 GiB 磁盘空间，显存不足时停止朗读。	優先使用 NVIDIA 顯示卡。請預留 15 GiB 磁碟空間，顯示記憶體不足時停止朗讀。	Prefers NVIDIA GPUs. Allow 15 GiB of disk space. Narration stops if GPU memory runs out.	NVIDIA GPU を優先します。ディスクに 15 GiB の空きが必要です。GPU メモリが不足すると読み上げを停止します。	NVIDIA GPU를 우선 사용합니다. 디스크 공간을 15 GiB 확보하세요. GPU 메모리가 부족하면 낭독을 중지합니다.	NVIDIA-GPUs werden bevorzugt. Bitte 15 GiB Speicherplatz freihalten. Bei zu wenig Grafikspeicher stoppt die Wiedergabe.	Priorité au GPU NVIDIA. Prévoyez 15 Gio sur le disque. La lecture s’arrête si la mémoire vidéo est insuffisante.
+未检测到 NVIDIA 显卡，使用 CPU（最多 2 个推理线程），合成可能较慢。	未偵測到 NVIDIA 顯示卡，使用 CPU（最多 2 個推論執行緒），合成可能較慢。	No NVIDIA GPU detected. CPU synthesis uses up to two inference threads and may be slow.	NVIDIA GPU が見つかりません。CPU の推論スレッドは最大 2 つで、合成に時間がかかる場合があります。	NVIDIA GPU가 감지되지 않았습니다. CPU 추론 스레드를 최대 2개 사용하며 합성이 느릴 수 있습니다.	Keine NVIDIA-GPU erkannt. Die CPU verwendet bis zu zwei Inferenzthreads. Die Synthese kann langsam sein.	Aucun GPU NVIDIA détecté. La synthèse sur processeur utilise deux fils d’inférence au maximum et peut être lente.
+请先在第三方支持中安装 Qwen3-TTS 朗读组件。	請先在第三方支援中安裝 Qwen3-TTS 朗讀元件。	Install Qwen3-TTS in Third-party Support first.	外部コンポーネントで Qwen3-TTS を先にインストールしてください。	타사 지원에서 Qwen3-TTS를 먼저 설치하세요.	Installieren Sie zunächst Qwen3-TTS unter Drittanbieter-Unterstützung.	Installez d’abord Qwen3-TTS dans les composants tiers.
+正在本机加载 Qwen3-TTS 并试合成短句…	正在本機載入 Qwen3-TTS 並試合成短句…	Loading Qwen3-TTS locally and synthesizing a test phrase…	Qwen3-TTS をローカルに読み込み、短文の合成を確認しています…	Qwen3-TTS를 로컬로 불러와 짧은 문장을 합성하는 중…	Qwen3-TTS wird lokal geladen und ein Testsatz synthetisiert…	Chargement local de Qwen3-TTS et synthèse d’une phrase de test…
+Qwen3-TTS 朗读校验失败。	Qwen3-TTS 朗讀驗證失敗。	Qwen3-TTS narration check failed.	Qwen3-TTS の読み上げ確認に失敗しました。	Qwen3-TTS 낭독 확인에 실패했습니다.	Qwen3-TTS-Prüfung fehlgeschlagen.	Échec du test de lecture Qwen3-TTS.
+Qwen3-TTS 朗读校验通过。	Qwen3-TTS 朗讀驗證通過。	Qwen3-TTS narration check passed.	Qwen3-TTS の読み上げを確認しました。	Qwen3-TTS 낭독 확인을 통과했습니다.	Qwen3-TTS-Prüfung erfolgreich.	Test de lecture Qwen3-TTS réussi.
+Qwen3-TTS 正在使用中，请稍后重试。	Qwen3-TTS 正在使用中，請稍後再試。	Qwen3-TTS is in use. Try again later.	Qwen3-TTS は使用中です。後でもう一度お試しください。	Qwen3-TTS를 사용 중입니다. 잠시 후 다시 시도하세요.	Qwen3-TTS wird verwendet. Bitte später erneut versuchen.	Qwen3-TTS est en cours d’utilisation. Réessayez plus tard.
+Qwen3-TTS 运行时加载失败	Qwen3-TTS 執行環境載入失敗	Failed to load the Qwen3-TTS runtime	Qwen3-TTS 実行環境の読み込みに失敗しました	Qwen3-TTS 런타임을 불러오지 못했습니다	Qwen3-TTS-Laufzeitumgebung konnte nicht geladen werden	Échec du chargement de l’environnement Qwen3-TTS
+Qwen3-TTS 模型加载失败	Qwen3-TTS 模型載入失敗	Failed to load the Qwen3-TTS model	Qwen3-TTS モデルの読み込みに失敗しました	Qwen3-TTS 모델을 불러오지 못했습니다	Qwen3-TTS-Modell konnte nicht geladen werden	Échec du chargement du modèle Qwen3-TTS
+Qwen3-TTS 语音合成失败	Qwen3-TTS 語音合成失敗	Qwen3-TTS speech synthesis failed	Qwen3-TTS の音声合成に失敗しました	Qwen3-TTS 음성 합성에 실패했습니다	Qwen3-TTS-Sprachsynthese fehlgeschlagen	Échec de la synthèse vocale Qwen3-TTS
+Qwen3-TTS 可用内存不足。	Qwen3-TTS 可用記憶體不足。	Insufficient memory for Qwen3-TTS.	Qwen3-TTS のメモリが不足しています。	Qwen3-TTS를 위한 메모리가 부족합니다.	Nicht genügend Arbeitsspeicher für Qwen3-TTS.	Mémoire insuffisante pour Qwen3-TTS.
+Qwen3-TTS 依赖库加载失败，请检查 Microsoft Visual C++ 2015–2022 x64 运行库。	Qwen3-TTS 相依程式庫載入失敗，請檢查 Microsoft Visual C++ 2015–2022 x64 執行階段。	Qwen3-TTS failed to load a dependency. Check the Microsoft Visual C++ 2015–2022 x64 runtime.	Qwen3-TTS の依存ライブラリを読み込めません。Microsoft Visual C++ 2015–2022 x64 ランタイムを確認してください。	Qwen3-TTS 라이브러리를 불러오지 못했습니다. Microsoft Visual C++ 2015–2022 x64 런타임을 확인하세요.	Qwen3-TTS konnte eine Bibliothek nicht laden. Prüfen Sie die Microsoft Visual C++ 2015–2022 x64-Laufzeitumgebung.	Une dépendance de Qwen3-TTS n’a pas pu être chargée. Vérifiez le runtime Microsoft Visual C++ 2015–2022 x64.
+Qwen3-TTS 显存不足，请释放显存后重试。	Qwen3-TTS 顯示記憶體不足，請釋放後重試。	Qwen3-TTS ran out of GPU memory. Free some VRAM and try again.	Qwen3-TTS の GPU メモリが不足しています。空きを確保して再試行してください。	Qwen3-TTS GPU 메모리가 부족합니다. 메모리를 확보하고 다시 시도하세요.	Nicht genügend Grafikspeicher für Qwen3-TTS. Geben Sie Grafikspeicher frei und versuchen Sie es erneut.	Mémoire vidéo insuffisante pour Qwen3-TTS. Libérez de la mémoire vidéo et réessayez.
+Qwen3-TTS 无法使用 CUDA，请检查 NVIDIA 显卡驱动和 GPU 运行环境。	Qwen3-TTS 無法使用 CUDA，請檢查 NVIDIA 顯示卡驅動程式和 GPU 執行環境。	Qwen3-TTS cannot use CUDA. Check the NVIDIA driver and GPU runtime.	Qwen3-TTS で CUDA を使用できません。NVIDIA ドライバーと GPU 実行環境を確認してください。	Qwen3-TTS에서 CUDA를 사용할 수 없습니다. NVIDIA 드라이버와 GPU 런타임을 확인하세요.	Qwen3-TTS kann CUDA nicht verwenden. Prüfen Sie NVIDIA-Treiber und GPU-Laufzeitumgebung.	Qwen3-TTS ne peut pas utiliser CUDA. Vérifiez le pilote NVIDIA et l’environnement GPU.
+书源域名解析失败，请检查网络或更换书源	書源網域解析失敗，請檢查網路或更換書源	Cannot resolve the source host. Check your connection or switch sources.	書籍ソースのホスト名を解決できません。ネットワークを確認するか、別のソースに切り替えてください。	도서 소스의 호스트 이름을 확인할 수 없습니다. 네트워크를 확인하거나 다른 소스로 전환하세요.	Der Hostname der Buchquelle konnte nicht aufgelöst werden. Prüfen Sie die Verbindung oder wechseln Sie die Quelle.	Impossible de résoudre le nom d’hôte de la source. Vérifiez votre connexion ou changez de source.
+此书源需要暂不支持的 Java 接口，请尝试跨站搜索	此書源需要暫不支援的 Java 介面，請嘗試跨站搜尋	This source requires unsupported Java APIs. Try searching other sites.	この書籍ソースには未対応の Java API が必要です。ほかのサイトで検索してください。	이 도서 소스에는 지원되지 않는 Java API가 필요합니다. 다른 사이트에서 검색해 보세요.	Diese Buchquelle benötigt nicht unterstützte Java-APIs. Versuchen Sie die Suche auf anderen Websites.	Cette source requiert des API Java non prises en charge. Essayez de rechercher le livre sur d’autres sites.
+章节需要登录或订阅，无法获取完整正文	章節需要登入或訂閱，無法取得完整正文	Sign-in or a subscription is required for the full chapter.	章の全文を読むにはログインまたは購読が必要です。	전체 장을 읽으려면 로그인 또는 구독이 필요합니다.	Das vollständige Kapitel erfordert eine Anmeldung oder ein Abonnement.	La lecture du chapitre complet nécessite une connexion ou un abonnement.
+本章使用网页专用字体，请在官网阅读	本章使用網頁專用字型，請在官網閱讀	This chapter uses a custom web font. Read it on the official site.	この章では専用のウェブフォントを使用しています。公式サイトでお読みください。	이 장은 전용 웹 글꼴을 사용합니다. 공식 사이트에서 읽어 주세요.	Dieses Kapitel verwendet eine spezielle Webschrift. Bitte auf der Originalseite lesen.	Ce chapitre utilise une police web spéciale. Consultez le site officiel pour le lire.
+缓存可能只有试读片段，请在官网核对	快取可能只有試讀片段，請在官網核對	The cached text may only be a preview. Check the official site.	キャッシュは試し読み部分だけの可能性があります。公式サイトでご確認ください。	캐시에 미리보기만 있을 수 있습니다. 공식 사이트에서 확인하세요.	Der Cache enthält möglicherweise nur eine Leseprobe. Bitte auf der Originalseite prüfen.	Le cache ne contient peut-être qu’un extrait. Vérifiez sur le site officiel.
+官网阅读	官網閱讀	Read on official site	公式サイトで読む	공식 사이트에서 읽기	Auf der Originalseite lesen	Lire sur le site officiel
+仅提供下载	僅提供下載	Download only	ダウンロードのみ	다운로드 전용	Nur Download	Téléchargement uniquement
+原站下载	原站下載	Download from source	配信元からダウンロード	원본 사이트에서 다운로드	Download vom Anbieter	Télécharger depuis le site
+补下载缺失章节	補下載缺少的章節	Retrying missing chapters	未取得の章を再取得中	누락된 장 다시 다운로드 중	Fehlende Kapitel erneut laden	Nouvel essai pour les chapitres manquants
+下载	下載	Download	ダウンロード	다운로드	Herunterladen	Télécharger
+下载文件格式与预期不符	下載檔案格式與預期不符	Unexpected download format	ダウンロード形式が異なります	다운로드 형식 불일치	Unerwartetes Downloadformat	Format de téléchargement inattendu
+未解析到 TXT、ZIP、RAR 或 7z 下载地址	未解析到 TXT、ZIP、RAR 或 7z 下載位址	No TXT, ZIP, RAR or 7z download found	TXT、ZIP、RAR、7z のリンクがありません	TXT, ZIP, RAR 또는 7z 다운로드 없음	Kein TXT-, ZIP-, RAR- oder 7z-Download gefunden	Aucun téléchargement TXT, ZIP, RAR ou 7z trouvé
+自动更新	自動更新	Auto-update	自動更新	자동 업데이트	Automatisch aktualisieren	Mise à jour automatique
+每	每	Every	間隔	매	Alle	Toutes les
+小时更新一次	小時更新一次	hours	時間ごとに更新	시간마다 업데이트	Stunden	heures
+优先使用订阅缓存，关闭自动更新后可手动刷新。	優先使用訂閱快取，關閉自動更新後可手動重新整理。	Cached subscriptions load first. Manual refresh remains available when auto-update is off.	購読キャッシュを優先します。自動更新をオフにしても手動で更新できます。	구독 캐시를 먼저 사용합니다. 자동 업데이트를 꺼도 수동으로 새로 고칠 수 있습니다.	Abos zuerst aus dem Cache laden. Manuelle Aktualisierung ist auch ohne Automatik möglich.	Le cache des abonnements est prioritaire. L’actualisation manuelle reste disponible.
+订阅已加载	訂閱已載入	Subscriptions loaded	購読を読み込みました	구독을 불러왔습니다	Abonnements geladen	Abonnements chargés
+歌词颜色	歌詞顏色	Lyrics color	歌詞の色	가사 색상	Liedtextfarbe	Couleur des paroles
+网页浏览	網頁瀏覽	Open in browser	ブラウザーで開く	브라우저에서 열기	Im Browser öffnen	Ouvrir dans le navigateur
+章节下载线程数	章節下載執行緒數	Chapter download threads	章のダウンロードスレッド数	챕터 다운로드 스레드 수	Download-Threads für Kapitel	Threads de téléchargement des chapitres
+1–8，默认 4。缓存与导出共用，实际并发受书源限制。	1–8，預設 4。快取與匯出共用，實際並行數受書源限制。	1–8, default 4. Caching and export share this setting. Source limits apply.	1～8、既定は4。キャッシュと書き出しに共通で、配信元の制限が適用されます。	1~8, 기본값 4. 캐시와 내보내기에 공통 적용되며 출처 제한을 따릅니다.	1–8, Standard 4. Gilt für Cache und Export. Quellenlimits gelten.	1 à 8, par défaut 4. Réglage commun au cache et à l’export, selon les limites de la source.
+请在阅读页确认缺失章节	請在閱讀頁確認缺失章節	Check missing chapters in Reading	読書画面で不足している章を確認してください	읽기 화면에서 누락된 챕터를 확인하세요	Fehlende Kapitel im Lesebereich prüfen	Vérifiez les chapitres manquants dans Lecture
+缺失章节	缺失章節	Missing chapters	不足している章	누락된 챕터	Fehlende Kapitel	Chapitres manquants
+继续导出	繼續匯出	Continue export	出力を続ける	내보내기 계속	Weiter exportieren	Poursuivre
+重试仅下载缺失章节。继续导出将跳过以下章节。	重試僅下載缺失章節。繼續匯出將略過以下章節。	Retry downloads only missing chapters. Continuing skips the chapters below.	再試行では不足分のみ取得します。続行すると以下の章を除外します。	누락된 챕터만 다시 받습니다. 계속하면 아래 챕터를 건너뜁니다.	Erneut versuchen lädt nur fehlende Kapitel. Beim Fortfahren werden diese übersprungen.	Réessayer ne télécharge que les chapitres manquants. Poursuivre les ignore.
+没有可导出的正文，请重试。	沒有可匯出的正文，請重試。	No chapters to export. Please retry.	出力可能な章がありません。再試行してください。	내보낼 챕터가 없습니다. 다시 시도하세요.	Keine Kapitel zum Exportieren. Bitte erneut versuchen.	Aucun chapitre à exporter. Veuillez réessayer.

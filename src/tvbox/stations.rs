@@ -46,19 +46,26 @@ pub(super) fn restore_cms(previous:&[CachedSite])->Vec<Site>{
     }).collect()
 }
 fn rebase(value: &Value, old: &str, new: &str) -> Value {
+    rebase_from(value, &[old], new)
+}
+pub(super) fn rebase_from(value: &Value, origins: &[impl AsRef<str>], new: &str) -> Value {
     match value {
-        Value::String(text) => Value::String(
-            text.strip_prefix(old)
-                .map(|tail| format!("{new}{tail}"))
-                .unwrap_or_else(|| text.clone()),
-        ),
+        Value::String(text) => {
+            let (prefix, url) = text.strip_prefix("json:").map_or(("", text.as_str()), |url| ("json:", url));
+            Value::String(origins.iter().find_map(|old| {
+                let old = old.as_ref();
+                url.strip_prefix(old)
+                    .filter(|tail| !old.is_empty() && (tail.is_empty() || tail.starts_with(['/', '?', '#'])))
+                    .map(|tail| format!("{prefix}{new}{tail}"))
+            }).unwrap_or_else(|| text.clone()))
+        }
         Value::Array(values) => {
-            Value::Array(values.iter().map(|value| rebase(value, old, new)).collect())
+            Value::Array(values.iter().map(|value| rebase_from(value, origins, new)).collect())
         }
         Value::Object(values) => Value::Object(
             values
                 .iter()
-                .map(|(key, value)| (key.clone(), rebase(value, old, new)))
+                .map(|(key, value)| (key.clone(), rebase_from(value, origins, new)))
                 .collect(),
         ),
         _ => value.clone(),
@@ -111,6 +118,16 @@ pub(super) fn merge(previous: &[CachedSite], fresh: Vec<Site>, base: &str) -> Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_rebase_an_exact_local_origin_after_restart() {
+        let old = "http://127.0.0.1:3210";
+        let new = "http://127.0.0.1:7890";
+        let value = json!({"urls":[format!("{old}/play"),format!("{old}1/other"),"https://example.invalid"]});
+        let updated = rebase(&value,old,new);
+        assert_eq!(updated["urls"][0],format!("{new}/play"));
+        assert_eq!(updated["urls"][1],value["urls"][1]);
+        assert_eq!(rebase(&value,"",new),value);
+    }
     #[test]
     fn cms_snapshot_retains_remote_url_and_disabled_state_for_offline_metadata(){
         let site=Site{key:"one:cms".into(),name:"CMS".into(),api:"https://example.invalid/api.php/provide/vod/?token=abc".into(),kind:SiteKind::Cms,enabled:false,searchable:true,..Default::default()};

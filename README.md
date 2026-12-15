@@ -21,13 +21,14 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 **附加工具**
 
+- **小说阅读**：用 `.uybk` 管理书源和订阅，浏览分类与榜单或用浏览器打开分类、按书名或作者模糊或精准搜索并按书源筛选、试读或导入本地 TXT，支持浏览历史、目录与进度保存、断点续传、缺章重试或跳过、完整缓存后的章节重组。后台任务中心可管理原站下载、并发缓存和 TXT 导出。可选装 Kokoro 或 Qwen3-TTS 离线朗读并按句高亮。
 - **文档阅读与编辑**：文本和代码高亮；Markdown／RTF 原生直读，支持常用 HTML 与富文本。Windows RTF 支持独立编辑、图片和表格。
 - **文件与表格预览**：预览 PDF、办公文档及常见图片，图片预览共用缩放模式和通道选择。可编辑 CSV／TSV／PSV，或只读查看 XLS／XLSX／ODS，支持查找复制与固定行列编号。
-- **音视频工具**：多文件编辑、转码与队列／合并导出，支持可恢复进度的页签／可选置顶的多个独立画中画窗口／全屏播放、视频倍速、播放列表、多音轨与字幕、网络音频无转码缓存及本地同名／来源LRC同步歌词及波形切换、内嵌／外部音轨波形与试听、独立字幕预览、透明视频 GPU 播放及编辑预览、序列输出、画面比例和可续编／打包的工程。字幕支持生成与语言匹配、中英日韩离线／实时翻译及缓存回放、独立播放叠加及统一或原生 ASS 显示、ASS／SSA／SRT／WebVTT 编辑与字幕转换，以及内嵌字幕原格式提取、MKV 样式保留和画面烧录。
+- **音视频工具**：多文件编辑、转码与队列／合并导出，支持可恢复进度的页签／可选置顶的多个独立画中画窗口／全屏播放、视频倍速、播放列表、多音轨与字幕、网络音频无转码缓存及本地同名／来源LRC同步歌词及波形切换、音乐悬窗歌词调色、内嵌／外部音轨波形与试听、独立字幕预览、透明视频 GPU 播放及编辑预览、序列输出、画面比例和可续编／打包的工程。字幕支持生成与语言匹配、中英日韩离线／实时翻译及缓存回放、独立播放叠加及统一或原生 ASS 显示、ASS／SSA／SRT／WebVTT 编辑与字幕转换，以及内嵌字幕原格式提取、MKV 样式保留和画面烧录。
 - **录屏**：Windows 支持屏幕、区域和摄像头录制，以及带实时预览的摄像头画中画。可录制系统声音、麦克风或两者混音，成品自动保存为 MKV／MP4。
-- **网络视频**：频道列表支持分组、台标和多源切换，网络播放支持缓冲等待与自动续播，普通点播 HLS 支持磁盘后台预取与部分图片包装分片；网页 HLS 或视频提取支持格式选择、下载与缓存，Windows 提供浏览器助手。`.utv` 影视工程（兼容旧 `.utvbox`）支持 CatPaw JS 与 JSON CMS 多来源合并、站点与推荐来源管理、分类筛选、精确影片去重、剧集分组与按片名相关性排序的跨站搜索、JSON 与部分源内标识解析、WebView2 网页嗅探，以及失败自动换线与按剧跳过片头片尾。
+- **网络视频**：支持多源频道列表、HLS 预取、音视频分轨或合并缓存、TVBox 歌单并行缓存与按曲续传、自动续播以及网页视频提取与下载。TVBox 影视工程可合并 CatPaw JS 与 JSON CMS 订阅，优先使用缓存，可定时或手动更新。支持分类筛选、跨站搜索、选集换线、跳过片头片尾和本地订阅服务故障恢复。
 - **四方连续图**：提取最小循环、错位排列图案，在矩形、菱形或六边形 Tile 上分层绘制并回绕边缘。可将单张矩形或菱形图拆成独立格子、逐格或合并导出 PNG，也可保存含图层和素材库的工程，另提供独立 PS 插件。
-- **错误诊断**：共用日志记录录屏、后台任务失败和运行时错误，便于排查问题。
+- **错误诊断**：共用日志记录 TVBox 联网故障与恢复结果、录屏问题、后台任务失败和运行时错误。
 - **日常与组件管理**：多页签、最近记录、文件定位与关联、深浅主题、七语言、界面与文本中的系统彩色 emoji 和在线更新；按需安装组件，识别运行库可选 CPU／GPU 或同时保留，支持检测与手动路径。
 
 ### TVBox 功能免责声明
@@ -52,6 +53,7 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 - PDF／Office 内置编辑、自由多轨剪辑、加密文档、宏格式和苹果办公格式尚不支持。办公文档可在 LibreOffice 中编辑，表格预览不重算公式或还原完整样式。
 - Word／演示文档预览需要 LibreOffice 和 PDFium；媒体处理、网页提取分别需要 FFmpeg、yt-dlp。组播频道需要线路提供对应信号；浏览器助手不传 Cookie，部分站点或受保护视频无法播放。CatPaw 影视订阅需要 Node.js，网页嗅探需要 Microsoft Edge WebView2 Runtime；暂不支持安卓 JAR 和普通 JS Spider，解析不保证所有线路可用。
 - PSB仅支持合成图只读预览；分层 PSD 编辑限于 8 位 RGB 像素层、组、基本蒙版与受支持的横排文字，智能对象支持移动、图层属性和栅格化，内部内容只读。只能读取合成图的智能对象文档可导出为普通图片。目录和图片浏览、ICO 兼容范围有限；图片去水印未开放，连续图不自动修补接缝；高度 Tile 暂仅支持旧工程只读预览。
+- 缺少分类时可尝试识别静态首页导航，部分移动书源优先尝试桌面网页。部分小说书源脚本需要 Node.js，仅兼容部分 Java 接口。暂不支持站点登录、漫画和 TXT 以外的阅读导出，订阅章节或使用专用字体的内容可能需要在官网阅读。
 - 原位覆盖会修改源文件，撤销不是永久备份；九宫格替换前请预览或使用 `--dry-run`。
 
 ## English
@@ -70,13 +72,14 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 
 **Additional tools**
 
+- **Novel reading**: Manage sources and subscriptions in `.uybk` projects, browse categories and rankings, open categories in a browser, search across sources with fuzzy or exact title and author matching, filter by site, preview novels, import local TXT, revisit book details, navigate chapters, save progress, resume downloads, retry or skip missing chapters, and reconstruct chapters from complete caches. Manage source downloads, parallel caching and TXT exports in the background task center. Install Kokoro or Qwen3-TTS for offline narration with sentence highlighting.
 - **Documents**: Highlight text and code; read Markdown/RTF directly with common HTML and rich-text support. Edit RTF with images and tables on Windows.
 - **Files and tables**: Preview PDFs, Office documents and common images with shared image scale modes and channel selections. Edit CSV/TSV/PSV or read XLS/XLSX/ODS, with search, copy and fixed row/column coordinates.
-- **Audio and video**: Edit and transcode multiple files, export queues or merged media, and use resumable tabbed, multiple independent, optionally always-on-top picture-in-picture windows or fullscreen playback, video speed control, playlists, multiple tracks, subtitles, lossless network audio caching and local sidecar/source-provided synchronized LRC lyrics and waveform switching, embedded/external audio waveforms with track switching and independent subtitle previews, GPU playback/editor previews including transparency, image sequences, display ratios and resumable or shareable projects. Subtitles support generation and language matching, offline/live translation among Chinese, English, Japanese and Korean, cached replay, independent playback overlays and unified or native ASS display, ASS/SSA/SRT/WebVTT editing, subtitle conversion, extraction in the embedded track's original format, style retention in MKV and burn-in.
+- **Audio and video**: Edit and transcode multiple files, export queues or merged media, and use resumable tabbed, multiple independent, optionally always-on-top picture-in-picture windows or fullscreen playback, video speed control, playlists, multiple tracks, subtitles, lossless network audio caching and local sidecar/source-provided synchronized LRC lyrics and waveform switching, customizable lyric color in the floating music player, embedded/external audio waveforms with track switching and independent subtitle previews, GPU playback/editor previews including transparency, image sequences, display ratios and resumable or shareable projects. Subtitles support generation and language matching, offline/live translation among Chinese, English, Japanese and Korean, cached replay, independent playback overlays and unified or native ASS display, ASS/SSA/SRT/WebVTT editing, subtitle conversion, extraction in the embedded track's original format, style retention in MKV and burn-in.
 - **Screen recording**: On Windows, record screens, regions or a webcam, with live picture-in-picture preview. Recordings save automatically as MKV/MP4 with optional system audio, microphone audio or a mix of both.
-- **Online video**: Channel lists support groups, logos and multiple sources, with buffering and automatic resumption for network playback and disk read-ahead and selected image-wrapped segments for regular VOD HLS; webpage HLS and video extraction support format selection, downloads and caching, with a browser assistant on Windows. `.utv` film projects (with legacy `.utvbox` compatibility) combine CatPaw JS and JSON CMS sources, with site and recommendation-source management, category filters, exact duplicate filtering, episode grouping, title-relevance cross-site search, JSON and selected source-ID resolvers, WebView2 webpage sniffing, automatic line failover and per-series intro/outro skipping.
+- **Online video**: Browse multi-source channel lists, prefetch HLS, cache TVBox playlists in parallel with per-track resume and save audio and video tracks separately or together, resume playback automatically and extract or download web videos. TVBox projects combine CatPaw JS and JSON CMS subscriptions with cache-first loading, scheduled or manual refresh, category filters, cross-site search, episode and stream selection, intro and outro skipping and local subscription service recovery.
 - **Seamless repeats**: Extract repeat units, offset motifs, and paint layered rectangular, diamond or hexagonal tiles with edge wrapping. Split a rectangular or diamond image into editable cells, export individual cells or the assembled PNG, or save layers and materials together in a project. A standalone Photoshop plugin is also available.
-- **Diagnostics**: Shared logs record screen recording, failed background tasks and runtime errors to help troubleshoot problems.
+- **Diagnostics**: Shared logs record TVBox connection failures and recovery results, screen recording issues, failed background tasks and runtime errors.
 - **Everyday tools and components**: Tabs, recent files, file locations and associations, light/dark themes, seven languages, system color emoji in UI and text, and updates; install components on demand, keep CPU/GPU recognition runtimes separately or together, and use detection or manual paths.
 
 ### TVBox feature disclaimer
@@ -96,6 +99,8 @@ Inspect Unity assets, edit properties and preview materials without opening Unit
 [User guide](docs/user-guide.md#english) · [Detailed features and limitations](docs/feature-reference.md#english) · [CLI reference](docs/command-line.md)
 
 ### Pending support and limitations
+
+- Missing categories can be inferred from static homepage links. Eligible mobile novel sources try the desktop site first. Some novel source scripts require Node.js and only a subset of Java APIs is supported. Site login, comics and exports other than TXT remain unsupported. Subscription chapters and custom web fonts may require reading on the official site.
 
 - Unity binary serialization, editing unknown properties, node connections and Shader generation are unsupported. Previews do not fully reproduce Unity rendering.
 - Built-in PDF/Office editing, free multitrack editing, encrypted documents, macro formats and Apple office formats are unsupported. Office files can open in LibreOffice; spreadsheet previews do not recalculate formulas or reproduce full formatting.

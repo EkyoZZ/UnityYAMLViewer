@@ -1,6 +1,6 @@
 [package]
 name = "unity_yaml_viewer"
-version = "1.4.7"
+version = "1.4.8"
 edition = "2024"
 
 [dependencies]
@@ -18,6 +18,9 @@ ab_glyph = "0.2"
 egui_extras = { version = "=0.37.0", default-features = false, features = ["svg", "syntect", "image"] }
 rfd = "0.15"
 regex = "1.11"
+scraper = "0.29"
+sxd-document = "0.3"
+sxd-xpath = "0.4"
 encoding_rs = "0.8"
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "system-proxy"] }
@@ -46,7 +49,7 @@ winres = "0.1"
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39.1"
 webview2-windows = { package = "windows", version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
-windows = { version = "0.54", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_Performance"] }
+windows = { version = "0.54", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_Performance", "Win32_Graphics_Dxgi"] }
 
 [patch.crates-io]
 # Preserve transparent Windows child windows in the existing 0.5.0 integration.

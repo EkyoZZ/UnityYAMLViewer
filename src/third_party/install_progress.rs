@@ -5,13 +5,29 @@ use crate::localization::tr;
 struct State {phase:usize,done:u64,total:u64,cancel:bool,started:Instant,lines:std::collections::VecDeque<String>,reboot:bool}
 impl Default for State{fn default()->Self{Self{phase:0,done:0,total:0,cancel:false,started:Instant::now(),lines:Default::default(),reboot:false}}}
 #[derive(Clone,Default)]
-pub(crate) struct Shared(Arc<Mutex<State>>);
+pub(crate) struct Shared(Arc<Mutex<State>>,Option<(u64,u64)>);
 impl Shared{
     pub(crate) fn phase(&self,phase:usize){if let Ok(mut s)=self.0.lock(){s.phase=phase;}}
     pub(crate) fn can_cancel(&self)->bool{self.0.lock().is_ok_and(|s|s.phase<=2&&!s.cancel)}
     pub(crate) fn request_cancel(&self){if let Ok(mut s)=self.0.lock(){if s.phase<=2{s.cancel=true;}}}
     pub(crate) fn cancel_requested(&self)->bool{self.0.lock().is_ok_and(|s|s.cancel)}
-    pub(crate) fn bytes(&self,done:u64,total:u64){if let Ok(mut s)=self.0.lock(){s.done=done;s.total=total;}}
+    pub(crate) fn group(&self, total:u64)->Self{Self(self.0.clone(),Some((0,total)))}
+    pub(crate) fn next_file(&self)->Self{
+        let Some((_,total))=self.1 else{return self.clone()};
+        let offset=self.0.lock().map(|s|s.done).unwrap_or(0);
+        Self(self.0.clone(),Some((offset,total)))
+    }
+    pub(crate) fn bytes(&self,done:u64,total:u64){
+        if let Ok(mut s)=self.0.lock(){
+            if let Some((offset,group_total))=self.1{
+                s.done=offset.saturating_add(done).min(group_total);
+                s.total=group_total;
+            }else{
+                s.done=done;
+                s.total=total;
+            }
+        }
+    }
     pub(crate) fn log(&self,line:impl Into<String>){if let Ok(mut s)=self.0.lock(){let line=line.into();if s.lines.back()==Some(&line){return;}s.lines.push_back(line);while s.lines.len()>24{s.lines.pop_front();}}}
     pub(crate) fn details(&self)->String{self.0.lock().map(|s|s.lines.iter().cloned().collect::<Vec<_>>().join("\n")).unwrap_or_default()}
     pub(crate) fn reboot(&self){if let Ok(mut s)=self.0.lock(){s.reboot=true;}}
@@ -38,5 +54,18 @@ impl Shared{
 }
 #[cfg(test)] mod tests{
     use super::*;
+    #[test]
+    fn group_tracks_total_across_large_files_and_mirror_retries(){
+        let progress=Shared::default().group(5_000_000_000);
+        let first=progress.next_file();
+        first.bytes(1_000_000_000,1_000_000_000);
+        let second=progress.next_file();
+        second.bytes(2_000_000_000,4_000_000_000);
+        assert_eq!(progress.0.lock().unwrap().done,3_000_000_000);
+        second.bytes(0,4_000_000_000);
+        progress.next_file().bytes(4_000_000_000,4_000_000_000);
+        let state=progress.0.lock().unwrap();
+        assert_eq!((state.done,state.total),(5_000_000_000,5_000_000_000));
+    }
     #[test] fn cancellation_does_not_cover_installation(){let s=Shared::default();s.phase(2);assert!(s.can_cancel());s.request_cancel();assert!(s.cancel_requested());s.phase(4);assert!(!s.can_cancel());}
 }

@@ -3,6 +3,26 @@ use eframe::egui::{self, Color32, RichText, Stroke};
 pub(crate) const BLUE: Color32 = Color32::from_rgb(0, 127, 255);
 pub(crate) const UNITY_PREVIEW_BACKGROUND: [u8;3] = [0x22,0x3b,0x54];
 
+/// Clear a search/filter field without submitting it or losing keyboard focus.
+pub(crate) fn clear_icon(ui:&mut egui::Ui,rect:egui::Rect)->egui::Response{
+    let response=ui.interact(rect,ui.id().with(("clear_search",rect.min.x.to_bits(),rect.min.y.to_bits())),egui::Sense::click());
+    crate::icons::paint(ui,crate::icons::Icon::Close,rect.shrink(rect.width()*0.21),ui.visuals().text_color());
+    response.widget_info(||egui::WidgetInfo::labeled(egui::Role::Button,response.enabled(),crate::localization::tr("清除查找")));
+    response
+}
+pub(crate) fn clear_text_button(ui:&mut egui::Ui,response:&mut egui::Response,text:&mut String){
+    let side=response.rect.height().min(22.0);
+    let rect=egui::Rect::from_center_size(egui::pos2(response.rect.right()-side*0.5-2.0,response.rect.center().y),egui::vec2(side,side));
+    let clear=clear_icon(ui,rect);
+    if clear.on_hover_text(crate::localization::tr("清除查找")).clicked(){text.clear();response.mark_changed();response.request_focus();}
+}
+pub(crate) fn clearable_text(ui:&mut egui::Ui,text:&mut String,hint:&str,width:f32)->egui::Response{
+    let height=ui.spacing().interact_size.y;
+    let mut response=ui.add_sized([width,height],egui::TextEdit::singleline(text).vertical_align(egui::Align::Center).hint_text(hint).desired_width(width)
+        .margin(egui::Margin{left:4,right:26,top:2,bottom:2}));
+    clear_text_button(ui,&mut response,text);response
+}
+
 pub(crate) fn menu_no_wrap(ui: &mut egui::Ui) {
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
 }

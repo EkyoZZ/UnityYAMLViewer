@@ -74,10 +74,10 @@ test('find public player subscription without executing page JavaScript', () => 
 
 const script = Buffer.from(`const http=require('node:http');module.exports.start=async config=>{const server=http.createServer((req,res)=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(config));});await new Promise(done=>server.listen(Number(process.env.PORT),'0.0.0.0',done));};`);
 const config = Buffer.from(`module.exports={video:{sites:[{key:'demo',name:'Demo',api:'/spider/demo/3'}]}};`);
-async function launch(source,root,mode) {
+async function launch(source,root,...args) {
   const probe=http.createServer();probe.listen(0,'127.0.0.1');await once(probe,'listening');
   const port=probe.address().port;await new Promise(done=>probe.close(done));
-  const child=spawn(process.execPath,[path.join(__dirname,'bootstrap.cjs'),source,root,String(port),...(mode?[mode]:[])],{stdio:['pipe','pipe','pipe'],windowsHide:true});
+  const child=spawn(process.execPath,[path.join(__dirname,'bootstrap.cjs'),source,root,String(port),...args],{stdio:['pipe','pipe','pipe'],windowsHide:true});
   let output='';let errors='';
   child.stderr.on('data',data=>{errors+=data.toString().slice(0,1000);});
   const status=await new Promise((resolve,reject)=>{
@@ -91,7 +91,10 @@ async function launch(source,root,mode) {
     child.once('error',e=>{clearTimeout(timer);reject(e);});
     child.once('exit',()=>{clearTimeout(timer);if(!output.includes('UTVBOX '))reject(Error(errors));});
   });
-  return {child,status,port};
+  const diagnostics = () => output.split('\n')
+    .filter(line => line.startsWith('UTVBOX_DIAG '))
+    .map(line => JSON.parse(line.slice('UTVBOX_DIAG '.length)));
+  return {child,status,port,diagnostics};
 }
 async function stop(child) {if(child.exitCode!==null)return;const exited=once(child,'exit');child.stdin.end();await exited;}
 
@@ -113,20 +116,119 @@ test('UA discovery, verified cache, failed update, offline restore and corruptio
   t.after(()=>{server.close();fs.rmSync(root,{recursive:true,force:true});});
   const source=`http://127.0.0.1:${server.address().port}/entry`;
   let run=await launch(source,root);assert.equal(run.status.ready,true);assert.equal(browser,true);
+  assert.deepEqual(run.diagnostics(), []);
   assert.equal(run.status.offline,false);
   const response=await fetch(`http://127.0.0.1:${run.port}/config`);assert.equal((await response.json()).video.sites[0].key,'demo');
   await stop(run.child);
   const initial=fs.readFileSync(path.join(root,'current.json'),'utf8');
   mode='bad-md5';run=await launch(source,root);assert.equal(run.status.offline,true);await stop(run.child);
+  assert.deepEqual(run.diagnostics(), [{stage:'download',code:'CHECKSUM'}]);
   assert.equal(fs.readFileSync(path.join(root,'current.json'),'utf8'),initial);
   mode='broken';run=await launch(source,root);assert.ok(run.status.error);await stop(run.child);
+  assert.deepEqual(run.diagnostics(), [{stage:'start',code:'OTHER'}]);
   assert.equal(fs.readFileSync(path.join(root,'current.json'),'utf8'),initial);
   run=await launch(source,root,'--cached');assert.equal(run.status.ready,true);assert.equal(run.status.offline,true);await stop(run.child);
+  assert.deepEqual(run.diagnostics(), []);
   mode='offline';run=await launch(source,root);assert.equal(run.status.offline,true);await stop(run.child);
+  assert.deepEqual(run.diagnostics(), [{stage:'check',code:'HTTP',http:503}]);
   const record=JSON.parse(initial);fs.appendFileSync(path.join(root,record.generation,'index.cjs'),'tampered');
   run=await launch(source,root,'--cached');assert.ok(run.status.error);await stop(run.child);
+  assert.deepEqual(run.diagnostics(), [{stage:'cached',code:'CHECKSUM'}]);
 });
 
+test('startup diagnostics omit raw subscription errors and preserve failure status', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'utv-diag-start-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = path.join(root, 'secret.js');
+  fs.writeFileSync(source, `throw Object.assign(new Error('https://user:secret@local.invalid/track?id=secret'),
+    {code:'not-a-code-secret', statusCode:999, cause:{code:'ENOTFOUND', path:'secret'}});`);
+  fs.writeFileSync(path.join(root,'secret.config.js'), config);
+  const run = await launch(source, path.join(root, 'cache'));
+  try {
+    assert.ok(run.status.error);
+    assert.deepEqual(run.diagnostics(), [{stage:'start',code:'DNS'}]);
+  } finally { await stop(run.child); }
+});
+
+test('a failed config check keeps its own stage when the script already downloaded', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'utv-diag-parallel-'));
+  let finish;
+  const downloaded = new Promise(resolve => { finish = resolve; });
+  const server = http.createServer(async (req, res) => {
+    if (req.url.startsWith('/index.config.js.md5')) {
+      await downloaded;
+      res.writeHead(503);
+      res.end('private details');
+    } else if (req.url.startsWith('/index.js.md5')) {
+      res.end(hash(script,'md5'));
+    } else {
+      res.end(script);
+      finish();
+    }
+  });
+  server.listen(0,'127.0.0.1'); await once(server,'listening');
+  t.after(() => { server.close(); fs.rmSync(root, {recursive:true, force:true}); });
+  const run = await launch(`http://127.0.0.1:${server.address().port}/index.js.md5?token=secret`, root);
+  try {
+    assert.ok(run.status.error);
+    assert.deepEqual(run.diagnostics(), [{stage:'check', code:'HTTP', http:503}, {stage:'cached',code:'MISSING'}]);
+  } finally { await stop(run.child); }
+});
+
+test('uncaught exceptions and rejections exit normally with only fixed diagnostic fields', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'utv-diag-fatal-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [stage, action, code] of [
+    ['runtime', 'throw Object.assign(new Error("secret"), {code:"EMFILE"})', 'RESOURCE'],
+    ['rejection', 'Promise.reject(Object.assign(new Error("secret"),{code:"ECONNRESET"}))', 'RESET']
+  ]) {
+    const source = path.join(root, stage + '.js');
+    fs.writeFileSync(source, script.toString().replace('res.setHeader', `if(req.url === '/fatal') {
+      res.end('triggered'); setImmediate(() => { ${action} }); return;
+    } res.setHeader`));
+    fs.writeFileSync(path.join(root, stage + '.config.js'), config);
+    const run = await launch(source, path.join(root, 'cache-' + stage));
+    const timer = setTimeout(() => run.child.kill(), 5000);
+    try {
+      assert.ok(run.status.ready);
+      const closed = once(run.child, 'close');
+      await fetch(`http://127.0.0.1:${run.port}/fatal`).catch(() => {});
+      const [exitCode] = await closed;
+      assert.equal(exitCode, 1);
+      assert.deepEqual(run.diagnostics(), [{stage,code}]);
+    } finally { clearTimeout(timer); if (run.child.exitCode === null) run.child.kill(); }
+  }
+});
+
+
+test('automatic recovery only accepts the original verified subscription generation', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'utv-recover-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const source = path.join(root, 'local.js');
+  const companion = path.join(root, 'local.config.js');
+  const cache = path.join(root, 'cache');
+  fs.writeFileSync(source, script);
+  fs.writeFileSync(companion, config);
+  async function start(...args) {
+    const run = await launch(source, cache, ...args);
+    await stop(run.child);
+    return run.status;
+  }
+  const first = await start();
+  assert.equal(first.generation, hash(Buffer.concat([script, config])));
+  fs.appendFileSync(companion, '\n// user refresh');
+  const restored = await start('--cached', first.generation);
+  assert.equal(restored.ready, true);
+  assert.equal(restored.offline, true);
+  assert.equal(restored.generation, first.generation);
+  const refreshed = await start();
+  assert.equal(refreshed.ready, true);
+  assert.notEqual(refreshed.generation, first.generation);
+  assert.ok((await start('--cached', first.generation)).error);
+  assert.equal((await start('--cached')).generation, refreshed.generation);
+  fs.appendFileSync(path.join(cache, refreshed.generation, 'index.config.cjs'), '\n// tampered');
+  assert.ok((await start('--cached', refreshed.generation)).error);
+});
 
 test('local JS and companion config start offline without mandatory MD5 sidecars', async t => {
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'utv-local-'));

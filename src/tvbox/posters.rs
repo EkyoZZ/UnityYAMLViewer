@@ -7,6 +7,7 @@ use std::{
 const CAPACITY: usize = 200;
 const CONCURRENT: usize = 8;
 const REVEAL_WAIT: Duration = Duration::from_millis(600);
+const RETRY_DELAY: Duration = Duration::from_secs(60);
 fn blurred_backdrop(image:egui::ColorImage)->egui::ColorImage{
     let bytes:Vec<u8>=image.pixels.iter().flat_map(|pixel|pixel.to_srgba_unmultiplied()).collect();
     let image=image::RgbaImage::from_raw(image.size[0] as u32,image.size[1] as u32,bytes).unwrap();
@@ -14,11 +15,12 @@ fn blurred_backdrop(image:egui::ColorImage)->egui::ColorImage{
     egui::ColorImage::from_rgba_unmultiplied([blurred.width() as usize,blurred.height() as usize],blurred.as_raw())
 }
 
-pub(super) struct Posters {
+pub(crate) struct Posters {
     images: HashMap<String, Option<egui::TextureHandle>>,
     usage: HashMap<String, u64>,
     sequence: u64,
     pending: HashSet<String>,
+    retry_after: HashMap<String, Instant>,
     queue: VecDeque<String>,
     batches: HashMap<Vec<String>, Instant>,
     tx: mpsc::Sender<(String, Option<egui::ColorImage>)>,
@@ -38,6 +40,7 @@ impl Default for Posters {
             usage: HashMap::new(),
             sequence: 0,
             pending: HashSet::new(),
+            retry_after: HashMap::new(),
             queue: VecDeque::new(),
             batches: HashMap::new(),
             tx,
@@ -48,10 +51,36 @@ impl Default for Posters {
     }
 }
 impl Posters {
-    pub(super) fn poll(&mut self, ctx: &egui::Context) {
+    pub(super) fn retry_failed(&mut self) {
+        self.expire_failures(None);
+    }
+    fn expire_failures(&mut self, now: Option<Instant>) {
+        // A failed thumbnail uses the same placeholder as an in-flight one.
+        // Keep pending jobs and successful textures when refreshing the view.
+        self.retry_after.retain(|url, deadline| {
+            if now.is_some_and(|now| now < *deadline) {
+                return true;
+            }
+            if !self.pending.contains(url) && self.images.get(url).is_some_and(Option::is_none) {
+                self.images.remove(url);
+                self.usage.remove(url);
+            }
+            if self.backdrops.get(url).is_some_and(Option::is_none) {
+                self.backdrops.remove(url);
+            }
+            false
+        });
+    }
+    fn defer_retry(&mut self, ctx: &egui::Context, url: &str) {
+        self.retry_after.insert(url.to_owned(), Instant::now() + RETRY_DELAY);
+        ctx.request_repaint_after(RETRY_DELAY);
+    }
+    pub(crate) fn poll(&mut self, ctx: &egui::Context) {
+        self.expire_failures(Some(Instant::now()));
         while let Ok((url,image))=self.backdrop_rx.try_recv(){
             if self.backdrop_pending.as_deref()!=Some(&url){continue;}
             self.backdrop_pending=None;
+            if image.is_none() { self.defer_retry(ctx, &url); }
             self.backdrops.insert(url.clone(),image.map(|image|ctx.load_texture("utvbox_blurred_backdrop",image,egui::TextureOptions::LINEAR)));
             while self.backdrops.len()>4{
                 let oldest=self.backdrops.keys().filter(|key|**key!=url).min_by_key(|key|self.usage.get(*key).copied().unwrap_or(0)).cloned();
@@ -63,6 +92,9 @@ impl Posters {
                 continue;
             }
             self.active = self.active.saturating_sub(1);
+            if image.is_none() {
+                self.defer_retry(ctx, &url);
+            }
             self.images.insert(
                 url,
                 image.map(|image| {
@@ -85,16 +117,17 @@ impl Posters {
         {
             self.images.remove(&oldest);
             self.backdrops.remove(&oldest);
+            self.retry_after.remove(&oldest);
             self.usage.remove(&oldest);
         }
     }
-    pub(super) fn prune(&mut self) {
+    pub(crate) fn prune(&mut self) {
         self.batches.clear();
         while self.images.len() > CAPACITY {
             self.evict();
         }
     }
-    pub(super) fn prepare(&mut self, ctx: &egui::Context, urls: Vec<String>) {
+    pub(crate) fn prepare(&mut self, ctx: &egui::Context, urls: Vec<String>) {
         // Rebuild unsent work from the latest viewport. Scrolling away must not
         // leave hundreds of obsolete posters ahead of the newly visible row.
         self.queue.clear();
@@ -140,7 +173,8 @@ impl Posters {
             });
         }
     }
-    pub(super) fn get(&mut self, ctx: &egui::Context, url: &str) -> Option<&egui::TextureHandle> {
+    pub(crate) fn cached(&self,url:&str)->Option<&egui::TextureHandle>{self.images.get(url).and_then(Option::as_ref)}
+    pub(crate) fn get(&mut self, ctx: &egui::Context, url: &str) -> Option<&egui::TextureHandle> {
         if !url.is_empty() {
             if self.images.contains_key(url) {
                 self.touch(url);
@@ -151,10 +185,10 @@ impl Posters {
         }
         self.images.get(url).and_then(Option::as_ref)
     }
-    pub(super) fn backdrop(&mut self,ctx:&egui::Context,url:&str)->Option<&egui::TextureHandle>{
+    pub(crate) fn backdrop(&mut self,ctx:&egui::Context,url:&str)->Option<&egui::TextureHandle>{
         // Wait for the normal poster/cache so list loading stays unchanged.
         self.get(ctx,url)?;
-        if !self.backdrops.contains_key(url)&&self.backdrop_pending.is_none(){
+        if !self.backdrops.contains_key(url)&&!self.retry_after.contains_key(url)&&self.backdrop_pending.is_none(){
             self.backdrop_pending=Some(url.to_owned());
             let url=url.to_owned();let tx=self.backdrop_tx.clone();let ctx=ctx.clone();
             std::thread::spawn(move||{
@@ -185,6 +219,53 @@ impl Posters {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn poster_failure_expires_without_spinning_or_requesting_hidden_rows() {
+        let ctx = egui::Context::default();
+        let mut posters = Posters::default();
+        posters.pending.insert("failed".into());
+        posters.active = 1;
+        posters.touch("failed");
+        posters.tx.send(("failed".into(), None)).unwrap();
+        posters.poll(&ctx);
+        let deadline = posters.retry_after["failed"];
+        posters.expire_failures(Some(deadline - Duration::from_millis(1)));
+        assert!(posters.images.contains_key("failed"));
+        posters.expire_failures(Some(deadline));
+        assert!(!posters.images.contains_key("failed"));
+        assert!(!posters.usage.contains_key("failed"));
+        assert_eq!(posters.active, 0);
+        assert!(posters.queue.is_empty());
+        // Occupy the slots so prepare only enqueues work, with no network I/O.
+        posters.active = CONCURRENT;
+        posters.prepare(&ctx, vec!["failed".into()]);
+        assert_eq!(posters.queue.front().map(String::as_str), Some("failed"));
+    }
+    #[test]
+    fn manual_refresh_keeps_pending_and_successful_posters() {
+        let ctx = egui::Context::default();
+        let mut posters = Posters::default();
+        posters.active = 3;
+        for url in ["failed", "pending", "ok"] {
+            posters.pending.insert(url.into());
+            posters.images.insert(url.into(), None);
+            posters.touch(url);
+        }
+        let image = egui::ColorImage::filled([1, 1], egui::Color32::WHITE);
+        posters.tx.send(("ok".into(), Some(image))).unwrap();
+        posters.tx.send(("failed".into(), None)).unwrap();
+        posters.backdrop_pending = Some("ok".into());
+        posters.backdrop_tx.send(("ok".into(), None)).unwrap();
+        posters.poll(&ctx);
+        posters.retry_failed();
+        assert!(posters.retry_after.is_empty());
+        assert!(posters.cached("ok").is_some());
+        assert!(!posters.backdrops.contains_key("ok"));
+        assert!(!posters.images.contains_key("failed"));
+        assert!(posters.images.contains_key("pending"));
+        assert!(posters.pending.contains("pending"));
+        assert_eq!(posters.active, 1);
+    }
     #[test]
     fn row_reveals_together_but_one_failed_or_slow_poster_cannot_hold_it_forever() {
         let ctx = egui::Context::default();

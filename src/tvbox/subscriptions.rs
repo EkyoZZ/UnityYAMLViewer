@@ -92,7 +92,27 @@ fn cache_key(source: &Subscription) -> String {
         format!("subscription:{}:{}", source.id, source.source)
     }
 }
+pub(super) fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+pub(super) fn due(doc: &Document, at: u64, attempts:&HashMap<String,u64>) -> Option<String> {
+    if !doc.auto_refresh {return None}
+    let hours = doc.refresh_hours;
+    doc.subscriptions.iter().filter(|s| s.enabled && !s.source.trim().is_empty())
+        .filter_map(|s| {
+            if attempts.get(&s.id).is_some_and(|last|at.saturating_sub(*last)<600){return None}
+            let last = *doc.subscription_times.get(&cache_key(s))?;
+            (at.saturating_sub(last) >= u64::from(hours.max(1))*3600).then_some((last,s))
+        }).min_by_key(|(last,_)| *last).map(|(_,s)| s.id.clone())
+}
+
+pub(super) fn prune_times(doc: &mut Document) {
+    let keys: std::collections::HashSet<_> = doc.subscriptions.iter().map(cache_key).collect();
+    doc.subscription_times.retain(|key,_| keys.contains(key));
+}
 pub(super) struct Loaded {
+    pub times: HashMap<String,u64>,
     pub services: HashMap<String, ServiceLease>,
     pub sites: Vec<Site>,
     pub all: Vec<Site>,
@@ -100,10 +120,16 @@ pub(super) struct Loaded {
     pub status: HashMap<String, String>,
     pub warnings: Vec<String>,
 }
+pub(super) struct Refresh {
+    pub id: String,
+    pub all: Vec<Site>,
+    pub status: HashMap<String, String>,
+}
 pub(super) fn load(
     doc: &Document,
     existing: &HashMap<String, ServiceLease>,
-    refresh: Option<&str>,
+    refresh: Option<&Refresh>,
+    cache_first: bool,
     project: &Path,
     node: &Path,
     cancel: &AtomicBool,
@@ -132,24 +158,29 @@ pub(super) fn load(
                         }
                         let key = service_key(source);
                         let old = existing.get(&key);
-                        let reuse = refresh.is_some_and(|id| id != source.id) && old.is_some();
                         let result = (|| {
+                            // A targeted refresh must not wait for a broken
+                            // sibling /config or download unrelated CMS lists.
+                            if let Some(previous) = refresh.filter(|r| r.id != source.id) {
+                                let all = previous.all.iter().filter(|site|
+                                    site.subscription == source.id && site.source_url == source.source
+                                ).cloned().collect();
+                                return Ok((key, old.cloned(), all, None));
+                            }
                             if source.kind == "cms" {
-                                let (mut all, warning) = match cms::load(source) {
+                                let cached = doc.site_cache.get(&cache_key(source))
+                                    .map(|sites| stations::restore_cms(sites)).unwrap_or_default();
+                                let (mut all, warning) = if cache_first && !cached.is_empty() {
+                                    (cached,None)
+                                } else { match cms::load(source) {
                                     Ok(loaded) => loaded,
                                     Err(error) => {
-                                        let cached = stations::restore_cms(
-                                            &doc.site_cache
-                                                .get(&cache_key(source))
-                                                .cloned()
-                                                .unwrap_or_default(),
-                                        );
                                         if cached.is_empty() {
                                             return Err(error);
                                         }
                                         (cached, Some(error))
                                     }
-                                };
+                                }};
                                 for site in &mut all {
                                     site.subscription = source.id.clone();
                                     site.source_url = source.source.clone();
@@ -160,18 +191,20 @@ pub(super) fn load(
                                 return Ok((key, None, all, warning));
                             }
                             let mut warning = None;
-                            let lease = if reuse {
-                                old.unwrap().clone()
-                            } else {
+                            let lease = {
                                 match runtime::Service::start(
                                     &source.source,
                                     project,
                                     if source.legacy { "" } else { &source.id },
                                     node,
+                                    cache_first,
                                     cancel,
                                     progress,
                                 ) {
                                     Ok(service) => {
+                                        if let Some(previous) = old {
+                                            service.remember_previous(&previous._inner);
+                                        }
                                         // A verified service started from cache is a new, usable process.
                                         // Keeping the old lease here defeats recovery from a wedged adapter.
                                         if service.offline { warning=Some(tr("订阅更新失败，正在使用上次可用缓存").to_owned()); }
@@ -192,8 +225,9 @@ pub(super) fn load(
                                 .get(&cache_key(source))
                                 .cloned()
                                 .unwrap_or_default();
-                            let mut fresh = match runtime::config(&lease._inner)
-                                .and_then(|config| parse_sites(&config, &lease._inner.base, true))
+                            let base = lease._inner.base();
+                            let mut fresh = match runtime::config(&base)
+                                .and_then(|config| parse_sites(&config, &base, true))
                             {
                                 Ok(sites) => sites,
                                 Err(error) if !previous.is_empty() => {
@@ -205,7 +239,7 @@ pub(super) fn load(
                             for site in &mut fresh {
                                 site.key = source.key(&site.key);
                             }
-                            let mut all = stations::merge(&previous, fresh, &lease._inner.base);
+                            let mut all = stations::merge(&previous, fresh, &base);
                             for site in &mut all {
                                 site.subscription = source.id.clone();
                                 site.source_url = source.source.clone();
@@ -231,6 +265,7 @@ pub(super) fn load(
         }
     }
     let mut loaded = Loaded {
+        times: HashMap::new(),
         services: HashMap::new(),
         sites: Vec::new(),
         all: Vec::new(),
@@ -242,14 +277,34 @@ pub(super) fn load(
     for (source, result) in results {
         match result {
             Ok((key, lease, all, warning)) => {
+                if let Some(previous) = refresh.filter(|r| r.id != source.id) {
+                    if let Some(status) = previous.status.get(&source.id) {
+                        loaded.status.insert(source.id, status.clone());
+                    }
+                    loaded.sites.extend(all.iter().filter(|site| site.enabled).cloned());
+                    loaded.all.extend(all);
+                    if let Some(lease) = lease { loaded.services.insert(key, lease); }
+                    continue;
+                }
                 successful += 1;
+                let id = cache_key(&source);
+                // Establish a baseline for older projects once. Reopening a
+                // cached subscription must not postpone its next update.
+                let restored = lease.as_ref().map_or_else(
+                    || all.iter().all(|site| site.retained),
+                    |lease| lease._inner.from_cache,
+                );
+                if warning.is_none() && !all.is_empty() &&
+                    (!restored || !doc.subscription_times.contains_key(&id)) {
+                    loaded.times.insert(id,now());
+                }
                 let base = lease
                     .as_ref()
-                    .map(|lease| lease._inner.base.as_str())
-                    .unwrap_or("");
+                    .map(|lease| lease._inner.base())
+                    .unwrap_or_default();
                 loaded
                     .snapshots
-                    .insert(cache_key(&source), stations::snapshot(&all, base));
+                    .insert(cache_key(&source), stations::snapshot(&all, &base));
                 let status = if lease.as_ref().is_some_and(|lease| lease._inner.offline) {
                     tr("订阅更新失败，正在使用上次可用缓存")
                 } else {
@@ -284,6 +339,65 @@ pub(super) fn load(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn subscription_schedule_and_manual_refresh() {
+        let mut source=Subscription::blank();
+        source.kind="cms".into();
+        source.enabled=true;
+        source.source=std::env::temp_dir().join(format!("tvbox-cache-{}.json",std::process::id())).to_string_lossy().into_owned();
+        let mut doc=Document{subscriptions:vec![source.clone()],..Default::default()};
+        let read=|doc:&Document,cache|load(doc,&HashMap::new(),None,cache,Path::new(""),Path::new(""),&AtomicBool::new(false),&|_|{}).unwrap();
+        let write=|name:&str|fs::write(&source.source,format!(r#"{{"sites":[{{"key":"a","name":"{name}","type":"cms","api":"https://example.invalid/provide/vod"}}]}}"#)).unwrap();
+        write("first");
+        let initial=read(&doc,true);
+        doc.site_cache=initial.snapshots;
+        doc.subscription_times=initial.times;
+        let start=doc.subscription_times[&cache_key(&source)];
+        write("second");
+        let cached=read(&doc,true);
+        let manual=read(&doc,false);
+        fs::remove_file(&source.source).unwrap();
+        assert_eq!(cached.all[0].name,"first");
+        assert!(cached.times.is_empty());
+        assert_eq!(manual.all[0].name,"second");
+        assert_eq!(due(&doc,start+86399,&HashMap::new()),None);
+        assert_eq!(due(&doc,start+86400,&HashMap::new()),Some(source.id.clone()));
+        doc.auto_refresh=false;
+        assert_eq!(due(&doc,start+86400,&HashMap::new()),None);
+        doc.auto_refresh=true;
+        doc.refresh_hours=2;
+        assert_eq!(due(&doc,start+7200,&HashMap::new()),Some(source.id));
+    }
+    #[test]
+    fn targeted_reconnect_keeps_other_subscriptions_and_their_status_without_loading_them() {
+        let path = std::env::temp_dir().join(format!("utv-reconnect-{}.json", std::process::id()));
+        let mut first = Subscription::blank();
+        first.kind = "cms".into();
+        first.source = path.to_string_lossy().into_owned();
+        let mut other = Subscription::blank();
+        other.kind = "cms".into();
+        other.source = "missing-file".into();
+        let retained = Site {
+            key: other.key("cached"), subscription: other.id.clone(), source_url: other.source.clone(),
+            kind: SiteKind::Cms, enabled: true, ..Default::default()
+        };
+        let refresh = Refresh {
+            id: first.id.clone(), all: vec![retained.clone()],
+            status: HashMap::from([(other.id.clone(), "previous".into())]),
+        };
+        let doc = Document { subscriptions: vec![first.clone(),other.clone()], ..Default::default() };
+        fs::write(&path, r#"{"sites":[{"key":"target","type":"cms","api":"https://example.invalid/provide/vod"}]}"#).unwrap();
+        let result = load(&doc, &HashMap::new(), Some(&refresh), true, &path, Path::new(""),
+            &AtomicBool::new(false), &|_| {});
+        fs::remove_file(path).unwrap();
+        let loaded = result.unwrap();
+        assert_eq!(loaded.sites.len(), 2);
+        assert_eq!(loaded.sites[0].key, first.key("target"));
+        assert_eq!(loaded.sites[1].key, retained.key);
+        assert_eq!(loaded.status[&other.id], "previous");
+        assert!(!loaded.snapshots.contains_key(&cache_key(&other)));
+        assert!(loaded.warnings.is_empty());
+    }
     #[test]
     fn source_switches_and_station_overrides_roundtrip_in_the_project() {
         let mut doc = Document::default();

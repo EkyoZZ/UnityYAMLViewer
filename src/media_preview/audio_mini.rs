@@ -18,15 +18,25 @@ pub(super) fn render(player:&mut Preview,ui:&mut egui::Ui,path:&Path){
     let mut state=std::mem::take(&mut player.audio_mini);
     state.known_audio=true;
     let bounds=ui.available_rect_before_wrap().shrink(8.);
+    let custom_text=floating::audio_text_color(ui.ctx());
     let color=ui.visuals().text_color();
     let locked=floating::controls_locked(ui.ctx());
+    player.keyboard_seek=None;
+    let loading=player.transport_loading();
+    floating::set_audio_loading(ui.ctx(),loading);
+    let waiting=player.episode_audio_waiting();
+    if waiting {player.meter_trails=[0.0;2];}
     let title_height=34.;let controls_height=if locked{0.}else{64.};let progress_height=if locked{0.}else{20.};
     let content=egui::Rect::from_min_max(bounds.min+egui::vec2(0.,title_height),bounds.right_bottom()-egui::vec2(0.,controls_height+progress_height));
     let body=content;
     if body.height()>=48. {
     ui.scope_builder(egui::UiBuilder::new().max_rect(body.shrink(8.)),|ui|{
         ui.set_clip_rect(body.intersect(ui.clip_rect()));
-        if !player.lyrics.show_compact(ui,player.position_now()) {
+        let previous=ui.visuals().override_text_color;
+        if let Some(color)=custom_text {ui.visuals_mut().override_text_color=Some(color);}
+        let shown=player.lyrics.show_compact(ui,player.position_now());
+        ui.visuals_mut().override_text_color=previous;
+        if !shown {
             let channels=player.info.as_ref().map_or(2,|info|info.channels);
             let mut peaks=[0.;2];
             if let Some(playback)=&player.playback{for (i,peak) in peaks.iter_mut().enumerate(){*peak=playback.control.audio_peaks[i].swap(0,Ordering::Relaxed) as f32/32768.;}}
@@ -38,19 +48,42 @@ pub(super) fn render(player:&mut Preview,ui:&mut egui::Ui,path:&Path){
         for peak in playback.control.audio_peaks.iter(){peak.store(0,Ordering::Relaxed);}
     }
     if locked {
+        player.cancel_episode_scrub();
         state.list_open=false;
         egui::Popup::close_id(ui.ctx(),ui.scope_id().with("mini_audio_track_popup"));
         player.audio_mini=state;
-        if player.is_playing(){ui.ctx().request_repaint_after(Duration::from_millis(30));}
+        if player.is_playing() && !waiting {ui.ctx().request_repaint_after(Duration::from_millis(30));}
         return;
     }
-    let duration=player.playlist_duration().unwrap_or(0.);let mut position=player.position_now();
+    let duration=player.transport_duration();
+    let reconnect=player.episode_seek_pending();
+    let fraction=reconnect && duration<=0.0;
+    let mut position=if fraction {
+        player.episode.drag_fraction.or(match player.episode.target {
+            Some(EpisodeRetry::Fraction(value))=>Some(value),
+            _=>player.episode.initial_fraction,
+        }).unwrap_or(0.0)
+    } else {
+        player.seek_drag.map_or_else(||match player.episode.target {
+            Some(EpisodeRetry::Seek(seconds))=>seconds,
+            _=>player.position_now(),
+        },|drag|drag.0)
+    };
     let progress=egui::Rect::from_min_size(egui::pos2(bounds.left(),content.bottom()+2.),egui::vec2(bounds.width(),progress_height));
     ui.scope_builder(egui::UiBuilder::new().max_rect(progress),|ui|{
         ui.spacing_mut().slider_width=progress.width();
-        let response=crate::theme::slider(ui,true,egui::Slider::new(&mut position,0.0..=duration.max(0.001)).show_value(false));
-        if response.changed(){player.playlist_seek(ui.ctx(),path,position);}
-        response.on_hover_text(format!("{} / {}",time_seconds(position),time_seconds(duration)));
+        let maximum=if fraction {1.0} else {duration.max(0.001)};
+        let response=crate::theme::slider(ui,true,egui::Slider::new(&mut position,0.0..=maximum).show_value(false));
+        if reconnect {
+            if response.changed() || response.clicked() {
+                if fraction {player.episode.drag_fraction=Some(position);}
+                else {player.seek_drag=Some((position,true));}
+            }
+            if player.episode_scrubbing() && !ui.input(|input|input.pointer.primary_down()) {
+                player.finish_episode_seek(ui.ctx(),position);
+            }
+        } else if response.changed(){player.playlist_seek(ui.ctx(),path,position);}
+        response.on_hover_text(if fraction {format!("{:.1}%",position*100.0)} else {format!("{} / {}",time_seconds(position),time_seconds(duration))});
     });
     let y=bounds.bottom()-controls_height*0.5;
     let button=|ui:&mut egui::Ui,x:f32,icon:crate::icons::Icon,label:&str,size:f32|{
@@ -59,6 +92,9 @@ pub(super) fn render(player:&mut Preview,ui:&mut egui::Ui,path:&Path){
         let widget=egui::Button::new("");
         let widget=if matches!(icon,crate::icons::Icon::Play|crate::icons::Icon::Pause){widget.corner_radius(size*0.5)}else{widget};
         let response=ui.put(rect,widget);
+        if loading && matches!(icon,crate::icons::Icon::Play|crate::icons::Icon::Pause) {
+            floating::loading_ring(ui,rect);
+        }
         crate::icons::paint(ui,icon,egui::Rect::from_center_size(rect.center(),egui::Vec2::splat(size*0.52)),color);response.on_hover_text(crate::localization::tr(label)).clicked()
     };
     let list_rect=egui::Rect::from_center_size(egui::pos2(bounds.left()+16.,y),egui::Vec2::splat(30.));
@@ -85,7 +121,11 @@ pub(super) fn render(player:&mut Preview,ui:&mut egui::Ui,path:&Path){
     });
     list_response.on_hover_text(crate::localization::tr("展开播放列表"));
     let volume_rect=egui::Rect::from_center_size(egui::pos2(bounds.right()-54.,y),egui::vec2(30.,30.));
+    let previous_volume = (player.volume, player.remembered_volume);
     ui.scope_builder(egui::UiBuilder::new().max_rect(volume_rect),|ui|volume_control(ui,path,&mut player.volume,&mut player.remembered_volume,&mut player.volume_hover,None));
+    if previous_volume != (player.volume, player.remembered_volume) {
+        player.sync_output_volume();
+    }
     let center=bounds.center().x;
     if button(ui,center-64.,crate::icons::Icon::Previous,"上一项",34.){player.playlist_previous=true;}
     if button(ui,center,if player.is_playing(){crate::icons::Icon::Pause}else{crate::icons::Icon::Play},if player.is_playing(){"暂停"}else{"播放"},54.){
@@ -98,7 +138,7 @@ pub(super) fn render(player:&mut Preview,ui:&mut egui::Ui,path:&Path){
     if response.on_hover_text(crate::localization::tr(["顺序播放","随机播放","单曲循环"][state.mode.min(2) as usize])).clicked(){state.mode=(state.mode+1)%3;state.mode_changed=true;}
     let return_rect=egui::Rect::from_center_size(egui::pos2(bounds.right()-16.,y),egui::vec2(28.,28.));
     ui.scope_builder(egui::UiBuilder::new().max_rect(return_rect),|ui|floating::return_button(ui));
-    if player.is_playing(){ui.ctx().request_repaint_after(Duration::from_millis(30));}
+    if player.is_playing() && !waiting {ui.ctx().request_repaint_after(Duration::from_millis(30));}
     player.audio_mini=state;
 }
 

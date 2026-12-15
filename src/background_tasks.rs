@@ -12,6 +12,7 @@ pub(crate) enum Target {
 }
 
 pub(crate) enum Outcome {
+    Batch { target: Target, status: String, error: String, cancelled: bool },
     Complete(Option<Target>),
     Failed(String),
     Cancelled,
@@ -90,6 +91,9 @@ impl Task {
     }
 
     pub fn finish(self, outcome: Outcome) {
+        if let Outcome::Batch {error,..} = &outcome && !error.is_empty() {
+            crate::error_log::error("background_task",format!("{} / {}: {error}",self.entry.kind,self.entry.name));
+        }
         if let Outcome::Failed(error) = &outcome {
             crate::error_log::error("background_task", format!("{} / {}: {error}", self.entry.kind, self.entry.name));
         }
@@ -121,7 +125,7 @@ fn task_kind_color(kind: &str, dark: bool) -> egui::Color32 {
     let (night, day) = match kind {
         "保存工程" => ([106, 180, 255], [20, 95, 175]),
         "打包工程" => ([120, 195, 245], [20, 105, 155]),
-        "视频缓存" => ([80, 210, 180], [0, 115, 90]),
+        "视频缓存" | "歌单缓存" => ([80, 210, 180], [0, 115, 90]),
         "下载视频" => ([105, 205, 245], [0, 105, 155]),
         "视频编辑" => ([195, 155, 255], [120, 65, 180]),
         "音频编辑" => ([245, 155, 200], [160, 45, 105]),
@@ -137,6 +141,7 @@ fn task_row(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
     let state = entry.state.lock().unwrap();
     let progress = match &*state { State::Running(job) => Some((job, (job.progress)())), _ => None };
     let (status, detail, color) = match &*state {
+        State::Finished { outcome:Outcome::Batch {status,error,..} } => (status.clone(),error.clone(),if error.is_empty(){ui.visuals().text_color()}else{ui.visuals().error_fg_color}),
         State::Running(_) => {
             let (_, p) = progress.as_ref().unwrap();
             let status = p.fraction.map_or_else(||p.stage.clone(), |fraction|
@@ -147,7 +152,9 @@ fn task_row(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
         State::Finished { outcome:Outcome::Failed(error), .. } => (tr("任务失败").into(), error.clone(), ui.visuals().error_fg_color),
         State::Finished { outcome:Outcome::Cancelled, .. } => (tr("任务已取消").into(), String::new(), ui.visuals().weak_text_color()),
     };
-    let target = match &*state { State::Finished {outcome:Outcome::Complete(target),..} => target.as_ref(), _ => None };
+    let target = match &*state {
+        State::Finished {outcome:Outcome::Batch {target,..}} => Some(target),
+        State::Finished {outcome:Outcome::Complete(target),..} => target.as_ref(), _ => None };
     let mut playback = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
@@ -160,7 +167,7 @@ fn task_row(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
         let cancel_width = if progress.as_ref().is_some_and(|(job,_)|job.cancel.is_some()) {
             ui.painter().layout_no_wrap(tr("取消").into(),font.clone(),color).size().x+ui.spacing().button_padding.x*2.0+6.0
         } else { 0.0 };
-        let status_width = (ui.painter().layout_no_wrap(status.clone(),font.clone(),color).size().x+2.0).min(width*0.36);
+        let status_width = (ui.painter().layout_no_wrap(status.clone(),font.clone(),color).size().x+2.0).min(width*if matches!(&*state,State::Finished{outcome:Outcome::Batch{..}}){0.58}else{0.36});
         let name_width = (ui.painter().layout_no_wrap(entry.name.clone(),font,color).size().x+2.0)
             .min((ui.available_width()-status_width-cancel_width-6.0).max(1.0));
         let missing = matches!(target, Some(Target::File(path) | Target::Playback { path, .. }) if !path.exists());
@@ -200,6 +207,16 @@ fn task_row(ui: &mut egui::Ui, entry: &Entry) -> Option<String> {
             }
         }
     });
+    if let State::Finished {outcome:Outcome::Batch{target:Target::File(folder),..}} = &*state
+        && folder.is_dir() {
+        ui.horizontal(|ui| {
+            if ui.link(tr("打开缓存目录")).clicked() {
+                let _ = crate::media_tools::command("explorer.exe").arg(folder).spawn();
+            }
+            let path=folder.display().to_string();
+            ui.add(egui::Label::new(&path).truncate()).on_hover_text(&path);
+        });
+    }
     playback
 }
 
@@ -221,6 +238,7 @@ pub(crate) fn button(ui: &mut egui::Ui) -> Option<String> {
             State::Finished { outcome, .. } => {
                 finished = true;
                 problem |= matches!(outcome, Outcome::Failed(_) | Outcome::Cancelled);
+                problem |= matches!(outcome, Outcome::Batch{cancelled,error,..} if *cancelled || !error.is_empty());
             }
         }
     }
@@ -262,6 +280,7 @@ pub(crate) fn button(ui: &mut egui::Ui) -> Option<String> {
                         let p = (job.progress)();
                         (p.fraction.map_or_else(||p.stage.clone(),|fraction|format!("{} {:.0}%",p.stage,fraction.clamp(0.0,1.0)*100.0)),job.cancel.is_some())
                     }
+                    State::Finished {outcome:Outcome::Batch{status,..}} => (status.clone(),false),
                     State::Finished {outcome:Outcome::Complete(_),..} => (format!("#{}",tr("任务完成")),false),
                     State::Finished {outcome:Outcome::Failed(_),..} => (tr("任务失败").into(),false),
                     State::Finished {outcome:Outcome::Cancelled,..} => (tr("任务已取消").into(),false),

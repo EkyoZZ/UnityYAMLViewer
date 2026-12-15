@@ -181,14 +181,14 @@ mod tests {
     }
 }
 pub fn is_text(path: &Path) -> bool {
-    matches!(extension(path).as_str(), "cs" | "txt" | "md" | "json" | "xml" | "shader" | "hlsl" | "cginc" | "compute" | "glsl" | "uxml" | "uss" | "asmdef" | "asmref" | "meta" | "csv" | "tsv" | "psv" | "log" | "ini" | "toml" | "js" | "ts" | "lua" | "py" | "pyw" | "c" | "cpp" | "h" | "hpp" | "rs" | "java" | "html" | "css" | "sh" | "ps1" | "bat" | "cmd")
+    matches!(extension(path).as_str(), "cs" | "txt" | "md" | "uybk" | "json" | "xml" | "shader" | "hlsl" | "cginc" | "compute" | "glsl" | "uxml" | "uss" | "asmdef" | "asmref" | "meta" | "csv" | "tsv" | "psv" | "log" | "ini" | "toml" | "js" | "ts" | "lua" | "py" | "pyw" | "c" | "cpp" | "h" | "hpp" | "rs" | "java" | "html" | "css" | "sh" | "ps1" | "bat" | "cmd")
 }
 fn extension(path: &Path) -> String { path.extension().and_then(|s| s.to_str()).unwrap_or("").to_ascii_lowercase() }
 
 fn syntax_language(path: &Path) -> String {
     if path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.to_ascii_lowercase().ends_with(".lua.txt")) {
         "lua".into()
-    } else { extension(path) }
+    } else if extension(path) == "uybk" { "json".into() } else { extension(path) }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
@@ -418,6 +418,7 @@ pub struct Assets {
     table: crate::delimited_table::Preview,
     playlists: crate::playlist::Lists,
     tvbox: crate::tvbox::Projects,
+    reading: crate::reading::Projects,
     material_graphs: HashMap<PathBuf, crate::material_graph::Preview>,
     media: HashMap<PathBuf, crate::media_preview::Preview>,
     floating_media: Vec<PathBuf>,
@@ -602,6 +603,7 @@ impl Assets {
     pub fn playlist_in_use(&self)->Vec<PathBuf>{self.playlists.in_use()}
     pub fn pause_media(&mut self) {self.pause_media_except(None);}
     pub fn pause_media_except(&mut self,preserve:Option<&Path>) {
+        self.reading.pause_narration();
         self.playlists.pause_except(&self.floating_media);
         for (path,tab) in &mut self.media {if preserve!=Some(path.as_path())&&!self.floating_media.contains(path){tab.suspend_tab();}}
     }
@@ -644,7 +646,7 @@ impl Assets {
             }
         }
     }
-    pub fn forget(&mut self, path: &Path) { self.tvbox.forget(path); self.atlas_projects.forget(path); if !self.tile_projects.get(path).is_some_and(|p|p.active()){self.tile_projects.remove(path);} if extension(path)=="rtf"{self.rtf.invalidate(path);} if extension(path)=="md" {self.markdown.invalidate();} self.prefetch_skipped.remove(path);if self.image_prefetch.as_ref().is_some_and(|(loading,_)|loading==path){self.image_prefetch=None;} self.browser.forget(path); self.material_graphs.remove(path); self.playlists.forget(path); self.media.remove(path);if !self.images.get(path).is_some_and(|t|t.graphic_editor.active()){self.images.remove(path);}if self.displayed_image.as_deref()==Some(path){self.displayed_image=None;} self.spine.remove(path); self.models.remove(path); self.svgs.remove(path); self.pdfs.remove(path);self.spreadsheets.remove(path); }
+    pub fn forget(&mut self, path: &Path) { self.tvbox.forget(path); self.reading.forget(path); self.atlas_projects.forget(path); if !self.tile_projects.get(path).is_some_and(|p|p.active()){self.tile_projects.remove(path);} if extension(path)=="rtf"{self.rtf.invalidate(path);} if extension(path)=="md" {self.markdown.invalidate();} self.prefetch_skipped.remove(path);if self.image_prefetch.as_ref().is_some_and(|(loading,_)|loading==path){self.image_prefetch=None;} self.browser.forget(path); self.material_graphs.remove(path); self.playlists.forget(path); self.media.remove(path);if !self.images.get(path).is_some_and(|t|t.graphic_editor.active()){self.images.remove(path);}if self.displayed_image.as_deref()==Some(path){self.displayed_image=None;} self.spine.remove(path); self.models.remove(path); self.svgs.remove(path); self.pdfs.remove(path);self.spreadsheets.remove(path); }
     pub fn pause_material_graphs(&mut self){for preview in self.material_graphs.values_mut(){preview.deactivate();}}
     pub fn show_material_graph(&mut self,ui:&mut egui::Ui,path:&Path,text:&str){
         for (other,preview) in &mut self.material_graphs {if other!=path{preview.deactivate();}}
@@ -741,12 +743,17 @@ impl Assets {
         use crate::localization::tr;
         let Some(tab) = self.network_sources.get_mut(key) else { return; };
         if let Some(player)=&tab.tvbox_player{
-            if let Some((source,resume))=player.lock().unwrap_or_else(|e|e.into_inner()).poll(ui.ctx()){
+            let mut player=player.lock().unwrap_or_else(|e|e.into_inner());
+            self.tvbox.sync_player_site(ui.ctx(), &mut player);
+            // Keep the active timeline until release so the user's final seek wins over a ready retry.
+            if !self.media.get(key).is_some_and(|preview|preview.episode_scrubbing())
+                && let Some((source,resume))=player.poll(ui.ctx()) {
                 ui.ctx().data_mut(|d|{let id=egui::Id::new("tvbox_episode_titles");let mut titles=d.remove_temp::<Vec<(PathBuf,String)>>(id).unwrap_or_default();titles.push((key.to_owned(),source.title.clone()));d.insert_temp(id,titles);});
                 if let Some((position,playing))=resume {
                     if let Some(preview)=self.media.get_mut(key){preview.prepare_network_resume(position,playing);}
                 }
                 tab.source=source;tab.active=None;tab.tvbox_reset=resume.is_none();
+                tab.tvbox_service=player.lease();
             }
         }
         if tab.source.url.is_empty(){
@@ -792,11 +799,15 @@ impl Assets {
         let selection = source.selection();
         let job_key = (key.to_owned(), selection.key());
         let downloaded = selection.downloaded();
-        let fully_cached = selection.fully_cached();
         let same_selection = tab.active_selection.as_ref() == Some(&job_key.1);
+        #[cfg(windows)]
+        if !same_selection && downloaded.is_none() && !self.network_downloads.contains_key(&job_key) {
+            selection.migrate_song();
+        }
+        let fully_cached = selection.fully_cached();
         let playback = if let Some(path) = &downloaded {
             Some((path.clone(), None))
-        } else if same_selection && self.network_downloads.contains_key(&job_key) {
+        } else if same_selection && tab.active.is_some() && self.network_downloads.contains_key(&job_key) {
             tab.active.clone()
         } else {
             selection.inputs().map(|inputs| {
@@ -822,7 +833,9 @@ impl Assets {
             let preview = if tab.tvbox_reset {crate::media_preview::Preview::for_network_episode(inputs.clone(),discover,previous)}else{crate::media_preview::Preview::for_network(inputs.clone(), discover, previous)};
             let mut preview=preview;
             if let Some(player)=&tab.tvbox_player {
-                if let Some(position)=player.lock().unwrap_or_else(|e|e.into_inner()).take_initial_resume(){preview.prepare_network_resume(position,true);}
+                let mut player=player.lock().unwrap_or_else(|e|e.into_inner());
+                if let Some(position)=player.take_initial_resume(){preview.prepare_network_resume(position,true);}
+                if let Some(fraction)=player.take_initial_fraction(){preview.prepare_episode_fraction(fraction);}
             }
             tab.tvbox_reset=false;
             self.media.insert(key.to_owned(), preview);
@@ -842,27 +855,67 @@ impl Assets {
                     crate::theme::small_selector(ui,&mut selected,[("lyrics","歌词")]);
                 }
                 preview.header_controls(ui, &path);
+                let song_list = preview.audio_only_codec().is_some()
+                    && tab.tvbox_player.as_ref().is_some_and(|player| {
+                        player.lock().unwrap_or_else(|e|e.into_inner()).has_song_list()
+                    });
+                let batch_running = song_list && tab.tvbox_player.as_ref().is_some_and(|player| {
+                    player.lock().unwrap_or_else(|e|e.into_inner()).song_list_running(ui.ctx())
+                });
                 if let Some(job) = self.network_downloads.get_mut(&job_key) {
                     job.show(ui);
                 } else if tab.promoting_cache {
                     ui.add_enabled(false, egui::Button::new(tr("缓存完毕")));
-                } else if (fully_cached && (source.lyrics.is_none() || path.with_extension("lrc").is_file())) || downloaded.is_some() {
+                } else if downloaded.is_some() {
                     if downloaded.is_some() && ui.link(tr("已下载"))
                         .on_hover_text(tr("打开文件所在目录")).clicked() {
                         if let Err(error) = reveal_file(&path) { self.network_errors.insert(job_key.clone(), error.to_string()); }
                     }
-                } else if preview.playlist_duration().is_some_and(|duration|duration.is_finite()&&duration>0.0) && ui.add_enabled((!discover || preview.audio_only_codec().is_some()) && selection.inputs().is_some(), egui::Button::new(tr("缓存到本地"))).clicked() {
-                    self.network_errors.remove(&job_key);
-                    self.network_downloads.insert(job_key.clone(), crate::remote_file::Download::start(
-                        ui.ctx(), format!("{} · {}", source.title, source.video[source.selected_video].label),
-                        source.url.clone(), selection.clone(), selection.inputs().unwrap(), preview.playlist_duration().unwrap_or_default(),preview.audio_only_codec(),source.lyrics.clone()));
-                    ui.ctx().request_repaint();
+                } else if let Some(duration) = preview.playlist_duration().filter(|d| d.is_finite() && *d > 0.0) {
+                    let split = selection.separate_pair();
+                    let options: &[(bool, &str)] = if split && selection.merged_cache().is_none() {
+                        if fully_cached { &[(true, "音视合并缓存")] }
+                        else { &[(false, "音视分开缓存"), (true, "音视合并缓存")] }
+                    } else if !fully_cached || (source.lyrics.is_some() && !path.with_extension("lrc").is_file()) {
+                        if song_list { &[(false, "缓存本曲")] } else { &[(false, "缓存到本地")] }
+                    } else { &[] };
+                    for &(merge, label) in options {
+                        let inputs = selection.inputs();
+                        if ui.add_enabled(!batch_running && (!discover || preview.audio_only_codec().is_some() || fully_cached) && inputs.is_some(), egui::Button::new(tr(label))).clicked() {
+                            self.network_errors.remove(&job_key);
+                            let mut name = format!("{} · {}", source.title, source.video[source.selected_video].label);
+                            if split { name.push_str(&format!(" · {}", tr(label))); }
+                            self.network_downloads.insert(job_key.clone(), crate::remote_file::Download::start(
+                                ui.ctx(), name, source.url.clone(), selection.clone(), inputs.unwrap(), duration,
+                                preview.audio_only_codec(), source.lyrics.clone(), merge,
+                                if song_list {tab.tvbox_player.as_ref().map(|p|p.lock().unwrap_or_else(|e|e.into_inner()).current_song_path())} else {None}));
+                            ui.ctx().request_repaint();
+                            break;
+                        }
+                    }
+                }
+                if song_list && let Some(player) = &tab.tvbox_player {
+                    player.lock().unwrap_or_else(|e|e.into_inner()).song_list_button(
+                        ui, source, batch_running || self.network_downloads.contains_key(&job_key));
+                    let folder=player.lock().unwrap_or_else(|e|e.into_inner()).song_folder();
+                    if folder.is_dir() && ui.link(tr("打开缓存目录")).on_hover_text(folder.display().to_string()).clicked() {
+                        if let Err(error)=crate::media_tools::command("explorer.exe").arg(folder).spawn() {
+                            self.network_errors.insert(job_key.clone(),error.to_string());
+                        }
+                    }
                 }
                 let address = preview.playback_address(&path);
                 if ui.link(tr("播放地址")).on_hover_text(&address).clicked() {
                     ui.ctx().copy_text(address);
                 }
                 preview.error_controls(ui,&path);
+                if let Some(merged) = selection.merged_cache() {
+                    if ui.link(tr("音视已合并缓存")).on_hover_text(merged.display().to_string()).clicked() {
+                        if let Err(error) = reveal_file(&merged) {
+                            self.network_errors.insert(job_key.clone(), error.to_string());
+                        }
+                    }
+                }
                 for (track, label) in [
                     (crate::network_video::Track::Video, if preview.audio_only_codec().is_some(){"音频已缓存"}else{"视频已缓存"}),
                     (crate::network_video::Track::Audio, "音频已缓存"),
@@ -906,6 +959,7 @@ impl Assets {
     pub fn network_downloads_active(&self) -> bool { !self.network_downloads.is_empty() }
     pub fn cancel_network_downloads(&mut self) { self.network_downloads.clear(); }
     pub fn show(&mut self, ui: &mut egui::Ui, path: &Path, text: &str) {
+        if crate::reading::is_project(path) { self.reading.show(ui,path); return; }
         if crate::tvbox::is_project(path) {self.tvbox.show(ui,path);return;}
         if crate::media_preview::floating::tab_placeholder(ui,path){return;}
         if is_atlas_project(path) { self.atlas_projects.show_tab(ui,path,self.session_image_fit); return; }
