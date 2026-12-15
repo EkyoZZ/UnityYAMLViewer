@@ -24,6 +24,7 @@ mod subscriptions;
 mod cms;
 mod parser;
 mod settings;
+mod subscription_io;
 pub(crate) use posters::Posters;
 mod search;
 pub(crate) use search::history_ui as search_history_ui;

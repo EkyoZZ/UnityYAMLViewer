@@ -1,6 +1,29 @@
 //! Native subscription and station settings; edits persist without an Apply step.
 use super::*;
 impl Project {
+    fn import_subscription(&mut self, ui: &mut egui::Ui, busy: bool, kind: &str, changed: &mut bool, reload: &mut bool) {
+        if !ui.add_enabled(!busy && self.doc.subscriptions.len() < 16, egui::Button::new(tr("导入订阅"))).clicked() {
+            return;
+        }
+        let ext = if kind == "cms" { "json" } else { "zip" };
+        let Some(path) = rfd::FileDialog::new().add_filter(ext, &[ext]).pick_file() else { return };
+        if !path.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)) {
+            self.error = tr("订阅文件无效或不完整").into();
+            return;
+        }
+        let mut source = subscriptions::Subscription::blank();
+        source.kind = kind.into();
+        match subscription_io::import(&path, &mut source) {
+            Ok(true) => {
+                self.doc.subscriptions.push(source);
+                *changed = true;
+                *reload = true;
+            }
+            Ok(false) => {}
+            Err(error) => self.error = error,
+        }
+    }
+
     fn subscription_rows(
         &mut self,
         ui: &mut egui::Ui,
@@ -55,7 +78,7 @@ impl Project {
                                     + ui.spacing().button_padding.x * 2.0 + ui.spacing().item_spacing.x
                             };
                             let has_center = self.services.contains_key(&subscriptions::service_key(source));
-                            let reserved = button_width("选择文件…") + button_width("刷新订阅") + button_width("删除")
+                            let reserved = button_width("选择文件…") + button_width("刷新订阅") + button_width("导出订阅") + button_width("删除")
                                 + if has_center { button_width("源配置中心") } else { 0.0 };
                             let width = (ui.available_width() - reserved - 8.0).max(100.0);
                             if ui
@@ -78,13 +101,21 @@ impl Project {
                                     rfd::FileDialog::new().add_filter("CMS JSON", &["json"])
                                 } else {
                                     rfd::FileDialog::new()
-                                        .add_filter("CatPaw JS", &["js", "cjs", "md5"])
+                                        .add_filter("CatPaw JS", &["zip", "js", "cjs", "md5"])
                                 })
                                 .pick_file()
                                 {
-                                    source.source = file.to_string_lossy().into_owned();
-                                    *changed = true;
-                                    *reload = true;
+                                    if file.extension().is_some_and(|s|s.eq_ignore_ascii_case("zip")) {
+                                        match subscription_io::import(&file, source) {
+                                            Ok(true) => { *changed = true; *reload = true; }
+                                            Ok(false) => {}
+                                            Err(error) => self.error = error,
+                                        }
+                                    } else {
+                                        source.source = file.to_string_lossy().into_owned();
+                                        *changed = true;
+                                        *reload = true;
+                                    }
                                 }
                             }
                             if ui
@@ -92,6 +123,11 @@ impl Project {
                                 .clicked()
                             {
                                 *refresh = Some(Some(source.id.clone()));
+                            }
+                            if ui.add_enabled(!source.source.trim().is_empty(), egui::Button::new(tr("导出订阅"))).clicked() {
+                                if let Err(error) = subscription_io::export(&self.project_path, source, &self.doc.site_cache) {
+                                    self.error = error;
+                                }
                             }
                             if ui.button(tr("删除")).clicked() {
                                 *remove = Some(source.id.clone());
@@ -240,6 +276,7 @@ impl Project {
             egui::Frame::group(ui.style()).inner_margin(12).show(ui,|ui|{
                 ui.horizontal_wrapped(|ui|{
                     ui.heading("CatPaw JS");
+                    self.import_subscription(ui,busy,"catpaw",&mut changed,&mut reload);
                     if ui.add_enabled(!busy&&self.doc.subscriptions.len()<16,egui::Button::new(tr("添加订阅"))).clicked(){
                         self.doc.subscriptions.push(subscriptions::Subscription::blank());changed=true;
                     }
@@ -252,6 +289,7 @@ impl Project {
             egui::Frame::group(ui.style()).inner_margin(12).show(ui,|ui|{
                 ui.horizontal_wrapped(|ui|{
                     ui.heading("CMS / JSON");
+                    self.import_subscription(ui,busy,"cms",&mut changed,&mut reload);
                     if ui.add_enabled(!busy&&self.doc.subscriptions.len()<16,egui::Button::new(tr("添加站点或 JSON"))).clicked(){let mut source=subscriptions::Subscription::blank();source.kind="cms".into();self.doc.subscriptions.push(source);changed=true;}
                 });
                 ui.weak(tr("支持 JSON CMS 和多站点 JSON；播放支持 JSON 解析与 WebView2 网页嗅探，不执行 JAR/DEX。"));

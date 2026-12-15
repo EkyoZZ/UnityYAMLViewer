@@ -213,7 +213,7 @@ pub(super) fn request(
     }
     Ok(value)
 }
-fn from_config(
+pub(super) fn from_config(
     source: &subscriptions::Subscription,
     value: &Value,
 ) -> Result<(Vec<Site>, usize), String> {

@@ -1,9 +1,9 @@
 # 1.4.8 发布准备（2026-12-15）
 
-- 已整理 [发布说明](docs/releases/1.4.8.md) 与 [版本记录](docs/versions/1.4.8.md)。尚未正式发布。用户已确认悬窗同曲调音和静音、阅读滚动、原站下载进入任务中心。
-- 最近一次 Windows x64 测试程序为 `target/release/unity_yaml_viewer.exe`，53,379,584 字节，SHA-256 为 `74A07F3A8A7E2233798572378BABEAB9E6BC1C44378BAA59AA591F5C55B530DC`。本地保留同名 .exe.sha256 和 `target/v1.4.8-build-verification.json`。
-- 上轮 21 项针对性测试通过，测试程序编译 47.80 秒，用例执行 0.05 秒，Release 编译 117 秒。本轮仅整理文档。歌单并发、续传与重试待实机确认。
-- 提交前核对新增文件 `src/tvbox/episodes/song_cache.rs` 已纳入。正式构建需获得授权并检查程序占用，执行全量验证、重新构建以嵌入七语言摘要，复核界面及产物哈希。
+- 已整理 [发布说明](docs/releases/1.4.8.md) 与 [版本记录](docs/versions/1.4.8.md)。尚未正式发布。用户已确认 TVBox 订阅导入导出、悬窗同曲调音和静音、阅读滚动、原站下载进入任务中心。
+- 最近一次 Windows x64 测试程序为 `target/release/unity_yaml_viewer.exe`，53,388,800 字节，SHA-256 为 `C2BA31F9CD6901F703BD5CC5956C4CBA443B852690BC4C4F92E241783DE6B4B1`。本地保留同名 .exe.sha256 和 `target/v1.4.8-build-verification.json`。
+- 订阅导入导出 3 项 Rust 测试通过，测试编译 39.50 秒，用例执行 0.00 秒，Release 编译 110 秒。歌单并发、续传与重试待实机确认。
+- 提交后核对发布提交包含 `src/tvbox/subscription_io.rs` 与 `src/tvbox/episodes/song_cache.rs`。正式构建需获得授权并检查程序占用，执行全量验证、重新构建正式版，复核界面及产物哈希。
 - 获授权发布 GitHub Release 时，标签和标题均用 `v1.4.8`，仅采用公开正文，生成版本化 EXE。校验文件留在本地，上传后核对大小和 SHA-256。
 
 ## 1.4.4 已正式发布（2026-12-07）

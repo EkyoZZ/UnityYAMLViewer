@@ -51,6 +51,11 @@ impl Service {
         cancel: &AtomicBool,
         progress: &dyn Fn(&str),
     ) -> Result<Self, String> {
+        let root = Self::cache_root(source, project, identity)?;
+        Self::start_in(source, root, node, cache_first, cancel, progress)
+    }
+
+    pub(in crate::tvbox) fn cache_root(source: &str, project: &Path, identity: &str) -> Result<PathBuf, String> {
         let canonical = fs::canonicalize(project).map_err(|e| e.to_string())?;
         let partition = if identity.is_empty() {
             source.to_owned()
@@ -61,10 +66,9 @@ impl Service {
             "{:x}",
             Sha256::digest(format!("{}\n{partition}", canonical.display()).as_bytes())
         );
-        let root = crate::third_party::component_root()?
+        Ok(crate::third_party::component_root()?
             .join("utvbox-sources")
-            .join(key);
-        Self::start_in(source, root, node, cache_first, cancel, progress)
+            .join(key))
     }
 
     fn start_in(

@@ -85,7 +85,7 @@ pub(super) fn valid_source(kind: &str, value: &str) -> bool {
 pub(super) fn service_key(source: &Subscription) -> String {
     format!("{}\n{}", source.id, source.source)
 }
-fn cache_key(source: &Subscription) -> String {
+pub(super) fn cache_key(source: &Subscription) -> String {
     if source.legacy {
         source.source.clone()
     } else {

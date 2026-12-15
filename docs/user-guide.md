@@ -1791,6 +1791,16 @@ With automatic line failover enabled, a playback error first refreshes the curre
 
 Some HLS services place a PNG header before real TS segments or label playlists as images. Packaging is removed only after repeated TS packets are verified, in both probing and playback; genuine images stay unchanged. This does not solve server-side source-IP restrictions. Ciyuan playback requires valid authorization and exposes its 401/403 status instead of a generic internal-server error.
 
+## TVBox 订阅备份与分享 / TVBox subscription backup and sharing
+
+1. 在 TVBox 设置中找到已加载过的订阅，点击「导出订阅」。原网址失效时仍可使用现有缓存。分享前检查脚本和地址是否含有密钥或个人信息。导出不打包工程、播放历史或收藏。
+2. 在另一台电脑的 TVBox 设置中，点击 CatPaw JS 下的「导入订阅」选择 ZIP，或在 CMS / JSON 下导入多站点 JSON。导入会新增订阅，文件保存在本机组件目录的 utvbox-imports 下。要替换已有 CatPaw 订阅，可用该行的「选择文件」选择 ZIP。
+3. ZIP 根目录仅放 index.cjs 和 index.config.cjs，每个文件最多 16 MiB。脚本通过 Node.js 在本机执行，请仅导入可信文件。CMS JSON 最大 8 MiB，导出不保留 Cookie、Authorization 等认证请求头。导入的是本地副本，更新时需重新获取文件。站点服务仍需可用。
+
+1. In TVBox settings, export a previously loaded subscription from its cache, even if the original URL is unavailable. Check scripts and URLs for secrets before sharing. The project, watch history and favorites are excluded.
+2. On the other computer, use Import subscription under CatPaw JS for ZIP or CMS / JSON for multi-site JSON. This adds a subscription and stores a local copy under utvbox-imports in the components directory. To replace an existing CatPaw subscription, select a ZIP in its file picker.
+3. The ZIP must contain only index.cjs and index.config.cjs at its root, up to 16 MiB each. Only import trusted scripts as Node.js runs them locally. CMS JSON is limited to 8 MiB. Exports omit authentication headers such as Cookie and Authorization. Updates require a new copy. Sites must still be reachable.
+
 ## 歌单与音乐悬窗 / Playlists and the floating music player
 
 - 在歌单播放器选择「缓存本曲」或「缓存整个歌单」。在 TVBox 设置中调整「批量缓存线程数」（默认 4，可选 1–8）。用「打开缓存目录」查看同一歌单的歌曲和歌词。清理缓存前请另存需要保留的文件。
