@@ -27,6 +27,19 @@ fn parse(text:&str)->(Vec<(f64,String)>,String){
     let plain=if lines.is_empty(){text.trim().to_owned()}else{String::new()};
     (lines,plain)
 }
+pub(super) struct DesktopLines<'a> {
+    pub slide_remaining: f32,
+    pub current: std::borrow::Cow<'a, str>,
+    pub before: &'a [(f64, String)],
+    pub after: &'a [(f64, String)],
+}
+
+impl DesktopLines<'_> {
+    pub(super) fn single(text: String) -> Self {
+        Self { slide_remaining: 0., current: text.into(), before: &[], after: &[] }
+    }
+}
+
 impl Lyrics {
     pub(super) fn show_compact(&mut self,ui:&mut egui::Ui,position:f64)->bool {
         if !self.available(){return false;}
@@ -93,6 +106,31 @@ impl Lyrics {
         }
         self.poll();
     }
+    pub(super) fn desktop_lines(&mut self, position:f64, title:&str)->DesktopLines<'_> {
+        self.poll();
+        if self.lines.is_empty() {
+            let text=if self.plain.is_empty(){
+                format!("{} · {}", title, crate::localization::tr("无歌词"))
+            } else { self.plain.lines().map(str::trim).filter(|s|!s.is_empty()).collect::<Vec<_>>().join("   ") };
+            return DesktopLines::single(text);
+        }
+        let i=self.lines.partition_point(|(time,_)|*time<=position).saturating_sub(1);
+        let start = self.lines[i].0;
+        // Drive a short handoff from the playback clock, then hold the line still.
+        let slide_remaining = if i == 0 {
+            0.
+        } else {
+            let duration = self.lines.get(i+1).map_or(0.36, |(end,_)| ((end-start)*0.45).min(0.36));
+            let t = ((position-start)/duration.max(0.001)).clamp(0.,1.);
+            (1. - t*t*(3. - 2.*t)) as f32
+        };
+        DesktopLines {
+            slide_remaining,
+            current: self.lines[i].1.as_str().into(),
+            before: &self.lines[..i],
+            after: &self.lines[i+1..],
+        }
+    }
     fn poll(&mut self){
         if let Some(result)=self.pending.as_ref().and_then(|rx|rx.try_recv().ok()) {
             self.pending=None;match result {Ok(text)=>{(self.lines,self.plain)=parse(&text);},Err(error)=>self.error=Some(error)}
@@ -108,6 +146,14 @@ impl Lyrics {
             ui.add_space(height*0.4);
             for (i,(_,text)) in self.lines.iter().enumerate(){
                 let current=active==Some(i);
+                // Off-screen lyrics must not rasterize the entire song into the
+                // shared atlas every frame. Keep the row for scrolling, and only
+                // lay out visible text (or the current row when following a seek).
+                let row = egui::Rect::from_min_size(ui.cursor().min,egui::vec2(ui.available_width(),46.));
+                if !(changed && current) && !ui.is_rect_visible(row.expand(46.)) {
+                    ui.allocate_space(row.size());
+                    continue;
+                }
                 let color=if current{ui.visuals().selection.stroke.color}else{ui.visuals().text_color().gamma_multiply(0.6)};
                 let label=egui::Label::new(egui::RichText::new(if text.is_empty(){" "}else{text}).size(if current{24.}else{19.}).color(color)).halign(egui::Align::Center).wrap();
                 let response=ui.add_sized([ui.available_width(),46.],label);
@@ -120,6 +166,32 @@ impl Lyrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_lyrics_follow_seeks_and_clear_on_track_change() {
+        let mut lyrics = Lyrics::default();
+        lyrics.lines = parse("[00:00]A\n[00:05]B\n[00:10]C").0;
+        lyrics.waveform_selected = true;
+        assert_eq!(lyrics.desktop_lines(2.5, "song").slide_remaining, 0.);
+        let middle = lyrics.desktop_lines(5., "song");
+        assert_eq!(middle.slide_remaining, 1.);
+        assert_eq!(middle.current, "B");
+        assert_eq!(middle.before[0].1, "A");
+        assert_eq!(middle.after[0].1, "C");
+        assert!((lyrics.desktop_lines(5.18, "song").slide_remaining - 0.5).abs() < 0.001);
+        assert_eq!(lyrics.desktop_lines(5.4, "song").slide_remaining, 0.);
+        assert_eq!(lyrics.desktop_lines(9.99, "song").slide_remaining, 0.);
+        assert_eq!(lyrics.desktop_lines(10., "song").slide_remaining, 1.);
+        let end = lyrics.desktop_lines(12., "song");
+        assert_eq!(end.before.len(), 2);
+        assert!(end.after.is_empty());
+        let start = lyrics.desktop_lines(1., "song");
+        assert!(start.before.is_empty());
+        assert_eq!(start.after.len(), 2);
+        lyrics.lines.clear();
+        let empty = lyrics.desktop_lines(0., "new");
+        assert_eq!(empty.current, format!("new · {}", crate::localization::tr("无歌词")));
+        assert!(empty.before.is_empty() && empty.after.is_empty());
+    }
     #[test] fn local_sidecar_defaults_to_lyrics_and_keeps_manual_waveform_choice(){
         let root=std::env::temp_dir().join(format!("utv-lyrics-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
         std::fs::create_dir_all(&root).unwrap();let audio=root.join("song.mp3");

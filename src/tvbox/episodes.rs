@@ -1174,13 +1174,7 @@ impl Player {
         self.request(ctx,target,index);
         true
     }
-    pub(crate) fn render(
-        &mut self,
-        ui: &mut egui::Ui,
-        preview: &mut crate::media_preview::Preview,
-        path: &Path,
-        fullscreen: bool,
-    ) {
+    fn prepare_playback(&mut self,ctx:&egui::Context,preview:&mut crate::media_preview::Preview)->(usize,usize,bool) {
         if self.pending.is_none() && self.resolution_failed.is_none() && preview.has_media_info() && !preview.playlist_failed() && !preview.playback_starting() {
             if preview.playlist_playing() && self.refreshed_position.is_some_and(|position|preview.playlist_position()>position+5.0) {
                 self.refreshed_position=None;self.automatic_refresh=Default::default();self.fallback_tried.clear();self.fallback_refreshed.clear();self.fallback_exhausted=false;
@@ -1189,19 +1183,19 @@ impl Player {
             else if self.paused_since.take().is_some_and(|at|at.elapsed()>=std::time::Duration::from_secs(60)) {
 
                 self.resume_after_reload=Some((preview.playlist_position(),true));
-                self.request(ui.ctx(),self.line,self.episode);
+                self.request(ctx,self.line,self.episode);
             }
         }
         if (preview.playlist_failed()||self.resolution_failed.is_some()) && self.pending.is_none() {
             let now=std::time::Instant::now();
-            if self.try_auto_line(ui.ctx(),preview) {
+            if self.try_auto_line(ctx,preview) {
                 // The route budget owns recovery until success or exhaustion.
             } else if self.automatic_refresh.allow_at(preview.playlist_position(),now) {
                 let (line,episode)=self.resolution_failed.unwrap_or((self.line,self.episode));
                 self.resume_after_reload = self.recovery_resume(preview);
-                self.request(ui.ctx(),line,episode);
+                self.request(ctx,line,episode);
             } else if self.automatic_refresh.attempts<3 {
-                if let Some(next)=self.automatic_refresh.next {ui.ctx().request_repaint_after(next.saturating_duration_since(now));}
+                if let Some(next)=self.automatic_refresh.next {ctx.request_repaint_after(next.saturating_duration_since(now));}
             }
         } else if !preview.playlist_failed() && self.pending.is_none() && preview.has_media_info() && !preview.playback_starting() {
             self.last_playing = preview.playlist_playing();
@@ -1210,6 +1204,149 @@ impl Player {
         preview.enable_episode_controls(control_episode > 0);
         let was_failed=preview.playlist_failed();
         preview.set_episode_resolution(self.pending.is_some(),self.resolution_failed.is_some(),self.different_episode,self.resolution_target());
+        (control_line,control_episode,was_failed)
+    }
+
+    fn finish_playback_tick(&mut self,ctx:&egui::Context,preview:&mut crate::media_preview::Preview,path:&Path,was_failed:bool) {
+        if !self.history_recorded && preview.playlist_playing() {
+            self.history_recorded = true;
+            {
+                let mut preferences = self.preferences.lock().unwrap_or_else(|e| e.into_inner());
+                if !preferences.watched || preferences.watched_line != self.line || preferences.watched_episode != self.episode {
+                    preferences.watched_position=0.0;
+                }
+                preferences.watched = true;
+                preferences.watched_line = self.line;
+                preferences.watched_episode = self.episode;
+                if let Some((source,entries))=lines(&self.movie).get(self.line){
+                    preferences.watched_source=source.clone();preferences.watched_id=entries.get(self.episode).map(|(_,id)|id.clone()).unwrap_or_default();
+                }
+                preferences.grouped_episodes=true;
+                preferences.watched_name = lines(&self.movie)
+                    .get(self.line)
+                    .and_then(|(_, episodes)| episodes.get(self.episode))
+                    .map(|(name, _)| name.clone())
+                    .unwrap_or_default();
+            }
+            queue(
+                ctx,
+                &self.project,
+                &self.key,
+                &self.preferences,
+                Some(SavedMovie {
+                    site: self.site.key.clone(),
+                    site_name: self.site.name.clone(),
+                    movie: self.movie.clone(),
+                }),
+            );
+        }
+        if self.history_recorded && self.pending.is_none() && self.resolution_failed.is_none() && preview.has_media_info() && !preview.playlist_failed() {
+            let position=finite_seconds(preview.playlist_position());
+            let changed={let mut prefs=self.preferences.lock().unwrap_or_else(|e|e.into_inner());
+                let threshold=if preview.playlist_playing(){5.0}else{0.1};
+                if prefs.watched_line==self.line && prefs.watched_episode==self.episode && (prefs.watched_position-position).abs()>=threshold {prefs.watched_position=position;true}else{false}};
+            if changed {queue(ctx,&self.project,&self.key,&self.preferences,None);}
+        }
+        let retry = preview.take_episode_retry();
+        let next = preview.take_playlist_next();
+        let previous = preview.take_playlist_previous();
+        let ended = preview.take_playlist_end();
+        if next || previous {
+            let step=if next{EpisodeStep::Next}else{EpisodeStep::Previous};
+            self.navigate(ctx,step,preview.audio_only_codec().is_some());
+        } else if let Some(retry)=retry {
+            self.retry_episode(ctx,preview,retry);
+        }
+        if self.pending.is_some() {
+            preview.pause();
+            return;
+        }
+        // A decoder failure may first appear inside preview.show, after this
+        // frame's recovery decision. Schedule that decision once.
+        if !was_failed && preview.playlist_failed(){ctx.request_repaint();}
+        if next || previous || self.finished || preview.playlist_failed() || self.resolution_failed.is_some() {
+            return;
+        }
+        let mut effective_settings=read_preferences(&self.preferences);
+        if preview.audio_only_codec().is_some(){effective_settings.enabled=false;}
+        let action = advance(
+            &effective_settings,
+            preview.playlist_duration(),
+            preview.playlist_position(),
+            preview.playlist_playing(),
+            ended,
+        );
+        if action != Advance::Invalid && self.error == tr("片头片尾设置无效，请检查秒数与媒体时长")
+        {
+            self.error.clear();
+        }
+        match action {
+            Advance::Intro(position) => preview.playlist_seek(ctx, path, position),
+            Advance::Next => {
+                preview.pause();
+                self.finished = true;
+                self.navigate(ctx,EpisodeStep::Ended,preview.audio_only_codec().is_some());
+            }
+            Advance::Invalid => {
+                preview.pause();
+                self.error = tr("片头片尾设置无效，请检查秒数与媒体时长").into();
+            }
+            Advance::Wait => {}
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn lyric_action(&mut self,ctx:&egui::Context,action:crate::tray::Action,preview:Option<&mut crate::media_preview::Preview>,path:&std::path::Path){
+        use crate::tray::Action;
+        match action {
+            Action::Previous=>self.navigate(ctx,EpisodeStep::Previous,true),
+            Action::Next=>self.navigate(ctx,EpisodeStep::Next,true),
+            Action::Toggle=>{
+                let failed=self.resolution_failed.is_some() || self.pending.is_some() || !self.error.is_empty()
+                    || preview.as_ref().is_none_or(|p|p.playlist_failed());
+                if failed {
+                    if let Some(p)=preview {self.retry_episode(ctx,p,EpisodeRetry::Resume);}
+                    else {let (line,episode)=self.control_selection();self.request(ctx,line,episode);}
+                } else if let Some(p)=preview {p.toggle_playback(ctx,path);}
+            }
+            _=>{}
+        }
+        ctx.request_repaint();
+    }
+    pub(crate) fn lyric_tracks(&self)->crate::media_preview::audio_mini::State {
+        let (line,current)=self.control_selection();
+        let mut tracks=crate::media_preview::audio_mini::State::default();
+        tracks.items=lines(&self.movie).into_iter().nth(line).map_or_else(Vec::new,|(_,items)|{
+            items.into_iter().enumerate().map(|(i,(name,_))|(i,name)).collect()
+        });
+        tracks.current=current;
+        tracks.mode=read_preferences(&self.preferences).audio_mode.min(2);
+        tracks
+    }
+    pub(crate) fn apply_lyric_tracks(&mut self,ctx:&egui::Context,tracks:crate::media_preview::audio_mini::State){
+        if tracks.mode_changed {
+            self.preferences.lock().unwrap_or_else(|e|e.into_inner()).audio_mode=tracks.mode;
+            self.audio_shuffle.clear();
+            queue(ctx,&self.project,&self.key,&self.preferences,None);
+        }
+        if let Some(index)=tracks.pick {self.request_selected(ctx,self.control_selection().0,index,None);}
+    }
+
+    pub(crate) fn background_audio(&mut self,ctx:&egui::Context,preview:&mut crate::media_preview::Preview,path:&Path) {
+        let (_,_,was_failed)=self.prepare_playback(ctx,preview);
+        preview.set_unresolved_error((!self.error.is_empty()).then(||self.error.clone()));
+        preview.background_audio(ctx,path);
+        self.finish_playback_tick(ctx,preview,path,was_failed);
+    }
+
+    pub(crate) fn render(
+        &mut self,
+        ui: &mut egui::Ui,
+        preview: &mut crate::media_preview::Preview,
+        path: &Path,
+        fullscreen: bool,
+    ) {
+        let (control_line,control_episode,was_failed)=self.prepare_playback(ui.ctx(),preview);
         let compact = crate::media_preview::floating::is_window(ui.ctx())
             && !crate::media_preview::is_fullscreen(ui.ctx());
         let open = if compact {
@@ -1456,91 +1593,7 @@ impl Player {
                 });
         }
         }
-        if !self.history_recorded && preview.playlist_playing() {
-            self.history_recorded = true;
-            {
-                let mut preferences = self.preferences.lock().unwrap_or_else(|e| e.into_inner());
-                if !preferences.watched || preferences.watched_line != self.line || preferences.watched_episode != self.episode {
-                    preferences.watched_position=0.0;
-                }
-                preferences.watched = true;
-                preferences.watched_line = self.line;
-                preferences.watched_episode = self.episode;
-                if let Some((source,entries))=lines(&self.movie).get(self.line){
-                    preferences.watched_source=source.clone();preferences.watched_id=entries.get(self.episode).map(|(_,id)|id.clone()).unwrap_or_default();
-                }
-                preferences.grouped_episodes=true;
-                preferences.watched_name = lines(&self.movie)
-                    .get(self.line)
-                    .and_then(|(_, episodes)| episodes.get(self.episode))
-                    .map(|(name, _)| name.clone())
-                    .unwrap_or_default();
-            }
-            queue(
-                ui.ctx(),
-                &self.project,
-                &self.key,
-                &self.preferences,
-                Some(SavedMovie {
-                    site: self.site.key.clone(),
-                    site_name: self.site.name.clone(),
-                    movie: self.movie.clone(),
-                }),
-            );
-        }
-        if self.history_recorded && self.pending.is_none() && self.resolution_failed.is_none() && preview.has_media_info() && !preview.playlist_failed() {
-            let position=finite_seconds(preview.playlist_position());
-            let changed={let mut prefs=self.preferences.lock().unwrap_or_else(|e|e.into_inner());
-                let threshold=if preview.playlist_playing(){5.0}else{0.1};
-                if prefs.watched_line==self.line && prefs.watched_episode==self.episode && (prefs.watched_position-position).abs()>=threshold {prefs.watched_position=position;true}else{false}};
-            if changed {queue(ui.ctx(),&self.project,&self.key,&self.preferences,None);}
-        }
-        let retry = preview.take_episode_retry();
-        let next = preview.take_playlist_next();
-        let previous = preview.take_playlist_previous();
-        let ended = preview.take_playlist_end();
-        if next || previous {
-            let step=if next{EpisodeStep::Next}else{EpisodeStep::Previous};
-            self.navigate(ui.ctx(),step,preview.audio_only_codec().is_some());
-        } else if let Some(retry)=retry {
-            self.retry_episode(ui.ctx(),preview,retry);
-        }
-        if self.pending.is_some() {
-            preview.pause();
-            return;
-        }
-        // A decoder failure may first appear inside preview.show, after this
-        // frame's recovery decision. Schedule that decision once.
-        if !was_failed && preview.playlist_failed(){ui.ctx().request_repaint();}
-        if next || previous || self.finished || preview.playlist_failed() || self.resolution_failed.is_some() {
-            return;
-        }
-        let mut effective_settings=read_preferences(&self.preferences);
-        if preview.audio_only_codec().is_some(){effective_settings.enabled=false;}
-        let action = advance(
-            &effective_settings,
-            preview.playlist_duration(),
-            preview.playlist_position(),
-            preview.playlist_playing(),
-            ended,
-        );
-        if action != Advance::Invalid && self.error == tr("片头片尾设置无效，请检查秒数与媒体时长")
-        {
-            self.error.clear();
-        }
-        match action {
-            Advance::Intro(position) => preview.playlist_seek(ui.ctx(), path, position),
-            Advance::Next => {
-                preview.pause();
-                self.finished = true;
-                self.navigate(ui.ctx(),EpisodeStep::Ended,preview.audio_only_codec().is_some());
-            }
-            Advance::Invalid => {
-                preview.pause();
-                self.error = tr("片头片尾设置无效，请检查秒数与媒体时长").into();
-            }
-            Advance::Wait => {}
-        }
+        self.finish_playback_tick(ui.ctx(),preview,path,was_failed);
     }
 }
 

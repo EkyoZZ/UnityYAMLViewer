@@ -170,9 +170,10 @@ fn write_document(path:&Path,entries:&[Entry],header:&str,overwrite:bool)->Resul
 fn move_file(source: &Path, destination: &Path,overwrite:bool) -> Result<(),String> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name="kernel32")] unsafe extern "system" { fn MoveFileExW(source:*const u16,destination:*const u16,flags:u32)->i32; }
+    let paths = format!("move_file: {}\n{}", source.display(), destination.display());
     let source:Vec<_>=source.as_os_str().encode_wide().chain(Some(0)).collect();
     let destination:Vec<_>=destination.as_os_str().encode_wide().chain(Some(0)).collect();
-    if unsafe {MoveFileExW(source.as_ptr(),destination.as_ptr(),8|u32::from(overwrite))}==0 {Err(std::io::Error::last_os_error().to_string())}else{Ok(())}
+    if unsafe {MoveFileExW(source.as_ptr(),destination.as_ptr(),8|u32::from(overwrite))}==0 {Err(format!("{}\n{paths}",std::io::Error::last_os_error()))}else{Ok(())}
 }
 #[cfg(windows)]
 pub(crate) fn replace(source:&Path,destination:&Path)->Result<(),String>{move_file(source,destination,true)}
@@ -791,6 +792,44 @@ impl Drop for Creator {fn drop(&mut self){if let Some(cancel)=&self.job_stop{can
 #[derive(Default)]
 pub struct Lists { sessions:HashMap<PathBuf,Session>,creators:HashMap<PathBuf,Creator>,errors:HashMap<PathBuf,String> }
 impl Lists {
+    #[cfg(windows)]
+    pub(crate) fn tray_controls(&self,path:&Path)->Option<crate::tray::Controls>{
+        let s=self.sessions.get(path)?;
+        let mut controls=s.preview.as_ref()?.tray_controls(false)?;
+        if !s.television() {
+            controls.previous=s.current>0;
+            controls.next=s.current+1<s.entries.len() || (s.state.mode==1 && s.entries.len()>1);
+        }
+        Some(controls)
+    }
+    #[cfg(windows)]
+    pub(crate) fn tray_action(&mut self,ctx:&egui::Context,path:&Path,action:crate::tray::Action){
+        use crate::tray::Action;
+        let Some(s)=self.sessions.get_mut(path) else{return;};
+        match action {
+            Action::Previous if s.current>0=>{
+                s.shuffle.clear();s.shuffle_started=false;
+                s.switch(s.current-1,path);
+            }
+            Action::Next=>s.next(path,true,true),
+            Action::Toggle=>if let Some(p)=s.preview.as_mut(){
+                p.toggle_playback(ctx,&s.entries[s.current].path);
+                if p.playlist_playing(){s.finished=false;s.state.completed=false;}
+            },
+            _=>return,
+        }
+        ctx.request_repaint();
+    }
+    pub(crate) fn background_audio(&mut self,ctx:&egui::Context,path:&Path) {
+        let Some(session)=self.sessions.get_mut(path) else{return;};
+        let Some(preview)=session.preview.as_mut().filter(|p|!p.has_video()) else{return;};
+        preview.background_audio(ctx,&session.entries[session.current].path);
+        if !session.finished && !preview.playlist_failed() && preview.take_playlist_end() {
+            session.finished=true;
+            session.next(path,true,false);
+        }
+    }
+
     pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,fullscreen:bool){
         if !self.sessions.contains_key(path)&&!self.errors.contains_key(path){match Session::open(path){Ok(s)=>{self.sessions.insert(path.to_owned(),s);},Err(e)=>{self.errors.insert(path.to_owned(),e);}}}
         if let Some(s)=self.sessions.get_mut(path){s.show(ui,path,fullscreen);}else if let Some(e)=self.errors.get(path){ui.colored_label(ui.visuals().warn_fg_color,e);if ui.button(tr("重试")).clicked(){self.errors.remove(path);}}
@@ -805,6 +844,34 @@ impl Lists {
     pub fn pause_for_boss(&mut self,path:&Path)->bool{if let Some(session)=self.sessions.get_mut(path){let resume=session.preview.as_mut().is_some_and(Preview::pause_for_boss);session.save(path);resume}else{false}}
     pub fn contains(&self,path:&Path)->bool{self.sessions.contains_key(path)}
     pub fn native_video_size(&self,path:&Path)->Option<egui::Vec2>{self.sessions.get(path)?.preview.as_ref()?.native_video_size()}
+    pub(crate) fn lyric_tracks(&self,path:&Path)->Option<crate::media_preview::audio_mini::State>{
+        let session=self.sessions.get(path)?;
+        if session.television(){return None;}
+        let mut tracks=crate::media_preview::audio_mini::State::default();
+        tracks.items=session.entries.iter().enumerate().map(|(i,item)|{
+            (i,if item.title.trim().is_empty(){title(&item.path)}else{item.title.clone()})
+        }).collect();
+        tracks.current=session.current;
+        tracks.mode=session.state.mode.min(2);
+        Some(tracks)
+    }
+    pub(crate) fn apply_lyric_tracks(&mut self,path:&Path,tracks:crate::media_preview::audio_mini::State){
+        let Some(s)=self.sessions.get_mut(path) else{return;};
+        if tracks.mode_changed {
+            s.state.mode=tracks.mode;
+            s.shuffle.clear();
+            s.shuffle_started=false;
+            s.save(path);
+        }
+        if let Some(index)=tracks.pick {s.switch(index,path);}
+    }
+    pub(crate) fn lyric_track_path(&self,path:&Path)->Option<&Path>{
+        let session=self.sessions.get(path)?;
+        Some(&session.entries.get(session.current)?.path)
+    }
+    pub(crate) fn lyric_preview(&mut self,path:&Path)->Option<&mut crate::media_preview::Preview>{
+        self.sessions.get_mut(path)?.preview.as_mut()
+    }
     pub fn playback_title(&self,path:&Path)->Option<String>{
         let session=self.sessions.get(path)?;
         let entry=session.entries.get(session.current)?;

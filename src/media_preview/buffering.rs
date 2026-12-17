@@ -39,14 +39,21 @@ impl Default for QueueState {
 }
 
 #[derive(Default)]
-pub(super) struct RetryBudget { anchor:Option<f64>, attempts:usize }
+pub(super) struct RetryBudget { anchor:Option<f64>, attempts:usize, last_attempt:Option<Instant> }
 impl RetryBudget {
+    pub fn audio_delay(&self,position:f64)->Duration {
+        if self.attempts>=3 || self.anchor.is_none_or(|anchor|(position-anchor).abs()>2.0) {
+            return Duration::ZERO;
+        }
+        self.last_attempt.map_or(Duration::ZERO,|last|
+            Duration::from_secs(2*self.attempts as u64).saturating_sub(last.elapsed()))
+    }
     pub fn allow(&mut self,position:f64)->bool {
         // Real playback progress (or a deliberate distant seek) starts a fresh
         // budget. Reopening the same broken segment cannot loop forever.
         if self.anchor.is_none_or(|anchor|(position-anchor).abs()>2.0){self.anchor=Some(position);self.attempts=0;}
         if self.attempts>=3{return false;}
-        self.attempts+=1;true
+        self.attempts+=1;self.last_attempt=Some(Instant::now());true
     }
 }
 

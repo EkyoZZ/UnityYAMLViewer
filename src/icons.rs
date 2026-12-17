@@ -3,7 +3,26 @@ use eframe::egui;
 use eframe::emath::GuiRounding;
 
 #[derive(Clone, Copy)]
-pub enum Icon { Book, Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Replay, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Filter, Close, Return, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
+pub enum Icon { Book, Television, Locate, Trash, AddLayer, Move, Microphone, Gear, Globe, BackgroundTasks, EditList, Eye, EyeOff, Hand, Play, Pause, Stop, Replay, Next, Previous, TrimPlay, MarkStart, MarkEnd, ChevronLeft, ChevronRight, TriangleRight, TriangleDown, Search, Filter, Close, Return, Minus, TabGroup, SelectionRect, SelectionEllipse, SelectionLasso, SelectionPolygon, Pencil, Brush, Eraser, Eyedropper, RectangleTool, LineTool, Lock, Unlock, PaintBucket, VectorShape, VectorPath, PathSelection, PathSelectionFilled, VectorTriangle, PenNib, PenFree, PenCurve, PenAdd, PenDelete, PenConvert, Type }
+
+/// Pass None to restore the vector artwork for either toolbar independently.
+pub(crate) fn toolbar_symbol(ui: &mut egui::Ui, emoji: Option<&str>, icon: Icon) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::hover());
+    if let Some(text) = emoji {
+        // Keep font line metrics out of the toolbar's layout.
+        // The open book glyph sits below the visual center in Segoe UI Emoji.
+        let offset_y = if matches!(icon, Icon::Book) { -3.0 } else { 0.0 };
+        ui.painter().text(
+            rect.center() + egui::vec2(0.0, offset_y),
+            egui::Align2::CENTER_CENTER,
+            text,
+            egui::FontId::proportional(24.0),
+            ui.visuals().text_color(),
+        );
+    } else {
+        paint(ui, icon, rect, ui.visuals().text_color());
+    }
+}
 
 /// Tiny settings glyphs need a full pixel stroke and a readable center opening.
 /// Paint the six-tooth outline directly at the display DPI, without an SVG texture.
@@ -234,6 +253,7 @@ pub fn paint(ui: &egui::Ui, icon: Icon, rect: egui::Rect, color: egui::Color32) 
         Icon::RectangleTool => egui::include_image!("../assets/icons/rectangle-tool.svg"),
         Icon::PaintBucket => egui::include_image!("../assets/icons/paint-bucket.svg"),
         Icon::Filter | Icon::VectorShape | Icon::VectorPath | Icon::PathSelection | Icon::PathSelectionFilled | Icon::VectorTriangle | Icon::PenNib | Icon::PenFree | Icon::PenCurve | Icon::PenAdd | Icon::PenDelete | Icon::PenConvert | Icon::Type => unreachable!("painted as paths"),
+        Icon::Television => egui::include_image!("../assets/icons/television.svg"),
         Icon::Book => egui::include_image!("../assets/icons/book.svg"),
         Icon::Microphone => egui::include_image!("../assets/icons/microphone.svg"),
         Icon::TabGroup => egui::include_image!("../assets/icons/tab-group.svg"),

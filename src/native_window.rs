@@ -83,6 +83,25 @@ fn fitted_bounds(
     ))
 }
 
+pub(crate) fn restore_borderless(rect: egui::Rect, scale: f32) -> Option<egui::Rect> {
+    let physical = egui::Rect::from_min_size((rect.min.to_vec2()*scale).to_pos2(),rect.size()*scale);
+    let work = monitor_work_area(physical)?;
+    let (pos,size) = fitted_bounds(physical,rect.size(),egui::Vec2::ZERO,work,scale)?;
+    Some(egui::Rect::from_min_size(pos,size))
+}
+
+pub(crate) fn fit_desktop_lyrics(rect: egui::Rect, scale:f32)->Option<egui::Rect>{
+    if !rect.is_finite() || !scale.is_finite() || scale<=0. {return None;}
+    let physical=egui::Rect::from_min_size((rect.min.to_vec2()*scale).to_pos2(),rect.size()*scale);
+    let areas=crate::screen_record::desktop_work_areas();
+    let desktop=areas.iter().copied().reduce(|a,b|a.union(b))?;
+    // A spanning window may use the combined desktop. A window wholly inside a
+    // disconnected gap or on a removed display goes to the nearest real monitor.
+    let work=if areas.iter().any(|a|a.intersects(physical)){desktop}else{monitor_work_area(physical)?};
+    let (pos,size)=fitted_bounds(physical,rect.size(),egui::Vec2::ZERO,work,scale)?;
+    Some(egui::Rect::from_min_size(pos,size))
+}
+
 #[cfg(windows)]
 fn monitor_work_area(rect: egui::Rect) -> Option<egui::Rect> {
     use std::ffi::c_void;

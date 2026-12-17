@@ -99,6 +99,31 @@ pub(super) fn render(player:&mut Preview,ui:&mut egui::Ui,path:&Path){
     };
     let list_rect=egui::Rect::from_center_size(egui::pos2(bounds.left()+16.,y),egui::Vec2::splat(30.));
     let list_response=ui.put(list_rect,egui::Button::new(""));
+    track_button(ui,list_response,&mut state);
+    let volume_rect=egui::Rect::from_center_size(egui::pos2(bounds.right()-54.,y),egui::vec2(30.,30.));
+    let previous_volume = (player.volume, player.remembered_volume);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(volume_rect),|ui|volume_control(ui,path,&mut player.volume,&mut player.remembered_volume,&mut player.volume_hover,None));
+    if previous_volume != (player.volume, player.remembered_volume) {
+        player.sync_output_volume();
+    }
+    let center=bounds.center().x;
+    if button(ui,center-64.,crate::icons::Icon::Previous,"上一项",34.){player.playlist_previous=true;}
+    if button(ui,center,if player.is_playing(){crate::icons::Icon::Pause}else{crate::icons::Icon::Play},if player.is_playing(){"暂停"}else{"播放"},54.){
+        if player.is_playing(){player.pause();}else{player.play(ui.ctx(),path);}
+    }
+    if button(ui,center+64.,crate::icons::Icon::Next,"下一项",34.){player.playlist_next=true;}
+    let mode_rect=egui::Rect::from_center_size(egui::pos2(bounds.left()+52.,y),egui::Vec2::splat(28.));
+    let response=ui.put(mode_rect,egui::Button::new(""));
+    mode_button(ui,response,&mut state);
+    let return_rect=egui::Rect::from_center_size(egui::pos2(bounds.right()-16.,y),egui::vec2(28.,28.));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(return_rect),|ui|floating::return_button(ui));
+    if player.is_playing() && !waiting {ui.ctx().request_repaint_after(Duration::from_millis(30));}
+    player.audio_mini=state;
+}
+
+pub(super) fn track_button(ui:&mut egui::Ui, list_response:egui::Response, state:&mut State){
+    let list_rect=list_response.rect;
+    let color=ui.visuals().text_color();
     paint_track_list(ui,list_rect.shrink(6.),color);
     let popup=ui.id().with("mini_audio_track_popup");
     let just_open=list_response.clicked()&&!egui::Popup::is_id_open(ui.ctx(),popup);
@@ -120,26 +145,13 @@ pub(super) fn render(player:&mut Preview,ui:&mut egui::Ui,path:&Path){
         });
     });
     list_response.on_hover_text(crate::localization::tr("展开播放列表"));
-    let volume_rect=egui::Rect::from_center_size(egui::pos2(bounds.right()-54.,y),egui::vec2(30.,30.));
-    let previous_volume = (player.volume, player.remembered_volume);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(volume_rect),|ui|volume_control(ui,path,&mut player.volume,&mut player.remembered_volume,&mut player.volume_hover,None));
-    if previous_volume != (player.volume, player.remembered_volume) {
-        player.sync_output_volume();
-    }
-    let center=bounds.center().x;
-    if button(ui,center-64.,crate::icons::Icon::Previous,"上一项",34.){player.playlist_previous=true;}
-    if button(ui,center,if player.is_playing(){crate::icons::Icon::Pause}else{crate::icons::Icon::Play},if player.is_playing(){"暂停"}else{"播放"},54.){
-        if player.is_playing(){player.pause();}else{player.play(ui.ctx(),path);}
-    }
-    if button(ui,center+64.,crate::icons::Icon::Next,"下一项",34.){player.playlist_next=true;}
-    let mode_rect=egui::Rect::from_center_size(egui::pos2(bounds.left()+52.,y),egui::Vec2::splat(28.));
-    let response=ui.put(mode_rect,egui::Button::new(""));
+}
+
+pub(super) fn mode_button(ui:&mut egui::Ui, response:egui::Response, state:&mut State){
+    let mode_rect=response.rect;
+    let color=ui.visuals().text_color();
     paint_mode(ui,mode_rect.shrink(5.),state.mode,color);
     if response.on_hover_text(crate::localization::tr(["顺序播放","随机播放","单曲循环"][state.mode.min(2) as usize])).clicked(){state.mode=(state.mode+1)%3;state.mode_changed=true;}
-    let return_rect=egui::Rect::from_center_size(egui::pos2(bounds.right()-16.,y),egui::vec2(28.,28.));
-    ui.scope_builder(egui::UiBuilder::new().max_rect(return_rect),|ui|floating::return_button(ui));
-    if player.is_playing() && !waiting {ui.ctx().request_repaint_after(Duration::from_millis(30));}
-    player.audio_mini=state;
 }
 
 fn paint_track_list(ui:&egui::Ui,rect:egui::Rect,color:egui::Color32){

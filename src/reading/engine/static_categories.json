@@ -1,0 +1,19 @@
+{
+  "xxsy.net": {
+    "base": "https://www.xxsy.net/",
+    "entries": [
+      ["全部作品", "search"], ["排行", "rank"], ["完本", "rank/finish"],
+      ["古代言情", "category/1.html"], ["现代言情", "category/2.html"],
+      ["玄幻仙侠", "category/3.html"], ["浪漫青春", "category/6.html"], ["悬疑", "category/5.html"]
+    ]
+  },
+  "biquge34.com": {
+    "base": "https://www.biquge34.com/",
+    "entries": [
+      ["玄幻", "list/1/{{page}}/"], ["重生", "list/2/{{page}}/"],
+      ["都市", "list/3/{{page}}/"], ["军史", "list/4/{{page}}/"],
+      ["网游", "list/5/{{page}}/"], ["科幻", "list/6/{{page}}/"],
+      ["灵异", "list/7/{{page}}/"], ["言情", "list/8/{{page}}/"]
+    ]
+  }
+}

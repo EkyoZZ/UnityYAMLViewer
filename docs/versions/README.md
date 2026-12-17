@@ -4,6 +4,7 @@
 
 | 版本 | 记录 |
 | --- | --- |
+| 1.4.9 | [系统托盘、桌面歌词与阅读兼容优化](1.4.9.md) · [发布材料](../releases/1.4.9.md)（准备中，未发布） |
 | 1.4.8 | [小说阅读、离线朗读与影音缓存](1.4.8.md) |
 | 1.4.7 | [文件夹瀑布流与音频悬窗（已正式发布）](1.4.7.md) · [发布说明](../releases/1.4.7.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.7) |
 | 1.4.6 | [egui 升级与 Unity 粒子预览对齐（已正式发布）](1.4.6.md) · [发布说明](../releases/1.4.6.md) · [GitHub Release](https://github.com/EkyoZZ/UnityYAMLViewer/releases/tag/v1.4.6) |

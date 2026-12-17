@@ -1300,8 +1300,6 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9c5642501a65ca657d05f00c643a5c14ff2346cb3818032bfe23d58e1f8e5f84"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -5427,7 +5425,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unity_yaml_viewer"
-version = "1.4.8"
+version = "1.4.9"
 dependencies = [
  "ab_glyph",
  "arboard",
@@ -5451,6 +5449,7 @@ dependencies = [
  "resvg 0.37.0",
  "rfd",
  "rodio",
+ "rustls",
  "rusty_spine",
  "scraper",
  "semver",
@@ -5461,9 +5460,11 @@ dependencies = [
  "sxd-xpath",
  "tokio",
  "ufbx",
+ "webpki-roots",
  "webview2-com",
  "windows 0.54.0",
  "windows 0.62.2",
+ "windows-sys 0.61.2",
  "winres",
  "zip 2.4.2",
 ]

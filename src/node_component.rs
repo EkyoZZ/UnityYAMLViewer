@@ -62,7 +62,7 @@ pub(crate) fn permission_flag(node: &std::path::Path) -> Result<&'static str, St
     let output = crate::media_tools::command(node)
         .arg("--version")
         .output()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("{e}\nnode_version: {}", node.display()))?;
     let version = String::from_utf8_lossy(&output.stdout);
     let version = semver::Version::parse(version.trim().trim_start_matches('v'))
         .map_err(|e| e.to_string())?;

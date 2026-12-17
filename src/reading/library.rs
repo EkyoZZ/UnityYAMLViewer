@@ -37,6 +37,10 @@ fn favorite_default() -> bool {
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Settings {
+    #[serde(default)]
+    pub source_routes: std::collections::BTreeMap<String, u8>,
+    #[serde(default)]
+    pub expired_certificate_sources: std::collections::BTreeSet<String>,
     #[serde(default = "default_download_threads")]
     pub download_threads: usize,
     pub font: f32,
@@ -77,6 +81,8 @@ fn default_toc_width() -> f32 {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            expired_certificate_sources: Default::default(),
+            source_routes: Default::default(),
             font: 20.0,
             download_threads: default_download_threads(),
             spacing: 10.0,
@@ -188,7 +194,7 @@ pub(super) fn chapter_path(root: &Path, record: &Record, index: usize) -> Result
 }
 pub(super) fn write(path: &Path, data: &[u8]) -> Result<(), String> {
     fs::create_dir_all(path.parent().ok_or("Missing parent directory")?)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("{e}\ncreate_dir_all: {}", path.parent().unwrap().display()))?;
     let temporary = path.with_extension(format!(
         "{}-{}.tmp",
         std::process::id(),
@@ -201,11 +207,11 @@ pub(super) fn write(path: &Path, data: &[u8]) -> Result<(), String> {
         .write(true)
         .create_new(true)
         .open(&temporary)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("{e}\ncreate_temp: {}\ntarget: {}", temporary.display(), path.display()))?;
     let result = file
         .write_all(data)
         .and_then(|_| file.sync_all())
-        .map_err(|e| e.to_string());
+        .map_err(|e| format!("{e}\nwrite/sync: {}\ntarget: {}", temporary.display(), path.display()));
     drop(file);
     let result = result.and_then(|_| crate::playlist::replace(&temporary, path));
     let _ = fs::remove_file(temporary);
@@ -244,6 +250,22 @@ pub(super) fn load(root: &Path) -> Result<Library, String> {
     library.settings.spacing = library.settings.spacing.clamp(0.0, 32.0);
     library.settings.background = library.settings.background.min(2);
     Ok(library)
+}
+pub(super) fn load_expired_certificate_sources(root: &Path) -> std::collections::BTreeSet<String> {
+    let read = || -> Result<_, String> {
+        let data = engine::limited(fs::File::open(root.join("library.json")).map_err(|e| e.to_string())?, 32 * 1024 * 1024)?;
+        let value: serde_json::Value = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
+        serde_json::from_value(value["settings"]["expired_certificate_sources"].clone()).map_err(|e| e.to_string())
+    };
+    read().unwrap_or_default()
+}
+pub(super) fn load_source_routes(root: &Path) -> std::collections::BTreeMap<String, u8> {
+    let read = || -> Result<_, String> {
+        let data = engine::limited(fs::File::open(root.join("library.json")).map_err(|e| e.to_string())?, 32 * 1024 * 1024)?;
+        let value: serde_json::Value = serde_json::from_slice(&data).map_err(|e| e.to_string())?;
+        serde_json::from_value(value["settings"]["source_routes"].clone()).map_err(|e| e.to_string())
+    };
+    read().unwrap_or_default()
 }
 pub(super) fn save(root: &Path, library: &Library) -> Result<(), String> {
     let data = serde_json::to_vec_pretty(library).map_err(|e| e.to_string())?;
@@ -483,6 +505,16 @@ pub(super) fn export_available(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn expiry_preferences_survive_unrelated_invalid_cached_records() {
+        let root = temporary();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("library.json"), br#"{"records":[{"invalid":true}],"settings":{"expired_certificate_sources":["https://m.example.org"]}}"#).unwrap();
+        assert!(load(&root).is_err());
+        assert!(load_expired_certificate_sources(&root).contains("https://m.example.org"));
+        fs::remove_file(root.join("library.json")).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
     use super::*;
     fn temporary() -> PathBuf {
         std::env::temp_dir().join(format!(

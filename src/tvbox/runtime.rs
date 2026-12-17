@@ -208,7 +208,7 @@ impl Session {
         fs::create_dir_all(root).map_err(|e| e.to_string())?;
         let bootstrap = root.join("bootstrap.cjs");
         if fs::read(&bootstrap).as_deref().ok() != Some(include_bytes!("bootstrap.cjs")) {
-            fs::write(&bootstrap, include_bytes!("bootstrap.cjs")).map_err(|e| e.to_string())?;
+            fs::write(&bootstrap, include_bytes!("bootstrap.cjs")).map_err(|e| format!("{e}\nwrite_bootstrap: {}", bootstrap.display()))?;
         }
         let listener = TcpListener::bind("127.0.0.1:0")
             .inspect_err(|e| diagnostic(format!("stage=bind os={:?}", e.raw_os_error())))
@@ -233,7 +233,7 @@ impl Session {
         }
         let child = command.spawn()
             .inspect_err(|e| diagnostic(format!("stage=node_spawn os={:?}", e.raw_os_error())))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| format!("{e}\nnode_spawn: {}\nworking_dir: {}", node.display(), root.display()))?;
         let mut service = Self {
             child,
             started: Instant::now(),

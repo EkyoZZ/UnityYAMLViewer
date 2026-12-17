@@ -1,6 +1,6 @@
 [package]
 name = "unity_yaml_viewer"
-version = "1.4.8"
+version = "1.4.9"
 edition = "2024"
 
 [dependencies]
@@ -24,6 +24,8 @@ sxd-xpath = "0.4"
 encoding_rs = "0.8"
 base64 = "0.22"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 semver = "1"
@@ -47,10 +49,12 @@ image = "0.25"
 winres = "0.1"
 
 [target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
 webview2-com = "0.39.1"
 webview2-windows = { package = "windows", version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi"] }
 windows = { version = "0.54", features = ["Win32_Media_Audio", "Win32_System_Com", "Win32_System_Performance", "Win32_Graphics_Dxgi"] }
 
 [patch.crates-io]
+eframe = { path = "vendor/eframe" }
 # Preserve transparent Windows child windows in the existing 0.5.0 integration.
 glutin-winit = { path = "vendor/glutin-winit" }

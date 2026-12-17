@@ -3040,10 +3040,18 @@ Unity	Unity	Unity	Unity	Unity	Unity	Unity
 
 清理失效	清理失效	Remove missing	無効な履歴を削除	없는 항목 정리	Fehlende Einträge entfernen	Retirer les éléments introuvables
 
+歌词模式	歌詞模式	Lyrics mode	歌詞モード	가사 모드	Liedtextmodus	Mode des paroles
+走马灯	跑馬燈	Marquee	横スクロール	가로 스크롤	Laufschrift	Défilement
+鼠标穿透	滑鼠穿透	Click-through	クリック透過	클릭 통과	Klicks durchlassen	Laisser passer les clics
+桌面歌词	桌面歌詞	Desktop lyrics	デスクトップ歌詞	데스크톱 가사	Desktop-Liedtext	Paroles sur le bureau
+无歌词	無歌詞	No lyrics	歌詞なし	가사 없음	Kein Liedtext	Aucune parole
+关闭桌面歌词	關閉桌面歌詞	Close desktop lyrics	デスクトップ歌詞を閉じる	데스크톱 가사 닫기	Desktop-Liedtext schließen	Fermer les paroles sur le bureau
 歌词	歌詞	Lyrics	歌詞	가사	Liedtext	Paroles
 波形	波形	Waveform	波形	파형	Wellenform	Forme d’onde
 信息	資訊	Info	情報	정보	Info	Infos
 玻璃效果	玻璃效果	Glass effect	ガラス効果	유리 효과	Glaseffekt	Effet verre
+歌词不透明度	歌詞不透明度	Lyrics opacity	歌詞の不透明度	가사 불투명도	Liedtextdeckkraft	Opacité des paroles
+背景不透明度	背景不透明度	Background opacity	背景の不透明度	배경 불투명도	Hintergrunddeckkraft	Opacité du fond
 背景透明度	背景透明度	Background transparency	背景の透明度	배경 투명도	Hintergrundtransparenz	Transparence du fond
 新建阅读	新增閱讀	New Reading	読書設定を新規作成	새 읽기 구성	Neue Lesekonfiguration	Nouvelle configuration de lecture
 
@@ -3160,6 +3168,7 @@ Latest Release 中没有 books.json，请填写书源 JSON 直链	Latest Release
 已加入书架	已加入書架	In library	本棚に追加済み	서재에 추가됨	In der Bibliothek	Dans la bibliothèque
 
 原站下载超时，请稍后重试	原站下載逾時，請稍後重試	Source download timed out. Try again later.	ダウンロードがタイムアウトしました。後で再試行してください。	다운로드 시간이 초과되었습니다. 잠시 후 다시 시도하세요.	Zeitüberschreitung beim Download. Später erneut versuchen.	Délai de téléchargement dépassé. Réessayez plus tard.
+网站要求浏览器验证，请使用「网页浏览」查看	網站要求瀏覽器驗證，請使用「網頁瀏覽」查看	This site requires browser verification. Use “Open in browser”.	ブラウザーでの認証が必要です。「ブラウザーで開く」をご利用ください。	브라우저 인증이 필요합니다. ‘브라우저에서 열기’를 사용하세요.	Die Website verlangt eine Browserprüfung. Wählen Sie „Im Browser öffnen“.	Ce site exige une vérification. Utilisez « Ouvrir dans le navigateur ».
 原站拒绝下载（403），可尝试网页浏览	原站拒絕下載（403），可嘗試網頁瀏覽	Source refused the download (403). Try opening the website.	ダウンロードが拒否されました（403）。ブラウザーで開いてください。	다운로드가 거부되었습니다(403). 브라우저에서 열어 보세요.	Download abgelehnt (403). Im Browser versuchen.	Téléchargement refusé (403). Essayez dans le navigateur.
 正在获取下载文件	正在取得下載檔案	Fetching download file	ダウンロードファイルを取得中	다운로드 파일 가져오는 중	Downloaddatei wird abgerufen	Récupération du fichier
 已取消保存	已取消儲存	Save cancelled	保存をキャンセルしました	저장 취소됨	Speichern abgebrochen	Enregistrement annulé
@@ -3289,3 +3298,36 @@ Qwen3-TTS 无法使用 CUDA，请检查 NVIDIA 显卡驱动和 GPU 运行环境�
 没有可导出的订阅缓存	沒有可匯出的訂閱快取	No cached subscription to export	書き出せる購読キャッシュがありません	내보낼 구독 캐시가 없습니다	Kein Abonnement im Cache	Aucun abonnement en cache à exporter
 CatPaw JS 会在本机执行脚本。仅导入可信来源的 ZIP。继续吗？	CatPaw JS 會在本機執行指令碼。僅匯入可信來源的 ZIP。繼續嗎？	CatPaw JS runs scripts locally. Import ZIP files only from trusted sources. Continue?	CatPaw JS はスクリプトを実行します。信頼できる ZIP のみ読み込んでください。続行しますか？	CatPaw JS는 로컬에서 스크립트를 실행합니다. 신뢰할 수 있는 ZIP만 가져오세요. 계속할까요?	CatPaw JS führt Skripte lokal aus. Nur vertrauenswürdige ZIP-Dateien importieren. Fortfahren?	CatPaw JS exécute des scripts localement. Importez uniquement des ZIP de confiance. Continuer ?
 订阅脚本或地址可能含有密钥。分享前请检查文件内容。继续导出吗？	訂閱指令碼或網址可能含有金鑰。分享前請檢查檔案內容。繼續匯出嗎？	Scripts or URLs may contain secrets. Review the files before sharing. Continue exporting?	スクリプトや URL に秘密情報が含まれる場合があります。共有前に確認してください。書き出しますか？	스크립트나 주소에 키가 포함될 수 있습니다. 공유 전에 확인하세요. 내보낼까요?	Skripte oder URLs können Schlüssel enthalten. Vor der Freigabe prüfen. Export fortsetzen?	Les scripts ou URL peuvent contenir des clés. Vérifiez les fichiers avant de les partager. Continuer l’exportation ?
+系统托盘	系統匣	System tray	通知領域	시스템 트레이	Infobereich	Zone de notification
+关闭时最小化到系统托盘	關閉時縮小至系統匣	Minimize to tray on close	閉じると通知領域に格納	닫을 때 트레이로 최소화	Beim Schließen in den Infobereich minimieren	Réduire dans la zone de notification à la fermeture
+恢复窗口	還原視窗	Restore window	ウィンドウを復元	창 복원	Fenster wiederherstellen	Restaurer la fenêtre
+退出程序	結束程式	Exit application	アプリを終了	프로그램 종료	Programm beenden	Quitter l’application
+上一首	上一首	Previous track	前の曲	이전 곡	Vorheriger Titel	Morceau précédent
+下一首	下一首	Next track	次の曲	다음 곡	Nächster Titel	Morceau suivant
+系统托盘不可用，已关闭托盘设置。	系統匣無法使用，已停用系統匣設定。	The system tray is unavailable. The tray setting has been disabled.	通知領域を使用できないため、設定をオフにしました。	시스템 트레이를 사용할 수 없어 설정을 껐습니다.	Der Infobereich ist nicht verfügbar. Die Einstellung wurde deaktiviert.	La zone de notification est indisponible. L’option a été désactivée.
+网页已打开，但未匹配到书源规则所需的内容	網頁已開啟，但未找到符合書源規則的內容	Page loaded, but no content matched the source rules	ページは開きましたが、書籍ソースのルールに一致する内容がありません	페이지가 열렸지만 소스 규칙에 맞는 내용이 없습니다	Seite geladen, aber kein Inhalt passte zu den Quellregeln	Page chargée, mais aucun contenu ne correspond aux règles de la source
+
+左右滚动	左右捲動	Horizontal scrolling	横スクロール	가로 스크롤	Horizontal scrollen	Défilement horizontal
+上下滚动	上下捲動	Vertical scrolling	縦スクロール	세로 스크롤	Vertikal scrollen	Défilement vertical
+
+允许使用过期证书	允許使用過期憑證	Allow expired certificates	期限切れ証明書を許可	만료된 인증서 허용	Abgelaufene Zertifikate zulassen	Autoriser les certificats expirés
+仅当前书源生效，仍校验域名、证书链和签名；证书过期仍有连接被冒充的风险。	僅目前書源生效，仍驗證網域、憑證鏈與簽章；憑證過期仍有連線遭冒充的風險。	Applies only to this source. Hostnames, certificate chains and signatures are still checked; expired certificates still carry impersonation risk.	現在の書籍サイトにのみ適用。ホスト名・証明書チェーン・署名は引き続き検証します。期限切れ証明書にはなりすましのリスクが残ります。	현재 소스에만 적용됩니다. 호스트 이름, 인증서 체인과 서명은 계속 검증합니다. 만료된 인증서에는 사칭 위험이 남습니다.	Gilt nur für diese Quelle. Hostname, Zertifikatskette und Signaturen werden weiter geprüft; abgelaufene Zertifikate bergen weiterhin ein Identitätsrisiko.	Uniquement pour cette source. Le nom d’hôte, la chaîne et les signatures restent vérifiés ; un certificat expiré présente toujours un risque d’usurpation.
+
+网站名称（可选）	網站名稱（選填）	Website name (optional)	サイト名（任意）	사이트 이름(선택)	Websitename (optional)	Nom du site (facultatif)
+小说网站地址	小說網站網址	Novel website URL	小説サイトのURL	소설 사이트 주소	URL der Romanwebsite	Adresse du site de romans
+添加网站	新增網站	Add website	サイトを追加	웹사이트 추가	Website hinzufügen	Ajouter un site
+该网站已存在	該網站已存在	This website already exists	このサイトは既に登録されています	이미 등록된 웹사이트입니다	Diese Website ist bereits vorhanden	Ce site existe déjà
+无效的网址	無效的網址	Invalid website URL	無効なURL	잘못된 웹사이트 주소	Ungültige Website-URL	Adresse de site invalide
+
+尚未解析到分类地址	尚未解析到分類網址	Category address not yet detected	分類URLは未検出です	분류 주소가 아직 확인되지 않았습니다	Kategorieadresse noch nicht erkannt	Adresse de catégorie non encore détectée
+
+原始书籍链接（尚无实际获取地址）	原始書籍連結（尚無實際取得網址）	Original book link (actual fetched address not yet recorded)	元の書籍リンク（実際の取得URLは未記録）	원래 도서 링크(실제 가져온 주소 미기록)	Ursprünglicher Buchlink (Abrufadresse noch nicht erfasst)	Lien initial du livre (adresse réellement chargée non encore enregistrée)
+
+www 桌面站	www 桌面站	www desktop	www デスクトップ	www 데스크톱	www-Desktopseite	Site pour ordinateur www
+无 www	無 www	Without www	www なし	www 없음	Ohne www	Sans www
+m 移动站	m 行動站	m mobile	m モバイル	m 모바일	m-Mobilseite	Site mobile m
+此请求无法安全切换固定站点，请使用自动模式	此請求無法安全切換固定站點，請使用自動模式	This request cannot safely use the fixed site; use Auto mode	このリクエストは固定サイトへ安全に切り替えられません。自動モードを使用してください	이 요청은 고정 사이트로 안전하게 전환할 수 없습니다. 자동 모드를 사용하세요	Diese Anfrage kann die feste Website nicht sicher verwenden. Nutzen Sie Auto	Cette requête ne peut pas utiliser le site fixe en sécurité ; utilisez le mode automatique
+网页请求线程异常退出，请重试	網頁請求執行緒異常結束，請重試	Page request worker failed; please retry	ページ取得スレッドが異常終了しました。再試行してください	페이지 요청 작업이 비정상 종료되었습니다. 다시 시도하세요	Seitenanfrage unerwartet beendet. Bitte erneut versuchen	La requête de page a échoué ; réessayez
+固定模式不允许跳转到其他站点	固定模式不允許跳轉至其他站點	Fixed mode does not allow redirects to another site	固定モードでは他のサイトへの転送を許可しません	고정 모드에서는 다른 사이트로 이동할 수 없습니다	Im festen Modus sind Weiterleitungen zu anderen Websites nicht erlaubt	Le mode fixe interdit les redirections vers un autre site
+固定模式不允许将 HTTPS 降级为 HTTP	固定模式不允許將 HTTPS 降級為 HTTP	Fixed mode does not allow downgrading HTTPS to HTTP	固定モードでは HTTPS から HTTP への変更を許可しません	고정 모드에서는 HTTPS를 HTTP로 낮출 수 없습니다	Im festen Modus ist kein Wechsel von HTTPS zu HTTP erlaubt	Le mode fixe interdit de passer de HTTPS à HTTP
+独立子站仅按配置地址访问，不自动添加 www 或 m	獨立子站僅依設定網址存取，不自動新增 www 或 m	Independent subsites use their configured address; www or m is not added	独立サブサイトは設定したURLを使用し、www や m を追加しません	독립 하위 사이트는 설정된 주소를 사용하며 www나 m을 추가하지 않습니다	Unabhängige Unterseiten nutzen ihre konfigurierte Adresse; www oder m wird nicht hinzugefügt	Les sous-sites indépendants utilisent leur adresse configurée sans ajout de www ou m

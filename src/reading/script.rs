@@ -17,6 +17,8 @@ use std::{
 
 #[derive(Default, Clone)]
 struct Context {
+    source_routes: std::collections::BTreeMap<String, u8>,
+    expired_certificate_sources: std::collections::BTreeSet<String>,
     root: PathBuf,
     source: Value,
     base: String,
@@ -29,11 +31,31 @@ struct Context {
 }
 thread_local! { static CONTEXT: RefCell<Context> = RefCell::new(Context::default()); }
 pub(super) fn worker(root: PathBuf, cancel: Arc<AtomicBool>) {
+    // Security preferences must not disappear because an unrelated cached book
+    // fails the full library's record validation.
+    let expired_certificate_sources = library::load_expired_certificate_sources(&root);
+    let source_routes = library::load_source_routes(&root);
     CONTEXT.with(|context| {
         let mut context = context.borrow_mut();
         context.root = root;
+        context.expired_certificate_sources = expired_certificate_sources;
+        context.source_routes = source_routes;
         context.cancel = Some(cancel);
     });
+}
+pub(super) fn source_route(source: &Value) -> u8 {
+    if !engine::supports_route_switch(engine::field(source, "bookSourceUrl")) { return 0; }
+    CONTEXT.with(|c| c.borrow().source_routes.get(engine::field(source, "bookSourceUrl")).copied().filter(|mode| *mode <= 3).unwrap_or(0))
+}
+pub(super) fn allows_expired_certificate(source: &Value) -> bool {
+    CONTEXT.with(|c| c.borrow().expired_certificate_sources.contains(engine::field(source, "bookSourceUrl")))
+}
+pub(super) fn transport_context() -> impl FnOnce() + Send + 'static {
+    let snapshot = CONTEXT.with(|c| c.borrow().clone());
+    move || CONTEXT.with(|c| *c.borrow_mut() = snapshot)
+}
+pub(super) fn current_source() -> Value {
+    CONTEXT.with(|c| c.borrow().source.clone())
 }
 pub(super) fn request(source: &Value, base: &str, key: &str, page: usize) {
     CONTEXT.with(|context| {
@@ -46,6 +68,9 @@ pub(super) fn request(source: &Value, base: &str, key: &str, page: usize) {
 }
 pub(super) fn base(url: &str) {
     CONTEXT.with(|c| c.borrow_mut().base = url.into());
+}
+pub(super) fn is_cancelled() -> bool {
+    CONTEXT.with(|c| c.borrow().cancel.as_ref().is_some_and(|flag| flag.load(Ordering::Relaxed)))
 }
 pub(super) fn book(book: &engine::Book) {
     CONTEXT.with(|c| {
@@ -224,7 +249,7 @@ fn eval_inner(
         return Err("书源脚本输入过大".into());
     }
     let permission = crate::node_component::permission_flag(&node)?;
-    let mut child = crate::media_tools::command(node)
+    let mut child = crate::media_tools::command(&node)
         .args([
             permission,
             "--max-old-space-size=128",
@@ -239,7 +264,7 @@ fn eval_inner(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("{e}\nnode_spawn: {}", node.display()))?;
     let stdout = child.stdout.take().ok_or("脚本输出不可用")?;
     let mut stdin = child.stdin.take().ok_or("脚本输入不可用")?;
     let (tx, rx) = mpsc::channel();
@@ -318,13 +343,17 @@ fn eval_inner(
                     {
                         return Err("Invalid Java URL".into());
                     }
+                    let source = CONTEXT.with(|c| c.borrow().source.clone());
+                    if !engine::fixed_url_allowed(&source, &url) {
+                        return Err(crate::localization::tr("此请求无法安全切换固定站点，请使用自动模式").into());
+                    }
                     let mut request = match arg(1) {
-                        "GET" => engine::client()?.get(url),
+                        "GET" => engine::source_client(&source)?.get(url),
                         "POST" => {
                             let body = base64::engine::general_purpose::STANDARD
                                 .decode(arg(3))
                                 .map_err(|e| e.to_string())?;
-                            engine::client()?.post(url).body(body)
+                            engine::source_client(&source)?.post(url).body(body)
                         }
                         _ => return Err("Invalid Java HTTP method".into()),
                     };

@@ -25,6 +25,17 @@ fn bytes(reader: impl Read) -> Result<Vec<u8>, String> {
     }
     Ok(data)
 }
+fn website_source(name: &str, raw: &str) -> Result<Value, String> {
+    let raw = raw.trim();
+    let raw = if raw.contains("://") { raw.to_owned() } else { format!("https://{raw}") };
+    let mut url = reqwest::Url::parse(&raw).map_err(|e| e.to_string())?;
+    if !matches!(url.scheme(), "http" | "https") || !url.domain().is_some_and(|s| s.contains('.'))
+        || !url.username().is_empty() || url.password().is_some() {
+        return Err(tr("无效的网址").into());
+    }
+    let name = if name.trim().is_empty() { url.host_str().unwrap_or_default() } else { name.trim() }.to_owned();
+    Ok(json!({"bookSourceName":name,"bookSourceUrl":url.as_str(),"bookSourceType":0,"enabled":true,"autoDiscover":true}))
+}
 fn parse(data: &[u8]) -> Result<Vec<Value>, String> {
     let value: Value = serde_json::from_slice(data.strip_prefix(&[239, 187, 191]).unwrap_or(data))
         .map_err(|e| e.to_string())?;
@@ -120,6 +131,8 @@ pub(super) fn create(path: &Path) -> Result<(), String> {
     Ok(())
 }
 struct Tab {
+    website_name: String,
+    website_url: String,
     document: Value,
     original: Vec<u8>,
     valid: bool,
@@ -138,6 +151,8 @@ struct Tab {
 impl Tab {
     fn load(path: &Path) -> Self {
         let mut tab = Self {
+            website_name: String::new(),
+            website_url: String::new(),
             document: initial(),
             original: Vec::new(),
             valid: false,
@@ -375,14 +390,7 @@ impl Tab {
             }
         }
         ui.horizontal_wrapped(|ui| {
-            let (_, rect) = ui.allocate_space(egui::vec2(24.0, 24.0));
-            crate::icons::paint(
-                ui,
-                crate::icons::Icon::Book,
-                rect,
-                ui.visuals().text_color(),
-            );
-            ui.heading(tr("阅读"));
+            crate::icons::toolbar_symbol(ui, Some("📖"), crate::icons::Icon::Book);
             let external_status = if !self.error.is_empty() {
                 Some((self.error.as_str(), true))
             } else if self.manage {
@@ -510,6 +518,7 @@ impl Tab {
     fn station_page(&mut self, ui: &mut egui::Ui, path: &Path) {
         let mut toggle = None;
         let mut remove = None;
+        let mut add_website = false;
         egui::ScrollArea::vertical()
             .id_salt("reading_station_management")
             .auto_shrink([false, false])
@@ -543,6 +552,12 @@ impl Tab {
                                 tr("搜索站点"),
                                 search_width,
                             );
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut self.website_name).desired_width(140.0).hint_text(tr("网站名称（可选）")));
+                            ui.add(egui::TextEdit::singleline(&mut self.website_url).desired_width(280.0).hint_text(tr("小说网站地址")));
+                            add_website = ui.add_enabled(self.pending.is_none() && !self.website_url.trim().is_empty(), egui::Button::new(tr("添加网站"))).clicked();
                         });
                         ui.add_space(6.0);
                         let query = self.filter.trim().to_lowercase();
@@ -640,6 +655,22 @@ impl Tab {
                         }
                     });
             });
+        if add_website {
+            match website_source(&self.website_name, &self.website_url) {
+                Ok(source) => {
+                    let mut document = self.document.clone();
+                    let sources = document["sources"].as_array_mut().unwrap();
+                    if sources.iter().any(|s| reqwest::Url::parse(engine::field(s, "bookSourceUrl")).ok()
+                        == reqwest::Url::parse(engine::field(&source, "bookSourceUrl")).ok()) {
+                        self.error = tr("该网站已存在").into();
+                    } else {
+                        sources.push(source);
+                        if self.save(path, document) { self.website_name.clear(); self.website_url.clear(); }
+                    }
+                }
+                Err(error) => self.error = error,
+            }
+        }
         if toggle.is_some() || remove.is_some() {
             let mut document = self.document.clone();
             if let Some((index, enabled)) = toggle {
@@ -731,6 +762,17 @@ impl Projects {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn website_can_be_added_without_imported_rules() {
+        let source = website_source("Example", "www.example.org/xuanhuan/1.html").unwrap();
+        assert_eq!(source["bookSourceUrl"], "https://www.example.org/xuanhuan/1.html");
+        assert_eq!(source["bookSourceName"], "Example");
+        assert_eq!(source["autoDiscover"], true);
+        assert!(source.get("ruleExplore").is_none());
+        assert_eq!(website_source("", "https://example.org").unwrap()["bookSourceName"], "example.org");
+        assert!(website_source("", "https://user:password@example.org").is_err());
+        assert!(website_source("", "file:///C:/test").is_err());
+    }
     #[test]
     fn station_grid_shows_multiple_rows_in_each_column() {
         let path = std::env::temp_dir().join(format!(

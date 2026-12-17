@@ -565,8 +565,20 @@ struct PreviewContent {
     paragraphs: Vec<Paragraph>,
 }
 enum PreviewEvent {
-    Catalog(Record),
+    Catalog(Record, bool),
     Done(Result<PreviewContent, String>),
+}
+fn refreshed_preview_catalog(old: &Record, mut new: Record) -> Option<Record> {
+    if old.local || old.id != new.id || new.chapters.len() < old.chapters.len() { return None; }
+    let index = old.chapters.get(old.position.chapter)
+        .and_then(|current| new.chapters.iter().position(|chapter| chapter.url == current.url));
+    if old.position.updated_at > 0 && index.is_none() { return None; }
+    new.position = old.position.clone();
+    if let Some(index) = index { new.position.chapter = index; }
+    else { new.position.chapter = 0; new.position.paragraph = 0; }
+    new.favorite = old.favorite;
+    new.history_hidden = old.history_hidden;
+    Some(new)
 }
 struct PreviewJob {
     catalog_page: Arc<AtomicUsize>,
@@ -601,11 +613,12 @@ fn load_preview(
     record: Option<Record>,
     source: Option<Value>,
     cancel: &AtomicBool,
+    refresh: bool,
 ) -> Result<PreviewContent, String> {
     if cancel.load(Ordering::Relaxed) {
         return Err(tr("任务已取消").into());
     }
-    if let Some(record) = &record {
+    if let Some(record) = &record && (!refresh || record.local) {
         match library::body(root, record, 0) {
             Ok(text) => {
                 return Ok(preview_content(record, &text));
@@ -758,13 +771,15 @@ impl Workspace {
             ctx.request_repaint();
         });
     }
-    fn begin_preview(&mut self, book: &Book, sources: &[Value], ctx: &egui::Context) {
+    fn begin_preview(&mut self, book: &Book, sources: &[Value], ctx: &egui::Context, refresh: bool) {
         let key = format!("{}\n{}", book.source, book.url);
         let record = self
             .library
             .records
             .iter()
             .find(|record| record.book.url == book.url && record.book.source == book.source)
+            .filter(|record| record.local || engine::valid_cached_catalog(&record.book, &record.chapters))
+            .filter(|record| record.local || !refresh)
             .cloned();
         let online = record.as_ref().is_none_or(|record| !record.local);
         let source = self.source(sources, &book.source).ok().cloned();
@@ -799,10 +814,25 @@ impl Workspace {
                     if book.toc_url.is_empty() {
                         book = engine::details(source, book.clone())?;
                     }
-                    let (chapters, toc_repeated) =
-                        engine::toc_progress(source, &book, &flag, |page| {
+                    let mut first=None;
+                    let catalog=engine::toc_progress(source, &book, &flag, |page| {
                             catalog_page.store(page, Ordering::Relaxed)
-                        })?;
+                        },&mut first);
+                    if let Err(error)=&catalog
+                        && !public_pages::terminal(error) && !flag.load(Ordering::Relaxed)
+                        && let Some(chapter)=first {
+                        // A preview alone must not replace the shelf's real chapter list.
+                        catalog_page.store(0,Ordering::Relaxed);
+                        super::script::book(&book);
+                        let text=engine::content(source,&chapter,None,&flag)?;
+                        return Ok(PreviewContent {
+                            title:chapter.title,
+                            paragraphs:paragraphs::parse(&text),
+                            author:String::new(),
+                            intro:String::new(),
+                        });
+                    }
+                    let (chapters,toc_repeated)=catalog?;
                     Record {
                         id: library::id(format!("{}\n{}", book.source, book.url).as_bytes()),
                         book: book.clone(),
@@ -815,9 +845,9 @@ impl Workspace {
                     return Err(tr("任务已取消").into());
                 }
                 catalog_page.store(0, Ordering::Relaxed);
-                let _ = sender.send(PreviewEvent::Catalog(record.clone()));
+                let _ = sender.send(PreviewEvent::Catalog(record.clone(), refresh));
                 ctx.request_repaint();
-                load_preview(&root, &book, Some(record), source, &flag)
+                load_preview(&root, &book, Some(record), source, &flag, refresh)
             })();
             let _ = sender.send(PreviewEvent::Done(result));
             ctx.request_repaint();
@@ -844,7 +874,14 @@ impl Workspace {
         }
         for message in messages {
             match message {
-                PreviewEvent::Catalog(record) => {
+                PreviewEvent::Catalog(record, refresh) => {
+                    if refresh && let Some(index) = self.library.records.iter().position(|existing| existing.id == record.id)
+                        && let Some(updated) = refreshed_preview_catalog(&self.library.records[index], record.clone())
+                    {
+                        self.library.records[index] = updated;
+                        self.dirty = true;
+                        self.persist(true);
+                    }
                     if !self
                         .library
                         .records
@@ -959,7 +996,7 @@ impl Workspace {
         if retry {
             self.download_addresses.remove(&key);
             self.address_job = None;
-            self.begin_preview(book, sources, ui.ctx());
+            self.begin_preview(book, sources, ui.ctx(), true);
         }
     }
     fn source<'a>(&self, sources: &'a [Value], url: &str) -> Result<&'a Value, String> {
@@ -1175,6 +1212,13 @@ impl Workspace {
                             self.category = categories
                                 .iter()
                                 .position(|(_, url)| *url == self.library.settings.last_category)
+                                .or_else(|| {
+                                    let old_name = &self.categories_cache.get(&source)?.get(self.category)?.0;
+                                    let matches: Vec<_> = categories.iter().enumerate()
+                                        .filter(|(_, (name, _))| name == old_name || name.contains(old_name.as_str()))
+                                        .map(|(i, _)| i).collect();
+                                    (matches.len() == 1).then(|| matches[0])
+                                })
                                 .unwrap_or(0);
                             let empty = categories.is_empty();
                             self.categories_cache.insert(source, categories);
@@ -1185,6 +1229,9 @@ impl Workspace {
                             }
                         }
                         Ok(Output::Listing(books, page)) => {
+                            if page == 1 && books.is_empty() {
+                                self.error = tr("网页已打开，但未匹配到书源规则所需的内容").into();
+                            }
                             self.has_more = merge_page(&mut self.books, books, page);
                         }
                         Ok(Output::DetailFailure(book, error)) => {
@@ -1392,7 +1439,8 @@ impl Workspace {
             return;
         }
         let id = library::id(format!("{}\n{}", book.source, book.url).as_bytes());
-        if self.library.records.iter().any(|record| record.id == id) {
+        if self.library.records.iter().any(|record| record.id == id
+            && (record.local || engine::valid_cached_catalog(&record.book, &record.chapters))) {
             if read {
                 self.read(&id, None, sources, ctx, true);
             } else {
@@ -1890,13 +1938,25 @@ impl Workspace {
             .categories_cache
             .get(&self.source)
             .and_then(|items| items.get(self.category))
-            .map(|(_, url)| url.clone());
+            .map(|(name, url)| (name.clone(), url.clone()));
         let page = self.page.max(1);
-        self.start_online(ctx, move |_, _| {
-            let spec =
+        self.start_online(ctx, move |_, cancel| {
+            let (name, spec) =
                 browse_spec.ok_or_else(|| tr("此源未提供可用的静态分类或榜单").to_owned())?;
-            engine::listing(&source, &spec, false, "", page)
-                .map(|books| Output::Listing(books, page))
+            match engine::category_listing(&source, &name, &spec, page) {
+                Ok(books) => Ok(Output::Listing(books, page)),
+                Err(error) => {
+                    // Imported navigation can outlive a site's URL layout.
+                    // Refresh only once: auto/builtin entries never recurse here.
+                    if page == 1 && !engine::inferred(&spec) && !cancel.load(Ordering::Relaxed)
+                        && let Ok(categories) = engine::discover_categories(&source)
+                        && !categories.is_empty()
+                    {
+                        return Ok(Output::Categories(engine::field(&source, "bookSourceUrl").to_owned(), categories));
+                    }
+                    Err(error)
+                }
+            }
         });
     }
     pub(super) fn navigation(
@@ -2130,6 +2190,7 @@ impl Workspace {
         let key = engine::field(source, "bookSourceUrl").to_owned();
         self.source = key.clone();
         self.category = 0;
+        self.category_filter.clear();
         self.page = 1;
         self.books.clear();
         self.has_more = false;
@@ -2188,18 +2249,63 @@ impl Workspace {
             ui.horizontal_wrapped(|ui| {
                 ui.add_enabled_ui(self.job.is_none(), |ui| {
                     self.source_picker(ui, sources, available);
+                });
+                let switchable = engine::supports_route_switch(&self.source);
+                let mut route = self.library.settings.source_routes.get(&self.source).copied().filter(|mode| *mode <= 3 && switchable).unwrap_or(0);
+                let previous_route = route;
+                let labels = [tr("自动"), tr("www 桌面站"), tr("无 www"), tr("m 移动站")];
+                ui.add_enabled_ui(!self.source.is_empty() && self.library_valid && switchable, |ui| {
+                    egui::ComboBox::from_id_salt("reading_source_route").selected_text(labels[route as usize]).show_ui(ui, |ui| {
+                        for (index, label) in labels.iter().enumerate() { ui.selectable_value(&mut route, index as u8, *label); }
+                    }).response.on_disabled_hover_text(tr("独立子站仅按配置地址访问，不自动添加 www 或 m"));
+                });
+                if route != previous_route {
+                    if route == 0 { self.library.settings.source_routes.remove(&self.source); }
+                    else { self.library.settings.source_routes.insert(self.source.clone(), route); }
+                    self.dirty = true; self.persist(true);
+                    if self.dirty {
+                        route = previous_route;
+                        if previous_route == 0 { self.library.settings.source_routes.remove(&self.source); }
+                        else { self.library.settings.source_routes.insert(self.source.clone(), previous_route); }
+                    } else {
+                        if let Some(job) = self.job.take() { job.cancel.store(true, Ordering::Relaxed); }
+                        engine::clear_source_navigation(&self.source);
+                        if let Ok(source) = self.source(sources, &self.source).cloned() { self.open_source(&source, ui.ctx()); }
+                    }
+                }
+                ui.add_enabled_ui(self.job.is_none(), |ui| {
                     self.category_picker(ui, sources);
                 });
-                let spec = self
-                    .categories_cache
-                    .get(&self.source)
-                    .and_then(|items| items.get(self.category))
-                    .map_or("", |item| item.1.as_str());
-                if let Some(url) = engine::category_web_url(&self.source, spec) {
+                if let Some(url) = engine::site_homepage(&self.source, route) {
                     ui.scope(|ui| {
                         ui.style_mut().url_in_tooltip = true;
                         ui.hyperlink_to(egui::RichText::new(tr("网页浏览")).underline(), url);
                     });
+                } else {
+                    ui.add_enabled(false, egui::Label::new(tr("网页浏览")));
+                }
+                let mut allow_expired = self.library.settings.expired_certificate_sources.contains(&self.source);
+                if ui.add_enabled(!self.source.is_empty() && self.library_valid,
+                    egui::Checkbox::new(&mut allow_expired, tr("允许使用过期证书")))
+                    .on_hover_text(tr("仅当前书源生效，仍校验域名、证书链和签名；证书过期仍有连接被冒充的风险。"))
+                    .changed()
+                {
+                    if allow_expired {
+                        self.library.settings.expired_certificate_sources.insert(self.source.clone());
+                    } else {
+                        self.library.settings.expired_certificate_sources.remove(&self.source);
+                    }
+                    self.dirty = true;
+                    self.persist(true);
+                    if self.dirty {
+                        if allow_expired { self.library.settings.expired_certificate_sources.remove(&self.source); }
+                        else { self.library.settings.expired_certificate_sources.insert(self.source.clone()); }
+                    } else {
+                        if let Some(job) = self.job.take() { job.cancel.store(true, Ordering::Relaxed); }
+                        if let Ok(source) = self.source(sources, &self.source).cloned() {
+                            self.open_source(&source, ui.ctx());
+                        }
+                    }
                 }
             });
             if sources.is_empty() {
@@ -2387,12 +2493,15 @@ impl Workspace {
             .get(self.category)
             .map(|(name, _)| name.as_str())
             .unwrap_or(tr("无"));
+        let address = categories.get(self.category)
+            .and_then(|(name, spec)| engine::category_address_for_route(&self.source, name, spec, self.library.settings.source_routes.get(&self.source).copied().unwrap_or(0)))
+            .unwrap_or_else(|| tr("尚未解析到分类地址").to_owned());
         let button = ui.add_enabled(
             !categories.is_empty(),
             egui::Button::new(format!("{}: {}", tr("分类"), name))
                 .right_text("▾")
                 .truncate(),
-        );
+        ).on_hover_text(&address).on_disabled_hover_text(&address);
         let popup = ui.scope_id().with("reading_category_picker");
         if button.clicked() {
             self.category_filter.clear();
@@ -2421,11 +2530,13 @@ impl Workspace {
                     .max_height(340.0)
                     .show(ui, |ui| {
                         ui.horizontal_wrapped(|ui| {
-                            for (index, (name, _)) in categories.iter().enumerate() {
+                            for (index, (name, spec)) in categories.iter().enumerate() {
                                 if !filter.is_empty() && !name.to_lowercase().contains(&filter) {
                                     continue;
                                 }
-                                if ui.selectable_label(index == self.category, name).clicked() {
+                                let address = engine::category_address_for_route(&self.source, name, spec, self.library.settings.source_routes.get(&self.source).copied().unwrap_or(0))
+                                    .unwrap_or_else(|| tr("尚未解析到分类地址").to_owned());
+                                if ui.selectable_label(index == self.category, name).on_hover_text(address).clicked() {
                                     chosen = Some(index);
                                 }
                             }
@@ -2679,12 +2790,17 @@ impl Workspace {
                                                 .is_some_and(|position| close.contains(position))
                                         });
                                     if response
-                                        .on_hover_text(format!(
-                                            "{}\n{}\n{}",
-                                            book.title,
-                                            book.author,
-                                            engine::display_text(&book.intro)
-                                        ))
+                                        .on_hover_text(
+                                            [
+                                                book.title.trim(),
+                                                book.author.trim(),
+                                                engine::display_text(&book.intro).trim(),
+                                            ]
+                                            .into_iter()
+                                            .filter(|line| !line.is_empty())
+                                            .collect::<Vec<_>>()
+                                            .join("\n"),
+                                        )
                                         .clicked()
                                         && !over_close
                                     {
@@ -2866,7 +2982,7 @@ impl Workspace {
             .as_ref()
             .is_none_or(|preview| preview.key != key)
         {
-            self.begin_preview(&book, sources, ui.ctx());
+            self.begin_preview(&book, sources, ui.ctx(), false);
         }
         self.poll_preview();
         let mut book = book;
@@ -3223,11 +3339,15 @@ impl Workspace {
                                         }
                                     }
                                     if !record.as_ref().is_some_and(|r| r.local)
-                                        && let Some(url) = engine::category_web_url(&book.url, "")
+                                        && let Some(url) = reqwest::Url::parse(if book.fetched_url.is_empty() { &book.url } else { &book.fetched_url }).ok()
+                                            .filter(|url| matches!(url.scheme(), "http" | "https"))
                                     {
                                         ui.scope(|ui| {
-                                            ui.style_mut().url_in_tooltip = true;
-                                            ui.hyperlink_to(detail_link(tr("网页浏览")), url);
+                                            ui.style_mut().url_in_tooltip = false;
+                                            let address = if book.fetched_url.is_empty() {
+                                                format!("{}\n{}", tr("原始书籍链接（尚无实际获取地址）"), url)
+                                            } else { url.to_string() };
+                                            ui.hyperlink_to(detail_link(tr("网页浏览")), url).on_hover_text(address);
                                         });
                                     }
                                 });
@@ -3728,6 +3848,26 @@ mod pagination_tests {
     }
     use super::*;
     #[test]
+    fn refreshed_preview_catalog_preserves_progress_and_rejects_shorter_lists() {
+        let chapter = |url: &str| engine::Chapter { url:url.into(), ..Default::default() };
+        let mut old = Record { id:"same".into(), chapters:vec![chapter("a"), chapter("b")], ..Default::default() };
+        old.position.chapter = 1;
+        old.position.paragraph = 7;
+        old.position.updated_at = 123;
+        old.favorite = false;
+        old.history_hidden = true;
+        let mut new = old.clone();
+        new.chapters.insert(0, chapter("intro"));
+        let updated = refreshed_preview_catalog(&old, new).unwrap();
+        assert_eq!(updated.position.chapter, 2);
+        assert_eq!(updated.position.paragraph, 7);
+        assert!(!updated.favorite && updated.history_hidden);
+        let mut short = old.clone(); short.chapters.pop();
+        assert!(refreshed_preview_catalog(&old, short).is_none());
+        let mut unrelated = old.clone(); unrelated.chapters = vec![chapter("x"), chapter("y")];
+        assert!(refreshed_preview_catalog(&old, unrelated).is_none());
+    }
+    #[test]
     fn detail_progress_distinguishes_preview_from_reading() {
         let mut record = Record {
             chapters: (1..=121)
@@ -4221,7 +4361,7 @@ mod pagination_tests {
         }
         server.join().unwrap();
         assert_eq!(workspace.source, selected);
-        assert_eq!(workspace.category, 1);
+        assert_eq!(workspace.category, 2);
         assert!(workspace.error.is_empty(), "{}", workspace.error);
         assert_eq!(
             workspace.progress_version, 0,
@@ -4319,9 +4459,11 @@ mod pagination_tests {
             Some(record.clone()),
             None,
             &AtomicBool::new(false),
+            false,
         )
         .unwrap();
         assert_eq!(preview.paragraphs[0].text, "first chapter preview");
+        assert!(load_preview(root, &record.book, Some(record.clone()), None, &AtomicBool::new(false), true).is_err());
         assert_eq!(std::fs::read(root.join("library.json")).unwrap(), before);
         std::fs::remove_file(&path).unwrap();
         std::fs::remove_dir(path.parent().unwrap()).unwrap();

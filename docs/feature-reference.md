@@ -430,3 +430,52 @@ Levels uses 0–255 input/output and Gamma 0.1–10; output can invert. Its comb
 - Node执行前兼容if条件中的单变量Rhino let表达式；Rust正则不支持时可回退Node支持的表达式（含整段替换与首匹配提取），不等同于完整Rhino／Java兼容，也不新增Rhino安装。文本严格UTF-8失败后尝试GBK、GB18030；有BOM或有效编码声明时优先遵循。连接失败详情包含底层错误原因。
 - Details automatically load the directory and first-chapter preview, preferring cached content without adding favorites or updating reading progress. Directory metadata enables counts and auxiliary actions. Preview failures appear in its own scroll area with cancel/retry. Download/copy controls appear only after a valid file address is resolved. Detail covers use the same 2:3 rounded format as video; description expansion reuses TVBox.
 - A limited conversion supports single-variable Rhino let expressions in if conditions before Node execution. Unsupported Rust regexes may fall back to Node, retaining full replacement versus first-match extraction semantics. This does not provide full Rhino/Java compatibility or install Rhino. Strict UTF-8 failure falls back to GBK/GB18030 while respecting BOM/valid declared encoding. Connection details retain underlying causes.
+
+### 阅读站点并发获取 / Concurrent reading site requests
+
+公开 GET 请求同时尝试 www 桌面站、无 www 站和 m 移动站，按返回顺序使用适用的桌面解析或书源规则，采用第一个解析成功的结果，全部候选失败后汇总错误。首页导航、分类书籍识别、搜索、详情、目录和正文请求共用这一传输机制。规则和脚本仍在原工作线程依次解析，避免书籍变量及脚本状态错乱；后续请求仍依赖前一步获得的地址，完整目录分页未改为并行读取。
+
+带私有请求头、签名参数、请求体及非 GET 请求保持原地址。运行期间分别记录每个书源及解析入口的成功途径，连续成功两次后优先提交该候选，其余候选仍同时参与竞争；重启清空，缓存最多 256 组。全局同时最多 12 个候选网络请求。结果选出或用户取消后，不再等待其余请求，尚未开始的候选及后续重试会停止；已阻塞在系统网络调用中的请求可能持续到现有超时（单次通常 25 秒）后释放。HTTP 成功不等于解析成功，解析成功也不保证内容完整。
+
+Public GET requests race www desktop, bare-domain and m mobile sites. Responses are parsed in arrival order using applicable desktop parsers or source rules, and the first successfully parsed result wins. Homepage navigation, category book detection, search, details, catalogs and chapter requests share this transport. Rule and script evaluation stays sequential on the original worker; dependent steps and full catalog pagination remain sequential.
+
+Private headers, signed parameters, request bodies and non-GET methods keep their original destination. Successful routes are tracked per source and parser entry for the current session. Two successes prioritize submission without delaying other candidates; the cache resets on restart and holds up to 256 entries. At most 12 candidate network requests run globally. Selecting a result or cancelling stops waiting, queued candidates and further retries; a blocking network call may remain until its existing timeout, usually 25 seconds per attempt. HTTP success does not imply successful parsing or complete content.
+
+### 书源过期证书例外 / Per-source expired certificate exceptions
+
+发现页分类栏的允许使用过期证书开关默认关闭，对每个书源独立保存，切换后立即自动保存并重新加载。开启后优先读取网站当前主页导航，探测失败才回退导入的分类规则。只放行证书过期，仍要求证书链、域名与签名验证通过；跨域跳转不继承例外。证书链没有共同有效时间区间时仍会拒绝。例外不代表网站身份永久可靠。
+
+作用于阅读页面请求、首页／分类识别及书源脚本的 Java HTTP。其他已运行的后台任务保留启动时的设置；新的阅读任务读取保存值。系统浏览器、WebView2、独立封面加载器、软件更新及组件下载不受此设置影响。设置保存在当前阅读工程的阅读库中，不写入导入书源规则。
+
+The Discover category bar offers an Allow expired certificates switch, off by default and saved separately per source. Changes save and reload immediately. When enabled, current homepage navigation takes priority over imported category rules, with fallback if discovery fails. Only expiry is excepted; chain, hostname and signature verification remain mandatory. Other domains reached through redirects receive normal validation. A chain without an overlapping validity interval remains rejected.
+
+This applies to reading page requests, homepage/category detection and source-script Java HTTP. Existing background tasks retain their starting settings; new reading tasks use the saved value. External browsers, WebView2, the separate cover loader, software updates and component downloads are unaffected. Preferences belong to the reading project's local library, not imported source rules.
+自动识别分类及启用过期证书例外的书源，会按分类名称分别读取 www、无 www 和 m 的实际导航来获取地址，不直接套用其他站的分类路径。精确同名优先；模糊匹配有歧义时拒绝该路。各路导航在当前运行中按书源及 origin 缓存，最多 256 组，分类失败或结果为空后清除对应映射，下一次重新读取。首页到分类有顺序依赖，首次读取增加一次首页请求；后续切换可复用导航。普通导入规则、内置入口及自动识别首屏限制保持各自原有范围。
+
+Automatically detected categories and sources with expiry exceptions resolve category names against each www, bare and m site's own navigation. Exact names take priority; ambiguous fuzzy matches fail for that route. Navigation is cached per source and origin for the session, up to 256 entries; failed or empty category results invalidate that mapping for the next attempt. Initial access requires a homepage request before the category request; later switches can reuse navigation. Other imported rules, built-in routes and first-page limits retain their existing scope.
+### 仅网址添加小说网站 / Add novel websites by URL
+
+站点管理中填写小说网站地址，名称可选，点击添加网站后保存到当前 .uybk 工程，不需要导入 JSON 规则。未填协议时使用 HTTPS，保留输入的入口路径、查询与片段；不会自动开启过期证书例外。选择该站后，程序优先分析当前网站导航，分别解析各站分类地址，并识别首屏书籍链接。可尝试识别常见静态书籍详情、公开目录链接与正文容器；不保证完整目录，不支持无规则搜索或任意 JavaScript 动态页面。已有导入源在实时导航探测失败时可回退其配置；内置适配仍保留。
+
+发现页的网页浏览固定打开当前书源主页。悬停分类按钮查看当前分类地址，展开后悬停各项查看对应地址；优先显示已识别导航，没有实际地址时显示尚未解析提示，不把移动路径换域名作为真实地址。首屏书籍解析为空时显示未匹配提示。
+
+In Site management, enter a novel website URL and an optional name, then choose Add website. The site is saved in the current .uybk project without imported JSON rules. HTTPS is assumed if omitted and the URL is normalized to the homepage. Expired certificates are not automatically allowed. Category discovery reads live navigation for each site and identifies first-page book links. Common static book details, public chapter links and body containers can be detected. Complete catalogs are not guaranteed; rule-free search and arbitrary JavaScript pages remain unsupported. Imported sources retain their configured fallback; built-in integrations remain available.
+
+The Discover browser link always opens the source homepage. Hover over the category button or popup items to inspect detected category addresses. Unknown addresses show a not-yet-detected notice instead of guessing desktop paths. Empty first-page book lists show a parsing notice.
+### 书源访问方式 / Source access modes
+
+默认自动并发尝试 www、无 www 和 m；也可按书源固定一种方式，即时保存并重载。固定方式不回退其他主机，拒绝跨主机重定向与 HTTPS 降级；无法安全改写的 API、签名或私有请求提示使用自动。独立子站保留配置地址，不叠加前缀；复杂域名采用保守识别，并非完整公共后缀表。切换清理导航缓存，不自动重新下载已有正文；保存失败恢复原选择。
+
+Auto mode races www, bare-domain and m routes. Each source can use a fixed route, saved and reloaded immediately. Fixed routes reject cross-host redirects and HTTPS downgrades; API, signed or private requests that cannot safely switch require Auto. Independent subsites retain their configured address. Complex domains use conservative detection rather than a full public suffix list. Switching clears navigation mappings without downloading cached chapters again; failed saves restore the previous selection.
+详情未找到目录时，通用回退可跟随明确且唯一的开始阅读链接，并从阅读页继续查找同书目录；支持常见静态移动目录分区和目录分页，访问循环会停止。只有首章入口时保留为试读，不视为完整目录。未配置正文分页规则时，可识别明确指向同章数字子页的下一页；下一章不会作为该推断的分页。任意 JavaScript 按钮仍不保证支持。
+
+If details lack a catalog, generic fallback can follow a unique explicit start-reading link and look for the same book’s catalog from its reading page. Common static mobile catalog sections and catalog pagination are supported, with loop detection. A standalone chapter remains a preview rather than a complete catalog. Without a body pagination rule, an explicit next-page link to a numeric subpage of the same chapter may be recognized. Arbitrary JavaScript buttons are not guaranteed to work.
+通用目录识别共用于自动与导入详情，导入规则有有效地址时优先使用原规则；明确目录链接可关联数字或文字书号。对已知 URL 结构按同书关系过滤推荐书，未知 API 布局仍交由专用规则处理。固定分类兼容表独立保存在规则数据中，不替代实时导航。分离的书名和封面锚点可按同书链接合并；不保证任意跨站旧地址自动定位。
+
+Automatic and imported details share explicit catalog-link detection; valid imported rules keep priority. Numeric and textual book identifiers can associate catalog links. Known URL relationships reject recommendation books, while unknown API layouts retain their dedicated rules. Static category fallbacks are separate rule data, not a replacement for live navigation. Separate title and cover anchors can merge by book link. Arbitrary cross-site legacy URL resolution is not guaranteed.
+在线书籍“重新加载试读”重新获取目录和正文；目录更新保留收藏与阅读位置，不用更短或无法映射当前阅读章节的新列表覆盖旧目录。普通打开继续复用缓存，本地导入TXT仍读取本地内容。
+
+Reloading an online chapter preview refreshes its catalog and text. Catalog updates preserve favorites and reading positions; shorter lists or lists missing the current reading chapter do not replace the old catalog. Normal opening still uses cached text, and imported TXT books remain local.
+已枚举的公开目录在自动模式下可最多同时下载3页，仍按原页序解析，并沿用全局传输上限。预取限同源、无查询参数和私有凭据的普通GET，固定模式、多主机竞速和特殊请求保留原流程；未知下一页不推测。目录必须成功读完才作为完整结果保存，取消及失败仍按原规则处理。
+
+In Auto mode, already enumerated public catalog pages can download up to three at a time while parsing remains in page order and respects the global transfer limit. Prefetch is limited to same-origin ordinary GETs without query parameters or private credentials. Fixed modes, multi-host races and special requests keep their existing flow; unknown next pages are not guessed. Only successfully completed catalogs are saved as complete results.

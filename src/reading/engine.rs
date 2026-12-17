@@ -9,6 +9,8 @@ use std::{collections::HashSet, io::Read, time::Duration};
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Book {
+    #[serde(default)]
+    pub fetched_url: String,
     pub title: String,
     pub author: String,
     pub cover: String,
@@ -39,6 +41,10 @@ pub(super) fn field<'a>(value: &'a Value, key: &str) -> &'a str {
 pub(super) fn client() -> Result<reqwest::blocking::Client, String> {
     client_builder().build().map_err(|e| e.to_string())
 }
+mod certificates;
+pub(super) fn source_client(source: &Value) -> Result<reqwest::blocking::Client, String> {
+    certificates::builder(source)?.build().map_err(|e| e.to_string())
+}
 fn client_builder() -> reqwest::blocking::ClientBuilder {
     reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(10))
@@ -53,6 +59,16 @@ fn handshake_eof(error: &reqwest::Error) -> bool {
             return true;
         }
         cause = detail.source();
+    }
+    false
+}
+fn qimao_header_error(error: &reqwest::Error, request: &reqwest::blocking::Request) -> bool {
+    if !matches!(request.url().domain(), Some("qimao.com" | "www.qimao.com" | "m.qimao.com"))
+        || request.method() != reqwest::Method::GET || request.body().is_some() { return false; }
+    let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
+    while let Some(error) = cause {
+        if error.to_string().contains("invalid HTTP header parsed") { return true; }
+        cause = error.source();
     }
     false
 }
@@ -217,6 +233,25 @@ pub(super) fn category_web_url(base: &str, spec: &str) -> Option<String> {
             .unwrap_or(raw),
     )
 }
+pub(super) fn site_homepage(source: &str, mode: u8) -> Option<String> {
+    let mut url = reqwest::Url::parse(source).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() { return None; }
+    if (1..=3).contains(&mode) {
+        url = public_hosts(&serde_json::json!({"bookSourceUrl":source}), &url)?.get((mode - 1) as usize)?.clone();
+    }
+    Some(url.into())
+}
+pub(super) fn clear_source_navigation(source: &str) { discovery::clear_navigation(source); }
+pub(super) fn category_address_for_route(source: &str, name: &str, spec: &str, mode: u8) -> Option<String> {
+    if !supports_route_switch(source) { return category_address(source, name, spec); }
+    if (1..=3).contains(&mode) { return discovery::resolved_category_for_route(source, name, mode); }
+    category_address(source, name, spec)
+}
+pub(super) fn category_address(source: &str, name: &str, spec: &str) -> Option<String> {
+    discovery::resolved_category(source, name).or_else(|| {
+        (spec.starts_with("auto:") || spec.starts_with("builtin:")).then(|| category_target(source, spec)).flatten()
+    })
+}
 fn bqg_book(url: &reqwest::Url) -> Option<reqwest::Url> {
     if url.domain() != Some("m.bqg6.xyz") || url.query().is_some() {
         return None;
@@ -294,7 +329,7 @@ fn page_request(
         return Err(tr("此请求需要浏览器、脚本或特殊编码，当前暂不支持").into());
     }
     let url = absolute(base, url)?;
-    let client = client()?;
+    let client = source_client(source)?;
     let method = field(&options, "method");
     let mut request = if method.eq_ignore_ascii_case("POST") {
         client
@@ -382,6 +417,22 @@ pub(super) fn open_download(
             }
         })
 }
+fn checked_page(
+    response: reqwest::blocking::Response,
+) -> Result<reqwest::blocking::Response, String> {
+    if response
+        .headers()
+        .get("cf-mitigated")
+        .is_some_and(|h| h == "challenge")
+    {
+        return Err(format!(
+            "{} (HTTP {})",
+            tr("网站要求浏览器验证，请使用「网页浏览」查看"),
+            response.status().as_u16()
+        ));
+    }
+    response.error_for_status().map_err(request_error)
+}
 pub(super) fn open_file(
     source: &Value,
     spec: &str,
@@ -392,8 +443,8 @@ pub(super) fn open_file(
 ) -> Result<reqwest::blocking::Response, String> {
     let response = page_request(source, spec, base, key, page, limit)?
         .send()
-        .and_then(|response| response.error_for_status())
-        .map_err(request_error)?;
+        .map_err(request_error)
+        .and_then(checked_page)?;
     Ok(response)
 }
 pub(super) fn fetch_file(
@@ -476,23 +527,48 @@ fn decoded_page(
     super::script::base(&final_url);
     Ok((text, final_url))
 }
+fn public_header_name(name: &str) -> bool {
+    matches!(
+        name,
+        "accept" | "accept-language" | "accept-encoding" | "user-agent" | "cache-control"
+    )
+}
 // Only try a sibling host for public page requests. Keep downloads and signed requests intact.
-fn desktop_url(request: &reqwest::blocking::Request) -> Option<reqwest::Url> {
+fn page_hosts(source: &Value, request: &reqwest::blocking::Request) -> Option<[reqwest::Url; 3]> {
     if request.method() != reqwest::Method::GET
-        || request.headers().keys().any(|key| {
-            !matches!(
-                key.as_str(),
-                "accept" | "accept-language" | "accept-encoding" | "user-agent" | "cache-control"
-            )
-        })
+        || request.body().is_some()
+        || request
+            .headers()
+            .keys()
+            .any(|key| !public_header_name(key.as_str()) && !route_context_header(key.as_str()))
     {
         return None;
     }
-    desktop_host(request.url().clone())
+    public_hosts(source, request.url())
+}
+// These describe the originating browser/app, rather than authorizing a user.
+// They must not be forwarded to a sibling host or desktop browser route.
+fn route_context_header(name: &str) -> bool {
+    matches!(name, "origin" | "referer" | "x-requested-with" | "sec-ch-ua-platform"
+        | "sec-ch-ua" | "sec-ch-ua-mobile")
+}
+fn route_request(original: &reqwest::blocking::Request, target: &reqwest::Url, desktop: bool) -> Option<reqwest::blocking::Request> {
+    let mut request = original.try_clone()?;
+    if desktop || original.url().origin() != target.origin() {
+        let remove: Vec<_> = request.headers().keys().filter(|key| route_context_header(key.as_str())).cloned().collect();
+        for name in remove { request.headers_mut().remove(name); }
+    }
+    *request.url_mut() = target.clone();
+    if desktop {
+        request.headers_mut().insert(reqwest::header::USER_AGENT, reqwest::header::HeaderValue::from_static(DESKTOP_AGENT));
+    } else if request.headers().get(reqwest::header::USER_AGENT).is_none_or(|value| value == "UnityYAMLViewer/reading") {
+        request.headers_mut().insert(reqwest::header::USER_AGENT, reqwest::header::HeaderValue::from_static(MOBILE_AGENT));
+    }
+    Some(request)
 }
 fn desktop_host(mut url: reqwest::Url) -> Option<reqwest::Url> {
     let domain = url.domain()?.strip_prefix("m.")?;
-    if !domain.contains('.')
+    if !switchable_domain(domain)
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query_pairs().any(|(key, _)| {
@@ -519,14 +595,93 @@ fn desktop_host(mut url: reqwest::Url) -> Option<reqwest::Url> {
     url.set_host(Some(&host)).ok()?;
     Some(url)
 }
+fn switchable_domain(domain: &str) -> bool {
+    let labels: Vec<_> = domain.split('.').collect();
+    let common_suffix = |a: &str, b: &str| b.len() == 2 && matches!(a, "com" | "net" | "org" | "gov" | "edu" | "ac" | "co");
+    match labels.as_slice() {
+        [a, b] => !a.is_empty() && !b.is_empty() && !common_suffix(a, b),
+        [a, b, c] => !a.is_empty() && common_suffix(b, c),
+        _ => false,
+    }
+}
+pub(super) fn supports_route_switch(source: &str) -> bool {
+    reqwest::Url::parse(source).ok().and_then(|url| {
+        let host = url.domain()?;
+        let domain = host.strip_prefix("www.").or_else(|| host.strip_prefix("m.")).unwrap_or(host);
+        Some(switchable_domain(domain))
+    }).unwrap_or(false)
+}
+
+const DESKTOP_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) UnityYAMLViewer/reading";
+const MOBILE_AGENT: &str = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36 UnityYAMLViewer/reading";
+
+fn desktop_hosts(mobile: &reqwest::Url) -> Option<[reqwest::Url; 2]> {
+    let www = desktop_host(mobile.clone())?;
+    let mut bare = mobile.clone();
+    bare.set_host(Some(mobile.domain()?.strip_prefix("m.")?))
+        .ok()?;
+    Some([www, bare])
+}
+
+fn public_hosts(source: &Value, url: &reqwest::Url) -> Option<[reqwest::Url; 3]> {
+    let mobile = mobile_sibling(source, url).or_else(|| {
+        let origin = reqwest::Url::parse(field(source, "bookSourceUrl")).ok()?;
+        if !matches!(url.scheme(), "http" | "https") || !matches!(origin.scheme(), "http" | "https")
+            || url.port() != origin.port()
+            || !url.username().is_empty() || url.password().is_some() {
+            return None;
+        }
+        let host = origin.domain()?;
+        let domain = host.strip_prefix("www.").or_else(|| host.strip_prefix("m.")).unwrap_or(host);
+        if !switchable_domain(domain) { return None; }
+        let mut mobile = url.clone();
+        mobile.set_host(Some(&format!("m.{domain}"))).ok()?;
+        let candidates = desktop_hosts(&mobile)?;
+        (url.origin() == origin.origin() || candidates.contains(url)
+            || url.domain() == mobile.domain()).then_some(mobile)
+    }).unwrap_or_else(|| url.clone());
+    let [www, bare] = desktop_hosts(&mobile)?;
+    Some([www, bare, mobile])
+}
+fn route_indices(source: &Value, automatic: Vec<usize>) -> Vec<usize> {
+    match super::script::source_route(source) {
+        1..=3 => vec![(super::script::source_route(source) - 1) as usize],
+        _ => automatic,
+    }
+}
+fn restrict_redirects(builder: reqwest::blocking::ClientBuilder, source: &Value) -> reqwest::blocking::ClientBuilder {
+    let mode = super::script::source_route(source);
+    let host = reqwest::Url::parse(field(source, "bookSourceUrl")).ok()
+        .and_then(|url| public_hosts(source, &url)).and_then(|hosts| {
+            (1..=3).contains(&mode).then(|| hosts[(mode - 1) as usize].host_str().unwrap_or_default().to_owned())
+        });
+    let Some(host) = host else { return builder; };
+    builder.redirect(reqwest::redirect::Policy::custom(move |attempt| {
+        if attempt.previous().len() >= 10 { return attempt.error("too many redirects"); }
+        if attempt.previous().last().is_some_and(|url| url.scheme() == "https") && attempt.url().scheme() != "https" {
+            return attempt.error(tr("固定模式不允许将 HTTPS 降级为 HTTP"));
+        }
+        if attempt.url().host_str() != Some(host.as_str()) { return attempt.error(tr("固定模式不允许跳转到其他站点")); }
+        attempt.follow()
+    }))
+}
+pub(super) fn fixed_url_allowed(source: &Value, url: &reqwest::Url) -> bool {
+    let mode = super::script::source_route(source);
+    if mode == 0 { return true; }
+    let Ok(mut home) = reqwest::Url::parse(field(source, "bookSourceUrl")) else { return false; };
+    home.set_path("/"); home.set_query(None); home.set_fragment(None);
+    public_hosts(source, &home).is_some_and(|hosts| url.host_str() == hosts[(mode - 1) as usize].host_str() && url.port() == home.port())
+}
 
 fn chapter_key(raw: &str) -> String {
     let raw = page_address(raw);
     if let Ok(mut url) = reqwest::Url::parse(raw)
-        && let Some(domain) = url.domain().and_then(|h| h.strip_prefix("m."))
+        && let Some(domain) = url
+            .domain()
+            .and_then(|h| h.strip_prefix("m.").or_else(|| h.strip_prefix("www.")))
         && domain.contains('.')
     {
-        let host = format!("www.{domain}");
+        let host = domain.to_owned();
         if url.set_host(Some(&host)).is_ok() {
             return url.into();
         }
@@ -538,19 +693,140 @@ fn mobile_sibling(source: &Value, url: &reqwest::Url) -> Option<reqwest::Url> {
     let origin = reqwest::Url::parse(field(source, "bookSourceUrl")).ok()?;
     let mut mobile = url.clone();
     mobile.set_host(Some(origin.domain()?)).ok()?;
-    (mobile.origin() == origin.origin() && desktop_host(mobile.clone())?.eq(url)).then_some(mobile)
+    (mobile.origin() == origin.origin() && desktop_hosts(&mobile)?.contains(url)).then_some(mobile)
 }
 
+#[derive(Default)]
+struct RouteHistory {
+    route: usize,
+    successes: u8,
+}
+impl RouteHistory {
+    fn order(&self) -> Vec<usize> {
+        let mut routes = vec![0, 1, 2];
+        if self.successes >= 2 && self.route < routes.len() {
+            routes.remove(self.route);
+            routes.insert(0, self.route);
+        }
+        routes
+    }
+    fn success(&mut self, route: usize) {
+        self.successes = if self.route == route { self.successes.saturating_add(1) } else { 1 };
+        self.route = route;
+    }
+}
+type RouteCache = std::collections::HashMap<String, RouteHistory>;
+static ROUTES: std::sync::LazyLock<std::sync::Mutex<RouteCache>> =
+    std::sync::LazyLock::new(Default::default);
+
+type PageData = (Vec<u8>, String, String, String);
+// Only transport runs on these workers. Rule evaluation stays on its original
+// thread, preserving book variables and the script cancellation context.
+static PAGE_REQUESTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+struct RequestSlot;
+impl Drop for RequestSlot {
+    fn drop(&mut self) { PAGE_REQUESTS.fetch_sub(1, Ordering::Relaxed); }
+}
+fn fetch_page(
+    client: &reqwest::blocking::Client,
+    request: reqwest::blocking::Request,
+    retry_timeout: bool,
+    stop: Option<&AtomicBool>,
+) -> Result<PageData, String> {
+    let retry_timeout = retry_timeout && request.method() == reqwest::Method::GET && request.body().is_none();
+    let tls_retry = request.url().scheme() == "https"
+        && request.method() == reqwest::Method::GET && request.body().is_none();
+    let backup = if tls_retry || retry_timeout { request.try_clone() } else { None };
+    let response = client.execute(request).or_else(|error| {
+        let Some(request) = backup else { return Err(error); };
+        if stop.is_some_and(|s| s.load(Ordering::Relaxed)) { return Err(error); }
+        if qimao_header_error(&error, &request) {
+            return certificates::builder(&super::script::current_source())
+                .map_err(|_| error)?
+                .http1_ignore_invalid_headers_in_responses(true).build()?.execute(request);
+        }
+        if tls_retry && error.is_connect() && handshake_eof(&error) {
+            return certificates::builder_for_tls(&super::script::current_source(), true)
+                .map_err(|_| error)?.build()?.execute(request);
+        }
+        if retry_timeout && error.is_timeout() { return client.execute(request); }
+        Err(error)
+    }).map_err(request_error).and_then(checked_page)?;
+    if stop.is_some_and(|s| s.load(Ordering::Relaxed)) { return Err(tr("任务已取消").into()); }
+    response_data(response, 8 * 1024 * 1024)
+}
+
+struct PageRace {
+    receiver: std::sync::mpsc::Receiver<(usize, Result<PageData, String>)>,
+    stop: std::sync::Arc<AtomicBool>,
+}
+impl Drop for PageRace {
+    fn drop(&mut self) { self.stop.store(true, Ordering::Relaxed); }
+}
+impl PageRace {
+    fn new(client: reqwest::blocking::Client, requests: Vec<(usize, reqwest::blocking::Request)>, retry_timeout: bool) -> Self {
+        Self::with_fetch(client, requests, move |client, request, stop| fetch_page(client, request, retry_timeout, Some(stop)))
+    }
+    fn with_fetch(client: reqwest::blocking::Client, requests: Vec<(usize, reqwest::blocking::Request)>, fetch: impl Fn(&reqwest::blocking::Client, reqwest::blocking::Request, &AtomicBool) -> Result<PageData, String> + Send + Sync + 'static) -> Self {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let fetch = std::sync::Arc::new(fetch);
+        for (index, request) in requests {
+            let sender = sender.clone();
+            let stop = stop.clone();
+            let client = client.clone();
+            let restore_context = super::script::transport_context();
+            let fetch = fetch.clone();
+            std::thread::spawn(move || {
+                restore_context();
+                loop {
+                    if stop.load(Ordering::Relaxed) { return; }
+                    if PAGE_REQUESTS.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < 12).then_some(n + 1)).is_ok() { break; }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let _slot = RequestSlot;
+                if stop.load(Ordering::Relaxed) { return; }
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fetch(&client, request, &stop)))
+                    .unwrap_or_else(|_| Err(tr("网页请求线程异常退出，请重试").into()));
+                let _ = sender.send((index, result));
+            });
+        }
+        Self { receiver, stop }
+    }
+    fn next(&self, cancel: Option<&AtomicBool>) -> Result<Option<(usize, Result<PageData, String>)>, String> {
+        loop {
+            if cancel.is_some_and(|s| s.load(Ordering::Relaxed)) || super::script::is_cancelled() {
+                return Err(tr("任务已取消").into());
+            }
+            match self.receiver.recv_timeout(Duration::from_millis(50)) {
+                Ok(result) => return Ok(Some(result)),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {},
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+            }
+        }
+    }
+}
+
+#[track_caller]
 fn read_page<T>(
     source: &Value,
     spec: &str,
     base: &str,
     key: &str,
     page: usize,
-    parse: impl FnMut(String, String, bool) -> Result<T, String>,
+    mut parse: impl FnMut(String, String, bool) -> Result<T, String>,
 ) -> Result<T, String> {
-    read_page_with_retry(source, spec, base, key, page, None, parse)
+    read_page_with_retry(
+        source,
+        spec,
+        base,
+        key,
+        page,
+        None,
+        |text, base, desktop, _| parse(text, base, desktop),
+    )
 }
+#[track_caller]
 fn read_page_with_retry<T>(
     source: &Value,
     spec: &str,
@@ -558,97 +834,94 @@ fn read_page_with_retry<T>(
     key: &str,
     page: usize,
     retry: Option<&AtomicBool>,
-    mut parse: impl FnMut(String, String, bool) -> Result<T, String>,
+    parse: impl FnMut(String, String, bool, &str) -> Result<T, String>,
+) -> Result<T, String> {
+    read_page_with_prefetch(source, spec, base, key, page, retry, None, parse)
+}
+#[track_caller]
+fn read_page_with_prefetch<T>(
+    source: &Value,
+    spec: &str,
+    base: &str,
+    key: &str,
+    page: usize,
+    retry: Option<&AtomicBool>,
+    prefetched: Option<Result<PageData, String>>,
+    mut parse: impl FnMut(String, String, bool, &str) -> Result<T, String>,
 ) -> Result<T, String> {
     const LIMIT: u64 = 8 * 1024 * 1024;
     let (client, request) = page_request(source, spec, base, key, page, LIMIT)?.build_split();
     let request = request.map_err(request_error)?;
     let base_url = request.url().to_string();
-    let mut read = |req: reqwest::blocking::Request, desktop: bool| {
-        let candidate = req.url().clone();
-        let tls_retry = req.url().scheme() == "https"
-            && req.method() == reqwest::Method::GET
-            && req.body().is_none()
-            && key.is_empty();
-        let backup =
-            if tls_retry || (retry.is_some() && !desktop && req.method() == reqwest::Method::GET) {
-                req.try_clone()
-            } else {
-                None
-            };
-        let response = client
-            .execute(req)
-            .or_else(|error| {
-                let Some(req) = backup else { return Err(error) };
-                if retry.is_some_and(|cancel| cancel.load(Ordering::Relaxed)) {
-                    return Err(error);
-                }
-                // Some servers close the handshake before replying to a modern ClientHello.
-                // Keep certificate and hostname validation, never retry a certificate error.
-                if tls_retry && error.is_connect() && handshake_eof(&error) {
-                    let version = reqwest::tls::Version::TLS_1_2;
-                    return client_builder()
-                        .min_tls_version(version)
-                        .max_tls_version(version)
-                        .build()?
-                        .execute(req);
-                }
-                if error.is_timeout() && !desktop && retry.is_some() {
-                    return client.execute(req);
-                }
-                Err(error)
-            })
-            .and_then(|r| r.error_for_status())
-            .map_err(request_error)?;
-        let (data, url, kind, _) = response_data(response, LIMIT)?;
+    let mut read = |data: Result<PageData, String>, candidate: &reqwest::Url, desktop: bool| {
+        let (data, final_url, kind, _) = data?;
         // Preserve the original address for relative links and cache keys unless redirected.
-        let url = if desktop && candidate.as_str() == url {
+        let url = if desktop && candidate.as_str() == final_url {
             base_url.clone()
         } else {
-            url
+            final_url.clone()
         };
         let (text, url) = decoded_page(data, url, kind)?;
-        parse(text, url, desktop)
+        parse(text, url, desktop, &final_url).map_err(|error| {
+            if error.is_empty() {
+                tr("网页已打开，但未匹配到书源规则所需的内容").to_owned()
+            } else {
+                error
+            }
+        })
     };
-    if let Some(url) = desktop_url(&request)
-        && let Some(mut pc) = request.try_clone()
-    {
-        *pc.url_mut() = url;
-        pc.headers_mut().insert(
-            reqwest::header::USER_AGENT,
-            reqwest::header::HeaderValue::from_static(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) UnityYAMLViewer/reading",
-            ),
-        );
-        match read(pc, true) {
-            Ok(result) => return Ok(result),
-            Err(error) if public_pages::terminal(&error) => return Err(error),
+    // Imported m. sources also yield absolute desktop links. Keep their
+    // original base for relative links and never forward private headers.
+    let Some(hosts) = page_hosts(source, &request) else {
+        if !fixed_url_allowed(source, request.url()) {
+            return Err(tr("此请求无法安全切换固定站点，请使用自动模式").into());
+        }
+        let candidate = request.url().clone();
+        let data = prefetched.unwrap_or_else(|| fetch_page(&client, request, retry.is_some(), retry));
+        return read(data, &candidate, false)
+            .map_err(|error| if public_pages::terminal(&error) || error == tr("任务已取消") { error }
+                else { format!("{} · {error}\nURL: {candidate}", candidate.host_str().unwrap_or_default()) });
+    };
+    // Keep preferences separate for each source and parser entry (search, details,
+    // catalog or body). A successful HTTP response alone never marks a route good.
+    let route_key = format!("{}|{}|{}", source, hosts[0].origin().ascii_serialization(), std::panic::Location::caller());
+    let order = route_indices(source, ROUTES.lock().ok().and_then(|cache| cache.get(&route_key).map(RouteHistory::order))
+        .unwrap_or_else(|| vec![0, 1, 2]));
+    let mut requests = Vec::new();
+    for index in order {
+        let Some(candidate) = route_request(&request, &hosts[index], index != 2) else { continue; };
+        requests.push((index, candidate));
+    }
+    let race = PageRace::new(client, requests, retry.is_some());
+    let mut errors = Vec::new();
+    while let Some((index, data)) = race.next(retry)? {
+        let label = hosts[index].host_str().unwrap_or_default();
+        match read(data, &hosts[index], index != 2) {
+            Ok(result) => {
+                if let Ok(mut cache) = ROUTES.lock() {
+                    if cache.len() >= 256 && !cache.contains_key(&route_key) { cache.clear(); }
+                    cache.entry(route_key.clone()).or_default().success(index);
+                }
+                return Ok(result);
+            }
             Err(error) => {
+                #[cfg(test)]
+                eprintln!("route_failed target={} error={error}", hosts[index]);
+                if retry.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                    return Err(tr("任务已取消").into());
+                }
+                if let Ok(mut cache) = ROUTES.lock() {
+                    if cache.get(&route_key).is_some_and(|h| h.route == index) { cache.remove(&route_key); }
+                }
+                errors.push(format!("{label} · {error}"));
                 super::script::request(source, base, key, page);
-                return read(request, false).map_err(|mobile| {
-                    if error.is_empty() || error == mobile || public_pages::terminal(&mobile) {
-                        mobile
-                    } else {
-                        format!("www · {error}\nm · {mobile}")
-                    }
-                });
             }
         }
     }
-    if let Some(mobile) = mobile_sibling(source, request.url())
-        && let Some(mut fallback) = request.try_clone()
-    {
-        *fallback.url_mut() = mobile;
-        if desktop_url(&fallback).as_ref() == Some(request.url()) {
-            match read(request, true) {
-                Ok(v) => return Ok(v),
-                Err(error) if public_pages::terminal(&error) => return Err(error),
-                Err(_) => super::script::request(source, base, key, page),
-            }
-            return read(fallback, false);
-        }
+    if retry.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+        return Err(tr("任务已取消").into());
     }
-    read(request, false)
+    Err(errors.join("\n"))
 }
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(super) enum DownloadMode {
@@ -1251,7 +1524,11 @@ fn select<'a>(
         while let Some(step) = steps.next() {
             let (step, excluded) = step
                 .rsplit_once('!')
-                .map_or((step, None), |(s, n)| (s, n.parse::<usize>().ok()));
+                .and_then(|(s, n)| {
+                    n.split(':').map(str::parse::<usize>).collect::<Result<Vec<_>, _>>()
+                        .ok().map(|indices| (s, indices))
+                })
+                .unwrap_or((step, Vec::new()));
             let (step, index) = step
                 .rsplit_once('.')
                 .and_then(|(s, n)| n.parse::<isize>().ok().map(|i| (s, Some(i))))
@@ -1296,6 +1573,26 @@ fn select<'a>(
             // Jsoup permits an unquoted regex where CSS expects a word.
             // Keep valid CSS (including quoted ~= word selectors) unchanged.
             let unsupported = || format!("{}: {step}", tr("此选择规则暂不支持"));
+            let mut text_pattern = None;
+            let raw_selector = if legacy_text.is_none()
+                && needle.is_none()
+                && let Some((prefix, pattern)) = raw_selector
+                    .strip_suffix(')')
+                    .and_then(|s| s.rsplit_once(":matches("))
+            {
+                if prefix.contains(',') || pattern.trim().is_empty() {
+                    return Err(unsupported());
+                }
+                text_pattern = Some(
+                    regex::RegexBuilder::new(pattern.trim())
+                        .size_limit(1024 * 1024)
+                        .build()
+                        .map_err(|_| unsupported())?,
+                );
+                if prefix.is_empty() { "*" } else { prefix }
+            } else {
+                raw_selector
+            };
             let mut attribute = None;
             let selector = match Selector::parse(raw_selector) {
                 Ok(selector) => selector,
@@ -1336,6 +1633,9 @@ fn select<'a>(
                         return false;
                     }
                 }
+                if let Some(re) = &text_pattern {
+                    return re.is_match(plain(*e).trim());
+                }
                 if let Some(text) = &needle {
                     return e
                         .text()
@@ -1371,7 +1671,7 @@ fn select<'a>(
                         selected
                             .into_iter()
                             .enumerate()
-                            .filter(|(i, _)| Some(*i) != excluded)
+                            .filter(|(i, _)| !excluded.contains(i))
                             .map(|(_, e)| e),
                     );
                 }
@@ -1445,20 +1745,54 @@ pub(super) fn display_text(text: &str) -> String {
 }
 
 pub(super) fn categories(source: &Value) -> Result<Vec<(String, String)>, String> {
+    // Website navigation is independent of imported explore rules. Keep
+    // dedicated API/builtin integrations, but discover ordinary websites first.
+    if discovery::categories(source).is_empty()
+        && let Ok(entries) = discovery::discover(source)
+        && !entries.is_empty()
+    {
+        return Ok(with_homepage(source, entries));
+    }
     let mut entries = configured_categories(source)?;
     entries.retain(|(_, url)| !url.trim().is_empty());
     if entries.is_empty() {
         entries = discovery::categories(source);
     }
     if entries.is_empty() {
-        return discovery::discover(source);
+        entries = discovery::discover(source)?;
     }
-    Ok(entries)
+    Ok(with_homepage(source, entries))
+}
+fn with_homepage(source: &Value, mut entries: Vec<(String, String)>) -> Vec<(String, String)> {
+    let Ok(mut home) = reqwest::Url::parse(field(source, "bookSourceUrl")) else { return entries; };
+    if !matches!(home.scheme(), "http" | "https") || !home.username().is_empty() || home.password().is_some() {
+        return entries;
+    }
+    entries.retain(|(_, spec)| {
+        let raw = spec.strip_prefix("auto:").unwrap_or(spec);
+        home.join(raw).map_or(true, |url| url != home)
+    });
+    entries.insert(0, (tr("主页").into(), format!("auto:{home}")));
+    entries
 }
 pub(super) fn inferred(spec: &str) -> bool {
     spec.starts_with("builtin:") || spec.starts_with("auto:")
 }
+pub(super) fn category_listing(source: &Value, name: &str, spec: &str, page: usize) -> Result<Vec<Book>, String> {
+    if spec.starts_with("auto:") || super::script::allows_expired_certificate(source) {
+        return discovery::category_listing(source, name, spec, page);
+    }
+    listing(source, spec, false, "", page)
+}
+pub(super) fn discover_categories(source: &Value) -> Result<Vec<(String, String)>, String> {
+    // No navigation means discovery failed; do not mask it with a home entry.
+    discovery::discover(source).map(|entries| if entries.is_empty() { entries } else { with_homepage(source, entries) })
+}
 mod discovery;
+mod auto_read;
+mod catalog_prefetch;
+#[cfg(windows)]
+mod dynamic_catalog;
 fn category_json(raw: &str) -> Result<Vec<Value>, String> {
     serde_json::from_str(raw).or_else(|error| {
         if !error.to_string().starts_with("trailing comma") {
@@ -1609,7 +1943,7 @@ pub(super) fn listing(
                 }
             }
             let books = parsed?;
-            if desktop && books.is_empty() {
+            if books.is_empty() && (desktop || !search) {
                 return Err(String::new());
             }
             Ok(books)
@@ -1665,6 +1999,7 @@ fn parse_listing(
             kind: optional("kind"),
             latest: optional("lastChapter"),
             toc_url: String::new(),
+            fetched_url: String::new(),
         });
         if books.len() >= 500 {
             break;
@@ -1690,58 +2025,114 @@ pub(super) fn book_title(value: &str) -> &str {
         .unwrap_or_default()
 }
 
+// Desktop templates often publish the same fields as Open Graph metadata
+// even when their layout differs from the mobile source's selectors.
+fn fill_book_metadata(book: &mut Book, html: &str, base: &str) -> bool {
+    let doc = Html::parse_document(html);
+    let mut has_title = false;
+    for el in doc.select(&Selector::parse("meta[content]").unwrap()) {
+        let Some(key) = el.attr("property").or_else(|| el.attr("name")) else {
+            continue;
+        };
+        let value = el.attr("content").unwrap_or_default().trim();
+        if value.is_empty() {
+            continue;
+        }
+        let dest = match key {
+            "og:novel:book_name" | "og:title" => {
+                has_title = true;
+                &mut book.title
+            }
+            "og:novel:author" | "book:author" | "author" => &mut book.author,
+            "og:novel:category" => &mut book.kind,
+            "og:novel:latest_chapter_name" => &mut book.latest,
+            "og:description" => &mut book.intro,
+            "og:image" if book.cover.is_empty() => {
+                book.cover = absolute(base, value).unwrap_or_default();
+                continue;
+            }
+            _ => continue,
+        };
+        if dest.is_empty() {
+            *dest = value.to_owned();
+        }
+    }
+    has_title
+}
+
 fn rule_details(source: &Value, book: Book) -> Result<Book, String> {
+    if source["autoDiscover"].as_bool() == Some(true) || source["ruleBookInfo"].is_null() {
+        return auto_read::details(source, &book);
+    }
     super::script::book(&book);
-    read_page(
-        source,
-        &book.url,
-        &book.url,
-        "",
-        1,
-        |text, base, desktop| {
-            let mut book = book.clone();
-            let node = Node::page(text);
-            let rules = &source["ruleBookInfo"];
-            if !field(rules, "init").trim().is_empty() {
-                node.text(field(rules, "init"))?;
+    let url = &book.url;
+    read_page_with_retry(source, url, url, "", 1, None, |text, base, desktop, final_url| {
+        let mut book = book.clone();
+        book.fetched_url = final_url.to_owned();
+        let node = Node::page(text);
+        let rules = &source["ruleBookInfo"];
+        if !field(rules, "init").trim().is_empty() {
+            node.text(field(rules, "init"))?;
+        }
+        let names = node.text(field(rules, "name")).unwrap_or_default();
+        let title = book_title(&names);
+        if !title.is_empty() {
+            book.title = title.to_owned();
+        }
+        for (key, target) in [
+            ("author", &mut book.author),
+            ("intro", &mut book.intro),
+            ("kind", &mut book.kind),
+            ("lastChapter", &mut book.latest),
+        ] {
+            let value = node.text(field(rules, key)).unwrap_or_default();
+            if !value.is_empty() {
+                *target = value;
             }
-            let names = node.text(field(rules, "name")).unwrap_or_default();
-            let title = book_title(&names);
-            if !title.is_empty() {
-                book.title = title.to_owned();
+        }
+        let cover = node.url(field(rules, "coverUrl")).unwrap_or_default();
+        if !cover.is_empty() {
+            book.cover = absolute(&base, &cover).unwrap_or_default();
+        }
+        let mut has_title = !title.is_empty();
+        if let Node::Html(html) = &node {
+            let previous = book.title.clone();
+            if !has_title { book.title.clear(); }
+            has_title |= fill_book_metadata(&mut book, html, &base);
+            if book.title.is_empty() {
+                let doc = Html::parse_document(html);
+                let headings = doc.select(&Selector::parse("h1").unwrap()).map(plain)
+                    .filter(|s| !s.is_empty() && s.chars().count() <= 80).collect::<Vec<_>>();
+                if headings.len() == 1 { book.title = headings[0].clone(); has_title = true; }
             }
-            for (key, target) in [
-                ("author", &mut book.author),
-                ("intro", &mut book.intro),
-                ("kind", &mut book.kind),
-                ("lastChapter", &mut book.latest),
-            ] {
-                let value = node.text(field(rules, key)).unwrap_or_default();
-                if !value.is_empty() {
-                    *target = value;
-                }
+            if book.title.is_empty() { book.title = previous; }
+        }
+        let toc_rule = field(rules, "tocUrl").trim();
+        let mut raw_toc = if matches!(toc_rule, "baseUrl" | "{{baseUrl}}") {
+            base.clone()
+        } else {
+            node.url(toc_rule)?
+        };
+        if raw_toc.trim().is_empty() && let Node::Html(html) = &node {
+            raw_toc = auto_read::catalog_link(final_url, html).unwrap_or_default();
+            if raw_toc.is_empty() && auto_read::has_catalog(final_url, html) {
+                raw_toc = final_url.to_owned();
             }
-            let cover = node.url(field(rules, "coverUrl")).unwrap_or_default();
-            if !cover.is_empty() {
-                book.cover = absolute(&base, &cover).unwrap_or_default();
-            }
-            let raw_toc = node.url(field(rules, "tocUrl"))?;
-            let toc = page_address(&raw_toc);
-            if desktop && toc.is_empty() && (!field(rules, "tocUrl").is_empty() || title.is_empty())
-            {
-                return Err(String::new());
-            }
-            book.toc_url = if let Some(directory) = jiujiu_directory(&base) {
-                directory
-            } else if toc.is_empty() {
-                base
-            } else {
-                let target = absolute(&base, toc)?;
-                jiujiu_directory(&target).unwrap_or(target)
-            };
-            Ok(book)
-        },
-    )
+        }
+        let toc = page_address(&raw_toc);
+        if desktop && toc.is_empty() && (!toc_rule.is_empty() || !has_title) {
+            return Err(String::new());
+        }
+        book.toc_url = if let Some(directory) = jiujiu_directory(&base) {
+            directory
+        } else if toc.is_empty() {
+            base
+        } else {
+            let target = absolute(&base, toc)?;
+            jiujiu_directory(&target).unwrap_or(target)
+        };
+        Ok(book)
+    })
 }
 fn toc_key(raw: &str) -> String {
     chapter_key(raw.split('#').next().unwrap_or(raw))
@@ -1788,13 +2179,14 @@ pub(super) fn toc(
     book: &Book,
     cancel: &AtomicBool,
 ) -> Result<(Vec<Chapter>, bool), String> {
-    toc_progress(source, book, cancel, |_| {})
+    toc_progress(source, book, cancel, |_| {}, &mut None)
 }
 pub(super) fn toc_progress(
     source: &Value,
     book: &Book,
     cancel: &AtomicBool,
     progress: impl Fn(usize),
+    preview_link: &mut Option<Chapter>,
 ) -> Result<(Vec<Chapter>, bool), String> {
     if cancel.load(Ordering::Relaxed) {
         return Err(tr("任务已取消").into());
@@ -1802,12 +2194,20 @@ pub(super) fn toc_progress(
     if public_pages::use_public(source, &book.url) {
         return public_pages::toc(book).map(|items| (items, false));
     }
-    match rule_toc(source, book, cancel, progress) {
+    match rule_toc(source, book, cancel, progress, preview_link) {
         Err(_) if public_pages::fan_book(&book.url) && !cancel.load(Ordering::Relaxed) => {
             public_pages::toc(book).map(|items| (items, false))
         }
+        Err(error) if error.contains(tr("未解析到章节目录"))
+            && !field(&source["ruleToc"], "chapterList").is_empty()
+            && !cancel.load(Ordering::Relaxed) => {
+                auto_read::toc(source, book, cancel, preview_link)
+        }
         other => other,
     }
+}
+pub(super) fn valid_cached_catalog(book: &Book, chapters: &[Chapter]) -> bool {
+    chapters.iter().all(|chapter| auto_read::valid_catalog_entry(&book.url, &chapter.url))
 }
 fn restored_directory(book: &Book, rule: &str) -> Option<String> {
     let old = reqwest::Url::parse(&book.toc_url).ok()?;
@@ -1850,6 +2250,97 @@ fn full_book_directory(base: &str, html: &str) -> Option<Vec<Chapter>> {
     (!chapters.is_empty()).then_some(chapters)
 }
 
+// This desktop template puts repeated chapters in CSS-hidden list rows.
+fn yanqing_catalog_link(base: &str, text: &str) -> Option<String> {
+    let root = reqwest::Url::parse(base).ok()?;
+    let directory = root.join(".").ok()?;
+    if !directory.path().starts_with("/book/") {
+        return None;
+    }
+    let doc = Html::parse_document(text);
+    let a = doc.select(&Selector::parse("a.btn-mulu[href]").unwrap()).next()?;
+    let target = root.join(a.value().attr("href")?).ok()?;
+    (target == directory.join("list1.html").ok()?).then(|| target.into())
+}
+
+fn yanqing_content(base: &str, text: &str) -> Option<String> {
+    use base64::Engine;
+    let url = reqwest::Url::parse(base).ok()?;
+    if !url.path().starts_with("/book/") || !url.path().ends_with(".html") {
+        return None;
+    }
+    let doc = Html::parse_document(text);
+    doc.select(&Selector::parse("h2.chapter-title").unwrap()).next()?;
+    let buttons = Selector::parse("div.read_btn").unwrap();
+    if doc.select(&buttons).count() != 2 {
+        return None;
+    }
+    // Both identifiers are randomized between responses. Decode the literal
+    // paragraph data; never execute or depend on the site's decoder name.
+    let blocks = regex::Regex::new(r#"^document\.writeln\(\s*[A-Za-z_$][A-Za-z0-9_$]*\.[A-Za-z_$][A-Za-z0-9_$]*\(\s*['"]([A-Za-z0-9+/=]+)['"]\s*\)\s*\)\s*;?$"#).ok()?;
+    let mut content = String::new();
+    let mut in_body = false;
+    for el in doc.select(&Selector::parse("div.read_btn, script").unwrap()) {
+        if el.value().name() == "div" {
+            if in_body { break; }
+            in_body = true;
+            continue;
+        }
+        if !in_body { continue; }
+        let script = el.text().collect::<String>();
+        let Some(capture) = blocks.captures(script.trim()) else { continue; };
+        let data = base64::engine::general_purpose::STANDARD.decode(&capture[1]).ok()?;
+        let paragraph = String::from_utf8(data).ok()?;
+        if !paragraph.starts_with("<p>") || !paragraph.ends_with("</p>") {
+            return None;
+        }
+        content.push_str(&paragraph);
+        if content.len() > 2 * 1024 * 1024 { return None; }
+    }
+    (!content.is_empty()).then_some(content)
+}
+
+fn yanqing_directory(base: &str, text: &str) -> Option<(Vec<Chapter>, String)> {
+    let root = reqwest::Url::parse(base).ok()?;
+    let directory = root.join(".").ok()?;
+    if !directory.path().starts_with("/book/") {
+        return None;
+    }
+    let doc = Html::parse_document(text);
+    let list = doc.select(&Selector::parse("ul.yanqing_list.ycxsid").unwrap()).next()?;
+    let styles = doc.select(&Selector::parse("style").unwrap())
+        .map(|el| el.text().collect::<String>()).collect::<Vec<_>>().join("\n");
+    let hidden = regex::Regex::new(r"ul\.yanqing_list\s*>\s*li:nth(-last)?-child\(\s*(\d+)\s*\)\s*\{\s*display\s*:\s*none\s*;?\s*\}").ok()?;
+    let masks: Vec<_> = hidden.captures_iter(&styles).filter_map(|c| {
+        Some((c.get(1).is_some(), c[2].parse::<usize>().ok()?))
+    }).collect();
+    let rows: Vec<_> = list.select(&Selector::parse("li").unwrap()).collect();
+    let mut entries = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        if masks.iter().any(|&(last, n)| n == if last { rows.len() - i } else { i + 1 }) {
+            continue;
+        }
+        let a = row.select(&Selector::parse("a[href]").unwrap()).next()?;
+        let url = root.join(a.value().attr("href")?).ok()?;
+        let title = plain(a);
+        if url.origin() != root.origin() || !url.path().starts_with(directory.path())
+            || !url.path().ends_with(".html") || title.is_empty() {
+            return None;
+        }
+        entries.push(Chapter { title, url: url.into(), ..Default::default() });
+    }
+    let next = doc.select(&Selector::parse(".page_num a[href]").unwrap())
+        .find(|a| plain(*a) == "下一页")
+        .and_then(|a| root.join(a.value().attr("href")?).ok())
+        .filter(|u| u.origin() == root.origin() && u.path().starts_with(directory.path())
+            && u.path().strip_prefix(directory.path())
+                .and_then(|s| s.strip_prefix("list"))
+                .and_then(|s| s.strip_suffix(".html"))
+                .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())))
+        .map(String::from).unwrap_or_default();
+    (!entries.is_empty()).then_some((entries, next))
+}
+
 fn bqg_directory(root: &reqwest::Url, text: &str) -> Option<Vec<Chapter>> {
     let doc = Html::parse_document(text);
     let mut body = false;
@@ -1884,23 +2375,68 @@ fn bqg_directory(root: &reqwest::Url, text: &str) -> Option<Vec<Chapter>> {
     }
     (!items.is_empty()).then_some(items)
 }
+// A visible start-reading link is an entry to inspect, never a complete catalog.
+fn start_reading(doc: &Html, base: &str) -> Option<Chapter> {
+    let page = reqwest::Url::parse(base).ok()?;
+    let domain = page.domain()?;
+    let root = domain.strip_prefix("www.").unwrap_or(domain);
+    let suffix = format!(".{root}");
+    if !matches!(page.scheme(), "http" | "https") || !root.contains('.') {
+        return None;
+    }
+    let anchors = Selector::parse("a[href]").unwrap();
+    let mut links = doc.select(&anchors).filter_map(|el| {
+        let label = plain(el).split_whitespace().collect::<String>();
+        if !matches!(
+            label.as_str(),
+            "立即阅读" | "开始阅读" | "阅读第一章" | "立即閱讀" | "開始閱讀" | "閱讀第一章"
+        ) {
+            return None;
+        }
+        let url = page.join(el.attr("href")?).ok()?;
+        let host = url.domain()?;
+        if !(host == root || host.ends_with(&suffix))
+            || url.scheme() != page.scheme()
+            || url.port() != page.port()
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.fragment().is_some()
+            || url == page
+            || url.as_str().contains(",{")
+        {
+            return None;
+        }
+        Some(url)
+    });
+    let first = links.next()?;
+    if links.any(|url| url != first) {
+        return None;
+    }
+    Some(Chapter {
+        title: tr("第一章试读").into(),
+        url: first.into(),
+        ..Default::default()
+    })
+}
+
 fn rule_toc(
     source: &Value,
     book: &Book,
     cancel: &AtomicBool,
     progress: impl Fn(usize),
+    preview_link: &mut Option<Chapter>,
 ) -> Result<(Vec<Chapter>, bool), String> {
     super::script::book(book);
     let rules = &source["ruleToc"];
     // This script loops through every page synchronously inside the JS time limit.
     let script = field(rules, "chapterList");
-    if script == "-class.chapter@tag.li"
-        && let Some(root) = reqwest::Url::parse(&book.url)
+    if let Some(root) = reqwest::Url::parse(&book.url)
             .ok()
             .and_then(|u| bqg_book(&u))
     {
         let url = root.as_str();
-        match read_page(&Value::Null, url, url, "", 1, |text, _, _| {
+        let public_source = serde_json::json!({"bookSourceUrl":field(source, "bookSourceUrl")});
+        match read_page(&public_source, url, url, "", 1, |text, _, _| {
             if public_pages::purchase(url, &text) {
                 return Err(tr(public_pages::LOCKED).into());
             }
@@ -1946,7 +2482,7 @@ fn rule_toc(
     let native_rules = serde_json::json!({"chapterList":"ul.section-list.fix > li > a[href]","chapterName":"text","chapterUrl":"href","nextTocUrl":"select option@value"});
     let rules = if section_pages { &native_rules } else { rules };
     if field(rules, "chapterList").is_empty() {
-        return Err(tr("此源未提供章节目录规则").into());
+        return auto_read::toc(source, book, cancel, preview_link);
     }
     let mut url = if section_pages || book.toc_url.is_empty() {
         book.url.clone()
@@ -2010,6 +2546,7 @@ fn rule_toc(
         url = absolute(&directory, "1.html")?;
     }
     let list_rule = field(rules, "chapterList");
+    let mut ordered = false;
     let reverse = list_rule.starts_with('-');
     let list_rule = list_rule.strip_prefix('-').unwrap_or(list_rule);
     let options = section_pages || field(rules, "nextTocUrl").trim() == "option@value";
@@ -2019,31 +2556,70 @@ fn rule_toc(
         && next_rule.contains("index_${")
         && next_rule.contains(".push(");
     let mut pending = None::<std::vec::IntoIter<String>>;
-    let page_limit = if options || scripted_index || next_rule.contains("下一页") {
+    let mut prefetch = None::<catalog_prefetch::CatalogBatch>;
+    let page_limit = if options || scripted_index || next_rule.contains("下一页") || next_rule.contains("@js:") || next_rule.contains("<js>") {
         160
     } else {
         30
     };
+    #[cfg(windows)]
+    let mut rendered = HashSet::new();
     for page in 1..=page_limit {
         progress(page);
         if cancel.load(Ordering::Relaxed) {
             return Err(tr("任务已取消").into());
         }
         visited.insert(toc_key(&url));
-        let (entries, next, base) = read_page_with_retry(
+        if let Some(queue) = pending.as_ref()
+            && prefetch.as_ref().is_none_or(|batch| !batch.contains(&url))
+        {
+            let urls = std::iter::once(url.clone()).chain(queue.as_slice().iter()
+                .filter(|url| !visited.contains(&toc_key(url))).cloned()).take(3).collect::<Vec<_>>();
+            prefetch = catalog_prefetch::CatalogBatch::new(source, &urls, page);
+        }
+        let cached = if let Some(batch) = prefetch.as_mut() { batch.take(&url, cancel)? } else { None };
+        let (entries, next, base, enumerated) = read_page_with_prefetch(
             source,
             &url,
             &url,
             "",
             page,
             Some(cancel),
-            |text, base, desktop| {
+            cached,
+            |text, base, desktop, _final_url| {
                 let mut entries = Vec::new();
+                if let Some(link) = auto_read::catalog_link(_final_url, &text)
+                    && !visited.contains(&toc_key(&link))
+                {
+                    #[cfg(test)]
+                    eprintln!("catalog_entry page={page} response={_final_url} target={link}");
+                    return Ok((entries, link, _final_url.to_owned(), false));
+                }
+                if let Some((entries, next)) = yanqing_directory(_final_url, &text) {
+                    ordered = true;
+                    return Ok((entries, next, _final_url.to_owned(), false));
+                }
+                if let Some(next) = yanqing_catalog_link(_final_url, &text) {
+                    return Ok((Vec::new(), next, _final_url.to_owned(), false));
+                }
+                if page == 1
+                    && discovery::redirected_site(source, _final_url)
+                    && text.contains("正文")
+                    && let Ok(root) = reqwest::Url::parse(_final_url)
+                    && root.path().ends_with('/')
+                    && root.path() != "/"
+                    && let Some(directory) = bqg_directory(&root, &text)
+                {
+                    ordered = true;
+                    return Ok((directory, String::new(), base, false));
+                }
                 let locks = public_pages::qq_locks(&base, &text);
                 let node = Node::page(text);
                 let mut items = node
                     .list(list_rule)
                     .map_err(|e| format!("chapterList · {e}"))?;
+                #[cfg(test)]
+                eprintln!("catalog_rows page={page} response={_final_url} rule={list_rule} count={}", items.len());
                 if items.is_empty() && list_rule == ".chapter-list@li@a" && reverse && options {
                     items = node.list("ul.section-list.ycxsid > li > a[href]")?;
                     numeric_archive = !items.is_empty();
@@ -2063,6 +2639,7 @@ fn rule_toc(
                         continue;
                     }
                     let url = absolute(&base, &link)?;
+                    if !auto_read::valid_catalog_entry(&book.url, &url) { continue; }
                     entries.push(Chapter {
                         title,
                         locked: locks.contains(&url),
@@ -2097,22 +2674,42 @@ fn rule_toc(
                             }
                         }
                         if !entries.is_empty() {
-                            return Ok((entries, String::new(), base));
+                            return Ok((entries, String::new(), base, false));
+                        }
+                        if page == 1 && preview_link.is_none() {
+                            *preview_link = start_reading(&doc, _final_url);
+                        }
+                        #[cfg(windows)]
+                        if page == 1
+                            && dynamic_catalog::has_directory_tab(&doc)
+                            && rendered.insert(_final_url.to_owned())
+                        {
+                            let chapters = dynamic_catalog::load(_final_url, cancel)?;
+                            return Ok((chapters, String::new(), base, false));
                         }
                     }
-                    return Err(String::new());
+                    return Err(tr("未解析到章节目录").into());
                 }
-                let next = if pending.is_some() {
-                    String::new()
+                let (enumerated, next) = if pending.is_some() {
+                    (false, String::new())
                 } else if section_pages && page == 1 {
-                    book.toc_url.clone()
+                    (false, book.toc_url.clone())
                 } else {
-                    node.text(field(rules, "nextTocUrl"))
+                    page_links(&node, field(rules, "nextTocUrl"))
                         .map_err(|e| format!("nextTocUrl · {e}"))?
                 };
-                Ok((entries, next, base))
+                if entries.is_empty() && next.trim().is_empty() {
+                    return Err(tr("未解析到章节目录").into());
+                }
+                Ok((entries, next, base, enumerated))
             },
         )?;
+        if enumerated && pending.is_none() {
+            let links = next.lines().map(str::trim).filter(|s| !s.is_empty())
+                .map(|link| absolute(&base, link)).collect::<Result<Vec<_>, _>>()?;
+            if links.len() >= page_limit { return Err(tr("目录分页超过本轮读取上限").into()); }
+            pending = Some(links.into_iter());
+        }
         for entry in entries {
             if seen.insert(chapter_key(&entry.url)) {
                 chapters.push(entry);
@@ -2122,6 +2719,8 @@ fn rule_toc(
             }
         }
         visited.insert(toc_key(&base));
+        #[cfg(test)]
+        eprintln!("catalog_advance page={page} base={base} next={next} visited={visited:?}");
         let exhausted_options = options
             && next
                 .lines()
@@ -2152,7 +2751,7 @@ fn rule_toc(
                     && chapters.iter().all(|chapter| archive_id(chapter).is_some())
                 {
                     chapters.sort_by_key(archive_id);
-                } else if reverse {
+                } else if reverse && !ordered {
                     chapters.reverse();
                 }
 
@@ -2163,6 +2762,25 @@ fn rule_toc(
     }
     Err(tr("目录分页超过本轮读取上限").into())
 }
+// An array enumerates the remaining catalog/body pages, even with one URL.
+// Preserve that distinction instead of repeatedly evaluating it on subpages.
+fn page_links(node: &Node, rule: &str) -> Result<(bool, String), String> {
+    let (enumerated, links) = if let Some(value) = node.scripted(rule)? {
+        let enumerated = value.is_array();
+        if let Value::Array(values) = &value
+            && values.iter().any(|value| !value.is_string()) {
+            return Err("nextContentUrl array contains a non-string URL".into());
+        }
+        (enumerated, super::script::string(value))
+    } else { (false, node.text(rule)?) };
+    // Top and bottom navigation commonly repeat the same next-page link.
+    // Repetition alone does not turn a single-step rule into a page array.
+    let mut seen = HashSet::new();
+    let links: Vec<_> = links.lines().map(str::trim).filter(|s| !s.is_empty())
+        .filter(|link| seen.insert((*link).to_owned())).collect();
+    Ok((enumerated || links.len() > 1, links.join("\n")))
+}
+
 pub(super) fn content(
     source: &Value,
     chapter: &Chapter,
@@ -2190,10 +2808,26 @@ pub(super) fn content(
         return Err(tr("此正文规则需要网页脚本或预处理，当前暂不支持").into());
     }
     if field(rules, "content").is_empty() {
-        return Err(tr("此源未提供正文规则").into());
+        return auto_read::content(source, chapter, cancel);
     }
     let mut url = chapter.url.clone();
+    if field(rules, "content").trim() == "$.chapter.htmlContent"
+        && let Ok(mut parsed) = reqwest::Url::parse(&url)
+        && parsed.scheme() == "https" && parsed.query().is_none() && parsed.fragment().is_none()
+        && parsed.username().is_empty() && parsed.password().is_none()
+        && matches!(parsed.domain(), Some("heiyan.com" | "www.heiyan.com" | "m.heiyan.com"))
+        && let Some(path) = parsed.path().strip_prefix("/book/")
+        && let Some((book_id, chapter_id)) = path.split_once('/')
+        && !book_id.is_empty() && book_id.bytes().all(|b| b.is_ascii_digit())
+        && !chapter_id.is_empty() && chapter_id.bytes().all(|b| b.is_ascii_digit())
+    {
+        let chapter_id = chapter_id.to_owned();
+        parsed.set_host(Some("a.heiyan.com")).map_err(|e| e.to_string())?;
+        parsed.set_path(&format!("/ajax/chapter/content/{chapter_id}"));
+        url = parsed.into();
+    }
     let mut visited = HashSet::new();
+    let mut page_queue: Option<std::collections::VecDeque<String>> = None;
     let mut output = String::new();
     for page in 1..=20 {
         if cancel.load(Ordering::Relaxed) {
@@ -2202,12 +2836,23 @@ pub(super) fn content(
         if !visited.insert(url.clone()) {
             return Err(tr("正文分页出现循环").into());
         }
-        let (content, next, base) =
-            read_page(source, &url, &url, "", page, |text, base, desktop| {
+        let (content, next, base, enumerated) =
+            read_page_with_retry(source, &url, &url, "", page, Some(cancel), |text, base, _desktop, _| {
                 if public_pages::purchase(&base, &text) {
                     return Err(tr(public_pages::LOCKED).into());
                 }
+                if let Some(content) = yanqing_content(&base, &text) {
+                    // This template's navigation points to the next chapter, not a body page.
+                    return Ok((content, String::new(), base, false));
+                }
                 let node = Node::page(text);
+                if field(rules, "content").trim() == "$.chapter.htmlContent"
+                    && reqwest::Url::parse(&base).is_ok_and(|url| url.domain() == Some("a.heiyan.com"))
+                    && let Node::Json(value) = &node
+                    && value["chapter"]["free"].as_bool() == Some(false)
+                {
+                    return Err(tr(public_pages::LOCKED).into());
+                }
                 let content = if base.starts_with("https://www.bqg6.xyz/")
                     && field(rules, "content") == "div.text@html"
                 {
@@ -2224,19 +2869,36 @@ pub(super) fn content(
                     node.text(field(rules, "content"))
                         .map_err(|e| format!("content · {e}"))?
                 };
-                let content = if desktop && content.is_empty() {
-                    node.text("div#content.showtxt@html")?
+                let content = if content.is_empty() && let Node::Html(html) = &node {
+                    auto_read::body_fragment(html).unwrap_or_default()
                 } else {
                     content
                 };
                 if content.is_empty() {
                     return Err(tr("未解析到正文，可能需要登录或规则已失效").into());
                 }
-                let next = node
-                    .url(field(rules, "nextContentUrl"))
-                    .map_err(|e| format!("nextContentUrl · {e}"))?;
-                Ok((content, next, base))
+                let (enumerated, mut next) = if page_queue.is_some() {
+                    (false, String::new())
+                } else {
+                    page_links(&node, field(rules, "nextContentUrl"))
+                        .map_err(|e| format!("nextContentUrl · {e}"))?
+                };
+                if next.is_empty() && field(rules, "nextContentUrl").trim().is_empty()
+                    && let Node::Html(html) = &node
+                {
+                    next = auto_read::content_next(&base, html).unwrap_or_default();
+                }
+                Ok((content, next, base, enumerated))
             })?;
+        if enumerated && page_queue.is_none() {
+            let links = next.lines().map(str::trim).filter(|s| !s.is_empty())
+                .map(|link| absolute(&base, link)).collect::<Result<std::collections::VecDeque<_>, _>>()?;
+            if links.len() > 19 { return Err(tr("正文分页超过本轮读取上限").into()); }
+            page_queue = Some(links);
+        }
+        let next = if let Some(queue) = page_queue.as_mut() {
+            queue.pop_front().unwrap_or_default()
+        } else { next };
         output.push_str(&content);
         output.push('\n');
         if output.len() > 2 * 1024 * 1024 {
@@ -2270,6 +2932,156 @@ pub(super) fn content(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn independent_subsites_keep_their_configured_host_and_entry_path() {
+        let raw = "https://jw.laikan.com/index";
+        let source = serde_json::json!({"bookSourceUrl":raw});
+        let url = reqwest::Url::parse(raw).unwrap();
+        assert!(public_hosts(&source, &url).is_none());
+        assert!(!supports_route_switch(raw));
+        assert_eq!(site_homepage(raw, 0).as_deref(), Some(raw));
+        assert!(site_homepage(raw, 1).is_none());
+        assert!(desktop_host(reqwest::Url::parse("https://m.jw.laikan.com/index").unwrap()).is_none());
+        assert!(supports_route_switch("https://m.example.co.uk/index"));
+        assert!(!supports_route_switch("https://jw.example.co.uk/index"));
+    }
+    #[test]
+    fn fixed_source_modes_select_exactly_one_candidate_and_default_to_auto() {
+        let root = std::env::temp_dir().join(format!("reading-fixed-route-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let source = serde_json::json!({"bookSourceUrl":"https://m.fixed-route-test.example"});
+        let key = field(&source, "bookSourceUrl").to_owned();
+        for mode in [0, 1, 2, 3, 99] {
+            let mut library = super::super::library::Library::default();
+            library.settings.source_routes.insert(key.clone(), mode);
+            super::super::library::save(&root, &library).unwrap();
+            super::super::script::worker(root.clone(), std::sync::Arc::new(AtomicBool::new(false)));
+            let expected = match mode { 1 => vec![0], 2 => vec![1], 3 => vec![2], _ => vec![2, 0, 1] };
+            assert_eq!(route_indices(&source, vec![2, 0, 1]), expected);
+            if (1..=3).contains(&mode) {
+                let hosts = public_hosts(&source, &reqwest::Url::parse(&key).unwrap()).unwrap();
+                for (index, host) in hosts.iter().enumerate() { assert_eq!(fixed_url_allowed(&source, host), index == (mode - 1) as usize); }
+            }
+        }
+        super::super::script::worker(std::path::PathBuf::new(), std::sync::Arc::new(AtomicBool::new(false)));
+        std::fs::remove_file(root.join("library.json")).unwrap();
+        std::fs::remove_dir(root).unwrap();
+    }
+    #[test]
+    fn panicking_request_worker_returns_an_error_instead_of_disappearing() {
+        let client = client().unwrap();
+        let request = client.get("https://panic-test.example/").build().unwrap();
+        let race = PageRace::with_fetch(client, vec![(0, request)], |_, _, _| -> Result<PageData, String> { panic!("simulated transport failure") });
+        assert!(race.next(None).unwrap().unwrap().1.is_err());
+    }
+    #[test]
+    fn racing_public_requests_returns_fast_route_before_slow_route_finishes() {
+        use std::{io::{Read, Write}, net::TcpListener, sync::mpsc};
+        let slow = TcpListener::bind("127.0.0.1:0").unwrap();
+        let fast = TcpListener::bind("127.0.0.1:0").unwrap();
+        let slow_url = format!("http://{}/", slow.local_addr().unwrap());
+        let fast_url = format!("http://{}/", fast.local_addr().unwrap());
+        let (release, wait) = mpsc::channel();
+        let (started, active) = mpsc::channel();
+        let slow_server = std::thread::spawn(move || {
+            let (mut stream, _) = slow.accept().unwrap();
+            let mut bytes = [0; 4096];
+            let _ = stream.read(&mut bytes);
+            started.send(()).unwrap();
+            wait.recv_timeout(Duration::from_secs(5)).unwrap();
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nslow");
+        });
+        let fast_server = std::thread::spawn(move || {
+            let (mut stream, _) = fast.accept().unwrap();
+            let mut bytes = [0; 4096];
+            let _ = stream.read(&mut bytes);
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nfast").unwrap();
+        });
+        let client = client().unwrap();
+        let race = PageRace::new(client.clone(), vec![(0, client.get(slow_url).build().unwrap()), (1, client.get(fast_url).build().unwrap())], false);
+        active.recv_timeout(Duration::from_secs(3)).unwrap();
+        let (index, data) = race.next(None).unwrap().unwrap();
+        let stop = race.stop.clone();
+        drop(race);
+        release.send(()).unwrap();
+        slow_server.join().unwrap();
+        fast_server.join().unwrap();
+        assert_eq!(index, 1);
+        assert_eq!(data.unwrap().0, b"fast");
+        assert!(stop.load(Ordering::Relaxed));
+    }
+    #[test]
+    fn racing_results_keep_other_candidates_after_failure_and_honor_cancel() {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let race = PageRace { receiver, stop: std::sync::Arc::new(AtomicBool::new(false)) };
+        sender.send((0, Err("HTTP 404".into()))).unwrap();
+        sender.send((2, Ok((b"body".to_vec(), "https://m.example.org/".into(), "text/html".into(), String::new())))).unwrap();
+        assert!(race.next(None).unwrap().unwrap().1.is_err());
+        assert_eq!(race.next(None).unwrap().unwrap().0, 2);
+        let cancel = AtomicBool::new(true);
+        assert!(race.next(Some(&cancel)).is_err());
+    }
+    #[test]
+    fn route_preference_requires_repeated_parser_success() {
+        let mut history = RouteHistory::default();
+        assert_eq!(history.order(), vec![0, 1, 2]);
+        history.success(2);
+        assert_eq!(history.order(), vec![0, 1, 2]);
+        history.success(2);
+        assert_eq!(history.order(), vec![2, 0, 1]);
+        history.success(1);
+        assert_eq!(history.order(), vec![0, 1, 2]);
+        history.success(1);
+        assert_eq!(history.order(), vec![1, 0, 2]);
+    }
+    #[test]
+    fn desktop_sources_offer_all_three_public_routes() {
+        let client = client().unwrap();
+        for host in ["www.example.org", "example.org", "m.example.org"] {
+            let source = serde_json::json!({"bookSourceUrl":format!("https://{host}")});
+            let request = client.get(format!("https://{host}/book/a.html")).build().unwrap();
+            let hosts = page_hosts(&source, &request).unwrap();
+            assert_eq!(hosts.map(|u| u.host_str().unwrap().to_owned()), ["www.example.org", "example.org", "m.example.org"]);
+            let other = client.get("https://other.org/book/a.html").build().unwrap();
+            assert!(page_hosts(&source, &other).is_none());
+            let private = client.get(request.url().clone()).header("Cookie", "private").build().unwrap();
+            assert!(page_hosts(&source, &private).is_none());
+        }
+    }
+    #[test]
+    fn upgraded_chapter_protocol_keeps_three_routes_without_downgrading() {
+        let source = serde_json::json!({"bookSourceUrl":"http://m.bqg6.xyz"});
+        let client = client().unwrap();
+        let request = client.get("https://www.bqg6.xyz/0_7/2046.html").build().unwrap();
+        let hosts = page_hosts(&source, &request).unwrap();
+        assert_eq!(hosts.clone().map(|u| u.host_str().unwrap().to_owned()), ["www.bqg6.xyz", "bqg6.xyz", "m.bqg6.xyz"]);
+        assert!(hosts.iter().all(|u| u.scheme() == "https" && u.path() == "/0_7/2046.html"));
+        let private = client.get(request.url().clone()).header("Authorization", "private").build().unwrap();
+        assert!(page_hosts(&source, &private).is_none());
+        let port = client.get("https://www.bqg6.xyz:8443/0_7/2046.html").build().unwrap();
+        assert!(page_hosts(&source, &port).is_none());
+    }
+    #[test]
+    fn yanqing_body_decodes_paragraphs_without_following_next_chapter() {
+        let html = r#"<h2 class="chapter-title">第一章</h2><div class="read_btn"><a href="next.html">下一章</a></div><script>document.writeln(kxa.ya('PHA+aGVsbG88L3A+'));</script><div class="read_btn"></div><script>document.writeln(kxa.ya('PHA+YWR2ZXJ0PC9wPg=='));</script>"#;
+        assert_eq!(yanqing_content("https://www.bbiquge.net/book/xjeee/first.html", html).as_deref(), Some("<p>hello</p>"));
+        for decoder in ["tupuiiyv.kw", "_decoder.$decode", "abc.xyz"] {
+            assert_eq!(yanqing_content("https://www.bbiquge.net/book/xjeee/first.html", &html.replace("kxa.ya", decoder)).as_deref(), Some("<p>hello</p>"));
+        }
+        assert!(yanqing_content("https://www.bbiquge.net/book/xjeee/first.html", &html.replace("PHA+aGVsbG88L3A+", "invalid")).is_none());
+    }
+    #[test]
+    fn yanqing_catalog_filters_hidden_rows_and_keeps_page_order() {
+        assert_eq!(yanqing_catalog_link("https://www.bbiquge.net/book/xjeee/", r#"<a class="btn-mulu" href="/book/xjeee/list1.html">查看更多章节...</a>"#).as_deref(), Some("https://www.bbiquge.net/book/xjeee/list1.html"));
+        assert!(yanqing_catalog_link("https://www.bbiquge.net/book/xjeee/", r#"<a class="btn-mulu" href="/book/other/list1.html">查看更多章节...</a>"#).is_none());
+        let html = r#"<style>ul.yanqing_list>li:nth-child(1){display:none}ul.yanqing_list>li:nth-last-child(1){display:none}</style>
+        <ul class="yanqing_list ycxsid"><li><a href="last.html">最新章节</a></li><li><a href="first.html">第一章</a></li><li><a href="second.html">第二章</a></li><li><a href="ad.html">隐藏项</a></li></ul>
+        <div class="page_num"><a href="list0.html">上一页</a><a href="list2.html">下一页</a></div>"#;
+        let (entries, next) = yanqing_directory("https://www.bbiquge.net/book/xjeee/list1.html", html).unwrap();
+        assert_eq!(entries.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), vec!["第一章", "第二章"]);
+        assert_eq!(entries[0].url, "https://www.bbiquge.net/book/xjeee/first.html");
+        assert_eq!(next, "https://www.bbiquge.net/book/xjeee/list2.html");
+        assert!(yanqing_directory("https://www.bbiquge.net/book/xjeee/list1.html", &html.replace("first.html", "/book/other/first.html")).is_none());
+    }
     use super::*;
     #[test]
     fn bqg_full_directory_uses_body_order() {
@@ -2278,6 +3090,17 @@ mod tests {
         let items=bqg_directory(&reqwest::Url::parse(&url).unwrap(),r#"<div id="list"><dl><dt>最新</dt><dd><a href="2.html">末章</a></dd><dt>正文</dt><dd><a href="1.html">序章</a></dd><dd><a href="2.html">末章</a></dd></dl></div>"#).unwrap();
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].title, "序章");
+    }
+    #[test]
+    fn legado_exclusion_accepts_multiple_indices_per_parent() {
+        let rows = (0..12).map(|i| format!("<dd><a href='/{i}'>Row {i}</a></dd>")).collect::<String>();
+        let node = Node::page(format!("<dl>{rows}</dl><dl>{rows}</dl>"));
+        let items = node.list("tag.dl@tag.dd!0:1:2:3:4:5:6:7:8@tag.a").unwrap();
+        assert_eq!(items.len(), 6);
+        assert_eq!(items[0].url("href").unwrap(), "/9");
+        assert_eq!(items[3].url("href").unwrap(), "/9");
+        assert_eq!(node.list("tag.dl@tag.dd!0").unwrap().len(), 22);
+        assert!(node.list("tag.dd!0:oops").is_err());
     }
     #[test]
     fn desktop_directory_keeps_mobile_chapters_and_rejects_gaps() {
@@ -2381,26 +3204,282 @@ mod tests {
         assert_eq!(page.text(r#"li[class~="b"]@text"#).unwrap(), "css");
     }
     #[test]
+    fn heiyan_directory_rule_maps_actual_chapter_to_public_api() {
+        let row = Node::page(r#"<a href="https://www.heiyan.com/book/139053/11230357">第一章</a>"#.into());
+        assert_eq!(row.url(r#"a@href##\d+$##https://a.heiyan.com/ajax/chapter/content/$0##"#).unwrap(), "https://a.heiyan.com/ajax/chapter/content/11230357");
+    }
+    #[test]
+    fn body_page_rule_preserves_array_semantics_for_one_or_many_pages() {
+        if super::super::script::available().is_err() { return; }
+        let node = Node::page("<p>body</p>".into());
+        assert_eq!(page_links(&node, r#"<js>["28968186_2.html", "28968186_3.html"]</js>"#).unwrap(),
+            (true, "28968186_2.html\n28968186_3.html".into()));
+        assert_eq!(page_links(&node, r#"<js>["28968186_2.html"]</js>"#).unwrap(), (true, "28968186_2.html".into()));
+        assert_eq!(page_links(&node, r#"<js>[]</js>"#).unwrap(), (true, String::new()));
+        assert_eq!(page_links(&node, r#"<js>"28968186_2.html"</js>"#).unwrap(), (false, "28968186_2.html".into()));
+    }
+    #[test]
+    fn repeated_navigation_links_remain_single_step_pagination() {
+        let node = Node::page(r#"<a href="/chapter_2/">下一页</a><div>正文</div><a href="/chapter_2/">下一页</a>"#.into());
+        assert_eq!(page_links(&node, "text.下一页@href").unwrap(), (false, "/chapter_2/".into()));
+        let second = Node::page(r#"<a href="/chapter_3/">下一页</a><a href="/chapter_3/">下一页</a>"#.into());
+        assert_eq!(page_links(&second, "text.下一页@href").unwrap(), (false, "/chapter_3/".into()));
+    }
+    #[test]
+    fn body_pagination_reads_three_pages_with_duplicate_next_links() {
+        use std::{io::{Read, Write}, net::TcpListener};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let mut paths = Vec::new();
+            while paths.len() < 3 && std::time::Instant::now() < deadline {
+                let Ok((mut socket, _)) = listener.accept() else { std::thread::sleep(Duration::from_millis(10)); continue; };
+                socket.set_nonblocking(false).unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut bytes = [0; 4096];
+                let count = socket.read(&mut bytes).unwrap();
+                let text = String::from_utf8_lossy(&bytes[..count]);
+                paths.push(text.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_owned());
+                let page = paths.len();
+                let nav = if page < 3 { format!("<a href='/book/123/456_{}.html'>下一页</a>", page + 1) }
+                    else { "<a href='/book/123/457.html'>下一章</a>".into() };
+                let body = format!("{nav}<div id='nr1'><p>page-{page}</p></div>{nav}");
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+            }
+            paths
+        });
+        let source = serde_json::json!({"bookSourceUrl":origin,"ruleContent":{"content":"#missing@html","nextContentUrl":"text.下一页@href"}});
+        let chapter = Chapter { title:"test".into(), url:format!("{origin}/book/123/456.html"), ..Default::default() };
+        let result = content(&source, &chapter, None, &AtomicBool::new(false));
+        let paths = server.join().unwrap();
+        let text = result.unwrap();
+        for page in 1..=3 { assert!(text.contains(&format!("page-{page}"))); }
+        assert!(!text.contains("下一页") && !text.contains("下一章"));
+        assert_eq!(paths, ["/book/123/456.html", "/book/123/456_2.html", "/book/123/456_3.html"]);
+    }
+    #[test]
+    fn catalog_page_array_is_consumed_once_without_repeating_suffix() {
+        use std::{io::{Read, Write}, net::TcpListener};
+        if super::super::script::available().is_err() { return; }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}/wapbook-220807/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            let mut paths = Vec::new();
+            while paths.len() < 2 && std::time::Instant::now() < deadline {
+                let Ok((mut socket, _)) = listener.accept() else { std::thread::sleep(Duration::from_millis(10)); continue; };
+                socket.set_nonblocking(false).unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut bytes = [0; 4096];
+                let count = socket.read(&mut bytes).unwrap();
+                let text = String::from_utf8_lossy(&bytes[..count]);
+                paths.push(text.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_owned());
+                let body = format!("<ul class='chapter'><li><a href='/book/220807/{}.html'>章{}</a></li></ul>", paths.len(), paths.len());
+                write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body).unwrap();
+            }
+            paths
+        });
+        let source = serde_json::json!({"bookSourceUrl":base,"ruleToc":{"chapterList":".chapter a","chapterName":"text","chapterUrl":"href","nextTocUrl":"@js:[baseUrl.replace(/\\/$/, '') + '_2/']"}});
+        let book = Book { title:"test".into(), url:base.clone(), source:base, ..Default::default() };
+        let result = toc(&source, &book, &AtomicBool::new(false));
+        let paths = server.join().unwrap();
+        assert_eq!(result.unwrap().0.len(), 2);
+        assert_eq!(paths, ["/wapbook-220807/", "/wapbook-220807_2/"]);
+    }
+    #[test]
+    fn enumerated_catalog_prefetch_preserves_all_page_order() {
+        use std::{io::{Read, Write}, net::TcpListener};
+        if super::super::script::available().is_err() { return; }
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let base = format!("http://{}/series/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut received = Vec::new();
+            for size in [1, 3, 1] {
+                let end = std::time::Instant::now() + Duration::from_secs(8);
+                let mut group = Vec::new();
+                while group.len() < size && std::time::Instant::now() < end {
+                    let Ok((mut socket, _)) = listener.accept() else { std::thread::sleep(Duration::from_millis(5)); continue; };
+                    socket.set_nonblocking(false).unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                    let mut bytes = [0; 4096];
+                    let n = socket.read(&mut bytes).unwrap();
+                    let path = String::from_utf8_lossy(&bytes[..n]).lines().next().unwrap().split_whitespace().nth(1).unwrap().to_owned();
+                    let page = path.trim_end_matches('/').rsplit_once('_').map(|(_, n)| n.parse::<usize>().unwrap()).unwrap_or(1);
+                    received.push(page); group.push((page, socket));
+                }
+                assert_eq!(group.len(), size);
+                group.sort_by_key(|(page, _)| std::cmp::Reverse(*page));
+                for (page, mut socket) in group {
+                    let body = format!("<ul class='chapter'><a href='/{page}.html'>chapter-{page}</a></ul>");
+                    write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+                }
+            }
+            received.sort(); received
+        });
+        let source = serde_json::json!({"bookSourceUrl":base,"ruleToc":{"chapterList":".chapter a","chapterName":"text","chapterUrl":"href","nextTocUrl":"@js:[2,3,4,5].map(n=>baseUrl.replace(/\\/$/,'')+'_'+n+'/')"}});
+        let book = Book { title:"test".into(), url:base.clone(), source:base, ..Default::default() };
+        let result = toc(&source, &book, &AtomicBool::new(false));
+        let received = server.join().unwrap();
+        assert_eq!(received, [1,2,3,4,5]);
+        let (chapters, _) = result.unwrap();
+        assert_eq!(chapters.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), ["chapter-1","chapter-2","chapter-3","chapter-4","chapter-5"]);
+    }
+    #[test]
+    fn narrow_body_container_wins_over_navigation_wrapper() {
+        let node = Node::page(r#"<div id="content"><nav>导航 上一章 下一章</nav><div id="htmlContent"><p>正文段落</p></div></div>"#.into());
+        assert_eq!(node.text("#htmlContent@html||div#content@html").unwrap(), "正文段落");
+        let mut book = Book::default();
+        assert!(!fill_book_metadata(&mut book, r#"<meta name="author" content="示例作者">"#, "https://example.org/book/1"));
+        assert_eq!(book.author, "示例作者");
+    }
+    #[test]
+    #[ignore = "explicit live Heiyan diagnostic; requires network and executable build permission"]
+    fn live_heiyan_directory_flow() {
+        let fixture = std::fs::read_to_string("target/heiyan-catalog-recheck.html").unwrap();
+        let rows = Node::page(fixture.clone()).list("li[id^=chapter]").unwrap();
+        eprintln!("fixture_rows={} discovered_entry={:?}", rows.len(), auto_read::catalog_link("https://www.heiyan.com/chapter/139053", &fixture));
+        for accept in [None, Some("*/*")] {
+            let client = client().unwrap();
+            let mut request = client.get("https://www.heiyan.com/chapter/139053").header("User-Agent", DESKTOP_AGENT);
+            if let Some(value) = accept { request = request.header("Accept", value); }
+            let response = request.send().unwrap();
+            let final_url = response.url().to_string();
+            let text = response.text().unwrap();
+            eprintln!("direct accept={accept:?} url={final_url} rows={}", Node::page(text).list("li[id^=chapter]").unwrap().len());
+        }
+        let source = serde_json::json!({"bookSourceUrl":"https://www.heiyan.com", "ruleBookInfo":{"intro":"pre.note@text"},
+            "ruleToc":{"chapterList":"li[id^=chapter]","chapterName":"a@text","chapterUrl":r"a@href##\d+$##https://a.heiyan.com/ajax/chapter/content/$0##","isVip":".isvip@text"},
+            "ruleContent":{"content":"$.chapter.htmlContent"}});
+        let book = Book { title:"Diagnostic".into(), url:"https://www.heiyan.com/book/139053".into(), source:"https://www.heiyan.com".into(), ..Default::default() };
+        let cancel = AtomicBool::new(false);
+        let book = details(&source, book).unwrap();
+        eprintln!("detail={} fetched={} toc={}", book.url, book.fetched_url, book.toc_url);
+        let (chapters, _) = toc_progress(&source, &book, &cancel, |_| {}, &mut None).unwrap();
+        eprintln!("chapters={} first={}", chapters.len(), chapters[0].url);
+        assert!(!chapters.is_empty());
+        let body = content(&source, &chapters[0], chapters.get(1).map(|c| c.url.as_str()), &cancel).unwrap();
+        eprintln!("body_chars={}", body.chars().count());
+        assert!(!body.trim().is_empty());
+    }
+    #[test]
+    #[ignore = "explicit live public-page diagnostic; needs network permission"]
+    fn live_public_duplicate_navigation_and_body() {
+        let source = serde_json::json!({"bookSourceUrl":"http://wap.xuanyge.info", "ruleContent":{"content":"#missing@textNodes","nextContentUrl":"text.下 页@href||text.下一页@href"}});
+        let chapter = Chapter { title:"test".into(), url:"http://wap.xuanhuange.info/wapbook-203400-67563532/".into(), ..Default::default() };
+        let next = "http://wap.xuanhuange.info/wapbook-203400-67563533/";
+        let text = content(&source, &chapter, Some(next), &AtomicBool::new(false)).unwrap();
+        eprintln!("public_body_characters={}", text.chars().count());
+        assert!(text.chars().count() > 200);
+    }
+    #[test]
+    #[ignore = "explicit live 23-page performance comparison; requires executable and network permission"]
+    fn live_catalog_prefetch_comparison() {
+        let source = serde_json::json!({"bookSourceUrl":"http://wap.xuanyge.info", "ruleToc":{"chapterList":".chapter li a","chapterName":"text","chapterUrl":"href","nextTocUrl":r#"@js:if(result.match(/\/(\d+)页/)){var n=result.match(/\/(\d+)页/)[1];baseUrl=baseUrl.replace(/(.+)\//,'$1');var list=[];for(var i=2;i<=n;i++){list.push(baseUrl+"_"+i+"/");}list}"#}});
+        let book = Book { title:"Diagnostic".into(), url:"http://wap.xuanhuange.info/info-192737/".into(), toc_url:"http://wap.xuanhuange.info/wapbook-192737/".into(), source:"http://wap.xuanyge.info".into(), ..Default::default() };
+        let mut baseline = None;
+        for disabled in [true, false] {
+            catalog_prefetch::DISABLED.with(|value| value.set(disabled));
+            let timer = std::time::Instant::now();
+            let result = toc(&source, &book, &AtomicBool::new(false));
+            catalog_prefetch::DISABLED.with(|value| value.set(false));
+            let (chapters, _) = result.unwrap();
+            eprintln!("prefetch={} seconds={:.3} chapters={}", !disabled, timer.elapsed().as_secs_f64(), chapters.len());
+            let urls = chapters.iter().map(|chapter| chapter.url.clone()).collect::<Vec<_>>();
+            if let Some(expected) = &baseline { assert_eq!(expected, &urls); }
+            else { assert!(!urls.is_empty()); baseline = Some(urls); }
+        }
+    }
+    #[test]
+    fn preview_link_uses_explicit_start_not_latest_or_another_site() {
+        let base = "https://www.example.org/detail/7";
+        let doc = Html::parse_document(
+            r#"<a href="/last">最新章节</a><a href="//read.example.org/7/1"> 立即阅读 </a>"#,
+        );
+        assert_eq!(
+            start_reading(&doc, base).unwrap().url,
+            "https://read.example.org/7/1"
+        );
+        for html in [
+            r#"<a href="https://badexample.org/7">立即阅读</a>"#,
+            r#"<a href="/1">开始阅读</a><a href="/2">立即阅读</a>"#,
+        ] {
+            assert!(start_reading(&Html::parse_document(html), base).is_none());
+        }
+    }
+    #[test]
+    fn desktop_metadata_preserves_source_fields() {
+        let mut book = Book {
+            title: "原书名".into(),
+            ..Default::default()
+        };
+        let html = r#"<meta property="og:title" content="书名 - 站名"><meta name="og:novel:author" content="作者"><meta property="og:image" content="/cover.jpg">"#;
+        assert!(fill_book_metadata(
+            &mut book,
+            html,
+            "https://example.org/books/1"
+        ));
+        assert_eq!(book.title, "原书名");
+        assert_eq!(book.author, "作者");
+        assert_eq!(book.cover, "https://example.org/cover.jpg");
+    }
+    #[test]
     fn desktop_request_only_changes_public_mobile_host() {
         let client = client().unwrap();
-        let raw = "https://m.zongheng.com/book/123.html?q=m.site";
-        let target = "https://www.zongheng.com/book/123.html?q=m.site";
+        let raw = "https://m.example.org/book/123.html?q=m.site";
+        let target = "https://www.example.org/book/123.html?q=m.site";
         let get = client.get(raw).build().unwrap();
-        assert_eq!(desktop_url(&get).unwrap().as_str(), target);
+        let [www, bare, mobile] = page_hosts(&Value::Null, &get).unwrap();
+        assert_eq!(www.as_str(), target);
+        assert_eq!(bare.as_str(), "https://example.org/book/123.html?q=m.site");
+        assert_eq!(mobile.as_str(), raw);
+        assert_eq!(chapter_key(raw), chapter_key(bare.as_str()));
+        let source = serde_json::json!({"bookSourceUrl":"https://m.example.org"});
+        for url in [&www, &bare, &mobile] {
+            let request = client.get(url.clone()).build().unwrap();
+            assert_eq!(page_hosts(&source, &request), page_hosts(&source, &get));
+        }
         assert_eq!(get.url().as_str(), raw);
         assert_eq!(chapter_key(raw), chapter_key(target));
         assert_ne!(
             chapter_key(raw),
-            chapter_key("https://www.zongheng.com/book/124.html")
+            chapter_key("https://www.example.org/book/124.html")
         );
         for request in [
             client.post(raw),
+            client.get(raw).body("private"),
             client.get(target),
             client.get("https://am.example.org/"),
             client.get(raw).header("Cookie", "a=b"),
             client.get("https://m.example.org/?token=abc"),
         ] {
-            assert!(desktop_url(&request.build().unwrap()).is_none());
+            assert!(page_hosts(&Value::Null, &request.build().unwrap()).is_none());
+        }
+    }
+    #[test]
+    fn mobile_context_headers_allow_public_routes_but_do_not_leak_to_desktop() {
+        let client = client().unwrap();
+        let source = serde_json::json!({"bookSourceUrl":"http://m.example.org/"});
+        let raw = "http://m.example.org/144/144344/";
+        let request = client.get(raw).header("User-Agent", "mobile-custom")
+            .header("origin", "http://m.example.org/").header("referer", raw)
+            .header("sec-ch-ua-platform", "Android").header("x-requested-with", "cn.mujiankeji.mbrowser")
+            .build().unwrap();
+        let hosts = page_hosts(&source, &request).unwrap();
+        for target in &hosts[..2] {
+            let desktop = route_request(&request, target, true).unwrap();
+            assert!(desktop.headers().keys().all(|key| !route_context_header(key.as_str())));
+            assert_eq!(desktop.headers()["user-agent"], DESKTOP_AGENT);
+        }
+        let mobile = route_request(&request, &hosts[2], false).unwrap();
+        assert_eq!(mobile.headers()["user-agent"], "mobile-custom");
+        assert!(mobile.headers().contains_key("origin"));
+        for key in ["cookie", "authorization", "x-api-key", "x-signature"] {
+            let private = client.get(raw).header(key, "private").build().unwrap();
+            assert!(page_hosts(&source, &private).is_none());
         }
     }
     #[test]
@@ -2480,6 +3559,22 @@ mod tests {
         let node=Node::page(r#"<article class="panel"><h3>《灭世反派假装我娘亲》</h3><h3>内容简介</h3><h3>下载与说明</h3></article>"#.into());
         let names = node.text("article.panel h3@text##《|》").unwrap();
         assert_eq!(book_title(&names), "灭世反派假装我娘亲");
+    }
+    #[test]
+    fn matches_filters_page_links_before_indexing() {
+        let node = Node::page(r#"<a class="c_next" href="/chapter">下一章</a><a class="c_next" href="/page">下一<b>页</b></a>"#.into());
+        assert_eq!(node.url("a.c_next:matches(下一页)@href").unwrap(), "/page");
+        assert_eq!(
+            node.url("a.c_next:matches(^下一[页頁]$).0@href").unwrap(),
+            "/page"
+        );
+        let last = Node::page(r#"<a class="c_next" href="/chapter">下一章</a>"#.into());
+        assert!(
+            last.url("a.c_next:matches(下一页)@href")
+                .unwrap()
+                .is_empty()
+        );
+        assert!(node.url("a:matches([)@href").is_err());
     }
     #[test]
     fn contains_filters_css_before_indexing() {
@@ -2714,5 +3809,13 @@ mod tests {
             vec![("Rank".into(), "/rank/{{page}}".into())]
         );
         assert!(categories(&serde_json::json!({"exploreUrl":"@js:build()"})).is_err());
+    }
+    #[test]
+    fn homepage_is_first_without_duplicate_root_links() {
+        let source = serde_json::json!({"bookSourceUrl":"https://www.example.org/path?q=x"});
+        let entries = with_homepage(&source, vec![("Old home".into(), "/".into()), ("Rank".into(), "/rank".into())]);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].1, "auto:https://www.example.org/");
+        assert_eq!(entries[1].0, "Rank");
     }
 }

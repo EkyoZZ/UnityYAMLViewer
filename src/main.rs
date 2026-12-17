@@ -27,6 +27,8 @@ mod editing;
 mod animation_workspace;
 mod tvbox;
 mod reading;
+#[cfg(windows)]
+mod webview_host;
 mod kokoro;
 mod qwen_tts;
 mod speech_component;
@@ -72,6 +74,8 @@ mod preview_fonts;
 mod recent_files;
 mod remote_file;
 mod native_window;
+#[cfg(windows)]
+mod tray;
 mod timeline_edit;
 mod animation_curves;
 mod updater;
@@ -91,14 +95,15 @@ use script_properties::ScriptProperties;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-struct AppSettings { theme: String, language: String, undo_steps: usize, auto_check_updates: bool, auto_open_preview: bool, default_image_browse: bool, default_image_fit: bool, hierarchy_depth: String }
+struct AppSettings { close_to_tray: bool, theme: String, language: String, undo_steps: usize, auto_check_updates: bool, auto_open_preview: bool, default_image_browse: bool, default_image_fit: bool, hierarchy_depth: String }
 impl Default for AppSettings {
-    fn default() -> Self { Self { theme: "system".into(), language: "zh-CN".into(), undo_steps: editing::DEFAULT_UNDO_LIMIT, auto_check_updates: true, auto_open_preview: true, default_image_browse: true, default_image_fit: true, hierarchy_depth: "3".into() } }
+    fn default() -> Self { Self { close_to_tray: false, theme: "system".into(), language: "zh-CN".into(), undo_steps: editing::DEFAULT_UNDO_LIMIT, auto_check_updates: true, auto_open_preview: true, default_image_browse: true, default_image_fit: true, hierarchy_depth: "3".into() } }
 }
 impl AppSettings {
     fn load() -> Self {
         let mut settings = Self::default();
         if let Some(path) = last_open_dir_config_path() {
+            settings.close_to_tray=fs::read_to_string(path.with_file_name("close_to_tray.txt")).is_ok_and(|s|s.trim()=="true");
             if let Ok(value) = fs::read_to_string(path.with_file_name("hierarchy_depth.txt")) {
                 if matches!(value.trim(), "1" | "2" | "3" | "all") {settings.hierarchy_depth = value.trim().into();}
             }
@@ -129,6 +134,10 @@ impl AppSettings {
         settings
     }
     fn persist(&self) {
+        if let Some(path)=last_open_dir_config_path() {
+            if let Some(parent)=path.parent(){let _=fs::create_dir_all(parent);}
+            let _=fs::write(path.with_file_name("close_to_tray.txt"),self.close_to_tray.to_string());
+        }
         if let Some(path) = last_open_dir_config_path().map(|p| p.with_file_name("default_image_fit.txt")) {
             if let Some(parent) = path.parent() { let _ = fs::create_dir_all(parent); }
             let _ = fs::write(path, self.default_image_fit.to_string());
@@ -216,6 +225,10 @@ struct YamlTable {
 
 #[derive(Default)]
 struct ViewerApp {
+    #[cfg(windows)]
+    tray: tray::Tray,
+    #[cfg(windows)]
+    tray_exit_pending: bool,
     folder_preview_path: Option<PathBuf>,
     retired_folder_previews: Vec<PathBuf>,
     folder_preview_root: Option<PathBuf>,
@@ -317,6 +330,39 @@ struct ViewerTab {
 }
 
 impl ViewerApp {
+    #[cfg(windows)]
+    fn poll_tray(&mut self,ctx:&egui::Context,frame:&eframe::Frame) {
+        let attached=self.tray.sync(ctx,frame,self.settings.close_to_tray);
+        let actions=self.tray.actions();
+        if !attached || actions.contains(&tray::Action::Failed) {
+            self.settings.close_to_tray=false;
+            self.settings.persist();
+            self.tray.sync(ctx,frame,false);
+            self.status=localization::tr("系统托盘不可用，已关闭托盘设置。").into();
+            return;
+        }
+        if actions.contains(&tray::Action::Exit) {
+            // Wait for the restored UI pass so the normal save prompts can run.
+            self.tray_exit_pending=true;
+            ctx.request_repaint();
+            return;
+        }
+        if !self.tray.hidden() && actions.is_empty(){return;}
+        let floating=media_preview::floating::owners(ctx);
+        let mut target=None;
+        for path in self.path.iter().chain(floating.iter()) {
+            if let Some(controls)=self.assets.tray_controls(path) {
+                if target.is_none() || controls.playing {target=Some((path,controls));}
+                if controls.playing {break;}
+            }
+        }
+        self.tray.controls(target.map(|(_,controls)|controls));
+        if let Some((path,_))=target {
+            for action in actions {self.assets.tray_action(ctx,path,action);}
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(500));
+    }
+
     fn displayed_tab_title(&self, path: &std::path::Path) -> String {
         if let Some(title) = self.stream_titles.get(path) { return title.clone(); }
         if self.assets.has_network_source(path) {
@@ -1683,6 +1729,24 @@ impl ViewerApp {
 }
 
 impl eframe::App for ViewerApp {
+    fn logic(&mut self,ctx:&egui::Context,_frame:&mut eframe::Frame) {
+        media_preview::desktop_lyrics::recover_displays(ctx);
+        #[cfg(windows)]
+        self.poll_tray(ctx,_frame);
+        // Glow skips App::ui when the root and all its children are hidden.
+        // Visible child viewports already drive their own player in the UI pass.
+        if !ctx.input(|i|i.viewport().visible()==Some(false)
+            && i.raw.viewports.values().all(|v|v.visible()==Some(false))) {return;}
+        let mut paths=media_preview::floating::owners(ctx);
+        if let Some(path)=self.path.as_ref() && !paths.contains(path){paths.push(path.clone());}
+        for path in paths {
+            if self.assets.has_network_source(&path)||playlist::is_playlist(&path)||media_preview::is_media(&path) {
+                self.assets.background_audio(ctx,&path);
+                ctx.request_repaint_after(std::time::Duration::from_millis(500));
+            }
+        }
+    }
+
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         // Transparent tool viewports paint their own background and shadow.
         [0.0; 4]
@@ -1703,6 +1767,12 @@ impl eframe::App for ViewerApp {
         let frame_path=self.path.clone();
         let context = root_ui.ctx().clone();
         let ctx = &context;
+        #[cfg(windows)]
+        if std::mem::take(&mut self.tray_exit_pending) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            ctx.request_repaint();
+        }
+        self.assets.desktop_lyrics(ctx);
         self.window_layout.observe_window(ctx);
         let playback_tabs=self.tabs.iter().filter(|tab|self.assets.has_network_source(&tab.path)).map(|tab|tab.path.clone()).collect::<Vec<_>>();
         ctx.data_mut(|data|data.insert_temp(egui::Id::new("tvbox_open_playback_tabs"),playback_tabs));
@@ -1763,6 +1833,8 @@ impl eframe::App for ViewerApp {
         if let Some(inbox) = &mut self.command_inbox {
             let requests = inbox.receive();
             for request in requests {
+                #[cfg(windows)]
+                self.tray.restore();
                 self.accept_open_request(request,ctx);
                 ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -2868,7 +2940,7 @@ impl eframe::App for ViewerApp {
         }
 
         if self.show_settings {
-            crate::native_window::Window::new(crate::localization::tr("设置")).id(egui::Id::new("settings_window")).open(&mut self.show_settings).collapsible(false).resizable(false).default_width(348.0).min_width(348.0).max_width(348.0).default_height(560.0).show(ctx, |ui| {
+            crate::native_window::Window::new(crate::localization::tr("设置")).id(egui::Id::new("settings_window")).open(&mut self.show_settings).collapsible(false).resizable(false).default_width(348.0).min_width(348.0).max_width(348.0).default_height(if cfg!(windows){610.0}else{560.0}).show(ctx, |ui| {
                 egui::Grid::new("application_settings").num_columns(2).spacing(egui::vec2(12.0, 16.0)).show(ui, |ui| {
                     settings_label(ui, crate::localization::tr("关于"));
                     if settings_control(ui, |ui| ui.add_sized([208.0, 30.0], egui::Button::new(crate::localization::tr("关于 Unity YAML Viewer")).wrap())).inner.clicked() {
@@ -2915,6 +2987,18 @@ impl eframe::App for ViewerApp {
                     settings_control(ui, |ui| theme::hierarchy_depth_selector(ui, &mut self.settings.hierarchy_depth));
                     if previous_depth != self.settings.hierarchy_depth {self.settings.persist();}
                     ui.end_row();
+                    #[cfg(windows)]
+                    {
+                        settings_label(ui,localization::tr("系统托盘"));
+                        settings_group(ui,"tray_settings_group",|ui|{
+                            ui.set_width(208.0);
+                            if theme::toggle_switch(ui,localization::tr("关闭时最小化到系统托盘"),&mut self.settings.close_to_tray).changed(){
+                                self.settings.persist();
+                                ctx.request_repaint_of(egui::ViewportId::ROOT);
+                            }
+                        });
+                        ui.end_row();
+                    }
                     settings_label(ui, localization::tr("Unity 资产预览"));
                     settings_group(ui, "preview_toggle_settings_group", |ui| {
                         ui.set_width(208.0);

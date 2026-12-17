@@ -280,6 +280,9 @@ fn read(path: &Path) -> Result<(Document, Vec<u8>), String> {
     Ok((doc, bytes))
 }
 fn save(path: &Path, doc: &Document, expected: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    save_inner(path, doc, expected).map_err(|e| format!("{e}\nsave_project: {}", path.display()))
+}
+fn save_inner(path: &Path, doc: &Document, expected: Option<&[u8]>) -> Result<Vec<u8>, String> {
     if let Some(expected) = expected {
         if fs::read(path).map_err(|e| e.to_string())? != expected {
             return Err("工程已被其他程序修改，请重载后再操作".into());
@@ -865,9 +868,6 @@ struct Project {
     phase_started: Option<std::time::Instant>,
     started: bool,
     editing: bool,
-    title_editing: bool,
-    title_focus: bool,
-    title_input: String,
     services:HashMap<String,ServiceLease>,
     all_sites:Vec<Site>,
     subscription_status:HashMap<String,String>,
@@ -952,9 +952,6 @@ impl Project {
             phase_started: None,
             started: false,
             editing: false,
-            title_editing: false,
-            title_focus: false,
-            title_input: String::new(),
             refresh_attempts:HashMap::new(),
             services:HashMap::new(),all_sites:Vec::new(),subscription_status:HashMap::new(),settings_reload:None,settings_filter:String::new(),recommendation_reload:false,
             duplicates: Default::default(),
@@ -1750,61 +1747,7 @@ impl Project {
         }
         let busy = self.pending.is_some() && !self.refreshing_cache;
         ui.horizontal_wrapped(|ui| {
-            if self.title_editing {
-                let input = ui.add(
-                    egui::TextEdit::singleline(&mut self.title_input)
-                        .font(egui::TextStyle::Heading)
-                        .desired_width(180.0)
-                        .id_salt("tvbox_project_title"),
-                );
-                let focusing = std::mem::take(&mut self.title_focus);
-                if focusing {
-                    input.request_focus();
-                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), input.id) {
-                        state
-                            .cursor
-                            .set_char_range(Some(egui::text::CCursorRange::two(
-                                egui::text::CCursor::new(0),
-                                egui::text::CCursor::new(self.title_input.chars().count()),
-                            )));
-                        state.store(ui.ctx(), input.id);
-                    }
-                }
-                let finished = !focusing
-                    && (input.lost_focus()
-                        || (input.has_focus()
-                            && ui.input(|i| {
-                                i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)
-                            })));
-                if input.changed() || finished {
-                    let title = if self.title_input.trim().is_empty() {
-                        "TvBox"
-                    } else {
-                        self.title_input.trim()
-                    };
-                    if self.doc.title != title {
-                        self.doc.title = title.to_owned();
-                        self.persist(path);
-                    }
-                }
-                if finished {
-                    self.title_editing = false;
-                    input.surrender_focus();
-                }
-            } else if ui
-                .add(
-                    egui::Label::new(egui::RichText::new(&self.doc.title).heading())
-                        .sense(egui::Sense::click()),
-                )
-                .on_hover_cursor(egui::CursorIcon::Text)
-                .on_hover_text(tr("点击编辑工程标题"))
-                .clicked()
-            {
-                self.title_input = self.doc.title.clone();
-                self.title_editing = true;
-                self.title_focus = true;
-                ui.ctx().request_repaint();
-            }
+            crate::icons::toolbar_symbol(ui, Some("📺"), crate::icons::Icon::Television);
             ui.add_enabled_ui(!busy, |ui| {
                 for (index,label) in [(0,"影视"),(5,"搜索"),(1,"过刻"),(3,"设置"),(4,"站点管理")] {
                     let selected=if index==1{matches!(self.section,1|2)}else{self.section==index};

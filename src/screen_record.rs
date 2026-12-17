@@ -3,6 +3,12 @@ mod camera;
 mod countdown;
 mod diagnostics;
 mod displays;
+pub(crate) fn desktop_work_areas() -> Vec<egui::Rect> {
+    displays::list().into_iter().map(|d|egui::Rect::from_min_size(
+        egui::pos2(d.work.x as f32,d.work.y as f32),
+        egui::vec2(d.work.width as f32,d.work.height as f32),
+    )).collect()
+}
 mod history;
 mod outline;
 mod pcm_stream;

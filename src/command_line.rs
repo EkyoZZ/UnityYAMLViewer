@@ -161,7 +161,8 @@ impl Inbox {
                                 // independently of a busy/minimized GUI frame.
                                 if fs::remove_file(&path).is_err(){acknowledged.insert(path.clone());}
                                 if let Some(ctx)=worker_wake.lock().unwrap().as_ref(){
-                                    ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Minimized(false));
+                                    ctx.send_viewport_cmd_to(eframe::egui::ViewportId::ROOT,eframe::egui::ViewportCommand::Visible(true));
+                                    ctx.send_viewport_cmd_to(eframe::egui::ViewportId::ROOT,eframe::egui::ViewportCommand::Minimized(false));
                                     ctx.request_repaint();
                                 }
                             },

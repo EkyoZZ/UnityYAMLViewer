@@ -608,6 +608,56 @@ impl Assets {
         for (path,tab) in &mut self.media {if preserve!=Some(path.as_path())&&!self.floating_media.contains(path){tab.suspend_tab();}}
     }
     pub fn stop_all_media(&mut self) {self.floating_media.clear();for player in self.media.values_mut(){player.deactivate();}self.playlists.stop_all();}
+    pub(crate) fn desktop_lyrics(&mut self,ctx:&egui::Context) {
+        use crate::media_preview::desktop_lyrics as bar;
+        let Some(key)=bar::owner(ctx) else{return;};
+        let title=self.playlists.playback_title(&key)
+            .or_else(||self.network_sources.get(&key).map(|tab|{
+                let title=&tab.source.title;
+                if tab.tvbox_player.is_some(){title.split_once(" · ").map_or(title.as_str(),|(_,track)|track).to_owned()}else{title.clone()}
+            }))
+            .filter(|s|!s.trim().is_empty())
+            .unwrap_or_else(||key.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+        let mut transport=bar::Transport::default();
+        #[cfg(windows)]
+        if bar::settings_open(ctx){
+            transport.controls=self.tray_controls(&key);
+            transport.path=self.playlists.lyric_track_path(&key)
+                .or_else(||self.network_sources.get(&key)?.active.as_ref().map(|(path,_)|path.as_path()))
+                .unwrap_or(&key).to_owned();
+            transport.tracks=self.playlists.lyric_tracks(&key).or_else(||{
+                let player=self.network_sources.get(&key)?.tvbox_player.as_ref()?;
+                let tracks=player.lock().unwrap_or_else(|e|e.into_inner()).lyric_tracks();
+                transport.controls=Some(crate::tray::Controls {
+                    playing:transport.controls.is_some_and(|c|c.playing),
+                    previous:tracks.current>0,
+                    next:tracks.current+1<tracks.items.len(),
+                });
+                Some(tracks)
+            });
+        }
+        let preview=if crate::playlist::is_playlist(&key){self.playlists.lyric_preview(&key)}else{self.media.get_mut(&key)};
+        if let Some(p)=preview {
+            if p.has_video(){bar::close(ctx);}else{bar::show(ctx,Some(p),&title,&mut transport);}
+        } else if self.playlists.contains(&key)||self.network_sources.contains_key(&key){
+            bar::show(ctx,None,&title,&mut transport);
+        }else{bar::close(ctx);}
+        #[cfg(windows)]
+        if let Some(action)=transport.action {
+            if let Some(player)=self.network_sources.get(&key).and_then(|tab|tab.tvbox_player.clone()){
+                let path=self.network_sources.get(&key).and_then(|tab|tab.active.as_ref()).map(|(p,_)|p.clone()).unwrap_or_else(||key.clone());
+                player.lock().unwrap_or_else(|e|e.into_inner()).lyric_action(ctx,action,self.media.get_mut(&key),&path);
+            }else{self.tray_action(ctx,&key,action);}
+        }
+        if let Some(tracks)=transport.tracks.filter(|s|s.mode_changed || s.pick.is_some()){
+            if crate::playlist::is_playlist(&key){
+                self.playlists.apply_lyric_tracks(&key,tracks);
+            }else if let Some(player)=self.network_sources.get(&key).and_then(|tab|tab.tvbox_player.as_ref()){
+                player.lock().unwrap_or_else(|e|e.into_inner()).apply_lyric_tracks(ctx,tracks);
+            }
+            ctx.request_repaint();
+        }
+    }
     pub fn show_floating_media(&mut self,ctx:&egui::Context) {
         for player in self.media.values_mut(){player.expire_inactive(ctx);}
         self.playlists.expire_inactive(ctx);
@@ -740,15 +790,46 @@ impl Assets {
 
     pub fn show_network(&mut self, ui: &mut egui::Ui, key: &Path, fullscreen: bool) {
         if crate::media_preview::floating::tab_placeholder(ui,key){return;}
+        self.update_network(&ui.ctx().clone(),Some(ui),key,fullscreen);
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn tray_controls(&self,key:&Path)->Option<crate::tray::Controls> {
+        if crate::playlist::is_playlist(key){return self.playlists.tray_controls(key);}
+        let preview=self.media.get(key)?;
+        let list=self.network_sources.get(key).and_then(|tab|tab.tvbox_player.as_ref())
+            .is_some_and(|p|p.lock().unwrap_or_else(|e|e.into_inner()).has_song_list());
+        preview.tray_controls(list)
+    }
+    #[cfg(windows)]
+    pub(crate) fn tray_action(&mut self,ctx:&egui::Context,key:&Path,action:crate::tray::Action) {
+        if crate::playlist::is_playlist(key){self.playlists.tray_action(ctx,key,action);return;}
+        let path=self.network_sources.get(key).and_then(|tab|tab.active.as_ref())
+            .map_or(key,|(path,_)|path.as_path());
+        if let Some(preview)=self.media.get_mut(key){preview.tray_action(ctx,path,action);}
+    }
+    pub(crate) fn background_audio(&mut self,ctx:&egui::Context,key:&Path) {
+        if self.has_network_source(key) {
+            if self.media.get(key).is_some_and(|p|!p.has_video()) {
+                self.update_network(ctx,None,key,false);
+            }
+        } else if crate::playlist::is_playlist(key) {
+            self.playlists.background_audio(ctx,key);
+        } else if let Some(preview)=self.media.get_mut(key).filter(|p|p.is_audio_presentation()) {
+            preview.background_audio(ctx,key);
+        }
+    }
+
+    fn update_network(&mut self,ctx:&egui::Context,mut ui:Option<&mut egui::Ui>,key:&Path,fullscreen:bool) {
         use crate::localization::tr;
         let Some(tab) = self.network_sources.get_mut(key) else { return; };
         if let Some(player)=&tab.tvbox_player{
             let mut player=player.lock().unwrap_or_else(|e|e.into_inner());
-            self.tvbox.sync_player_site(ui.ctx(), &mut player);
+            self.tvbox.sync_player_site(ctx, &mut player);
             // Keep the active timeline until release so the user's final seek wins over a ready retry.
             if !self.media.get(key).is_some_and(|preview|preview.episode_scrubbing())
-                && let Some((source,resume))=player.poll(ui.ctx()) {
-                ui.ctx().data_mut(|d|{let id=egui::Id::new("tvbox_episode_titles");let mut titles=d.remove_temp::<Vec<(PathBuf,String)>>(id).unwrap_or_default();titles.push((key.to_owned(),source.title.clone()));d.insert_temp(id,titles);});
+                && let Some((source,resume))=player.poll(ctx) {
+                ctx.data_mut(|d|{let id=egui::Id::new("tvbox_episode_titles");let mut titles=d.remove_temp::<Vec<(PathBuf,String)>>(id).unwrap_or_default();titles.push((key.to_owned(),source.title.clone()));d.insert_temp(id,titles);});
                 if let Some((position,playing))=resume {
                     if let Some(preview)=self.media.get_mut(key){preview.prepare_network_resume(position,playing);}
                 }
@@ -762,7 +843,9 @@ impl Assets {
                     let preview=crate::media_preview::Preview::for_unresolved_episode(self.media.get(key));self.media.insert(key.to_owned(),preview);
                 }
                 let preview=self.media.get_mut(key).unwrap();
-                player.lock().unwrap_or_else(|e|e.into_inner()).render(ui,preview,key,fullscreen);
+                let mut player=player.lock().unwrap_or_else(|e|e.into_inner());
+                if let Some(ui)=ui {player.render(ui,preview,key,fullscreen);}
+                else {player.background_audio(ctx,preview,key);}
             }
             return;
         }
@@ -780,7 +863,7 @@ impl Assets {
         }
         let video_choices = source.video.len() > 1;
         let audio_choices = source.video[source.selected_video].separate_audio && source.audio.len() > 1;
-        if !fullscreen && (video_choices || audio_choices) {
+        if !fullscreen && (video_choices || audio_choices) && let Some(ui)=ui.as_deref_mut() {
             ui.horizontal_wrapped(|ui| {
                 if video_choices {
                     egui::ComboBox::from_id_salt(("network_video", key)).selected_text(&source.video[source.selected_video].label)
@@ -820,7 +903,7 @@ impl Assets {
             self.media.remove(key);
             tab.active = None;
             tab.active_selection = None;
-            ui.label(tr("此格式无法在线播放，可在视频提取窗口下载后播放。"));
+            if let Some(ui)=ui {ui.label(tr("此格式无法在线播放，可在视频提取窗口下载后播放。"));}
             return;
         };
         let discover = source.is_direct_default();
@@ -843,8 +926,14 @@ impl Assets {
         }
         tab.active_selection = Some(job_key.1.clone());
         let preview = self.media.get_mut(key).unwrap();
-        if fully_cached && path.with_extension("lrc").is_file(){preview.set_cached_lyrics(&path,ui.ctx());}
-        else{preview.set_lyrics(source.lyrics.as_deref(),ui.ctx());}
+        if fully_cached && path.with_extension("lrc").is_file(){preview.set_cached_lyrics(&path,ctx);}
+        else{preview.set_lyrics(source.lyrics.as_deref(),ctx);}
+        let Some(ui)=ui else {
+            if let Some(player)=&tab.tvbox_player {
+                player.lock().unwrap_or_else(|e|e.into_inner()).background_audio(ctx,preview,&path);
+            } else {preview.background_audio(ctx,&path);}
+            return;
+        };
         crate::media_preview::floating::set_source(ui.ctx(),key);
         if preview.has_media_info() || preview.playlist_failed() { tab.promoting_cache = false; }
         if !fullscreen {

@@ -411,6 +411,14 @@ fn music_style(ui: &mut egui::Ui) {
     ui.visuals_mut().override_text_color = Some(egui::Color32::WHITE);
 }
 
+pub(super) fn menu_icon(ui: &egui::Ui, r: egui::Rect, icon_color: egui::Color32) {
+    for y in [r.center().y - 4.0, r.center().y, r.center().y + 4.0] {
+        ui.painter().line_segment(
+            [egui::pos2(r.left(), y), egui::pos2(r.right(), y)],
+            egui::Stroke::new(1.5_f32, icon_color),
+        );
+    }
+}
 fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool,audio:bool) -> bool {
     let icon_color=egui::Color32::WHITE;
     let passthrough=settings(ctx).passthrough_active();
@@ -457,9 +465,7 @@ fn title_bar(ctx: &egui::Context, bounds: egui::Rect, title: &str, visible: bool
             if audio && ctx.data(|data|data.get_temp::<bool>(scoped("floating_audio_loading"))).unwrap_or(false) {
                 loading_ring(ui,menu_rect);
             }
-            for y in [r.center().y-4.0,r.center().y,r.center().y+4.0] {
-                ui.painter().line_segment([egui::pos2(r.left(),y),egui::pos2(r.right(),y)],egui::Stroke::new(1.5_f32,icon_color));
-            }
+            menu_icon(ui,r,icon_color);
             if menu.clicked(){egui::Popup::toggle_id(ui.ctx(), popup);set_capture(ctx,false);}
             ctx.data_mut(|data|{data.remove::<egui::Rect>(scoped("floating_media_settings_rect"));});
             settings_popup(ui,popup,&menu,audio,|ui|{
@@ -756,7 +762,7 @@ fn update_mouse_passthrough(ctx:&egui::Context,bounds:egui::Rect,title:&str,audi
 }
 
 #[cfg(windows)]
-fn native_cursor(ctx:&egui::Context)->Option<egui::Pos2>{
+pub(super) fn native_cursor(ctx:&egui::Context)->Option<egui::Pos2>{
     #[repr(C)] struct Point{x:i32,y:i32}
     #[link(name="user32")] unsafe extern "system" {fn GetCursorPos(point:*mut Point)->i32;}
     let mut point=Point{x:0,y:0};
@@ -865,7 +871,7 @@ fn blur_tint(color:egui::Color32,opacity:f32)->[u8;4]{
     [color.r(),color.g(),color.b(),((opacity*2.55).round() as u8).max(1)]
 }
 
-fn resize_edges(ctx: &egui::Context, r: egui::Rect) {
+pub(super) fn resize_edges(ctx: &egui::Context, r: egui::Rect) {
     use egui::ResizeDirection::*;
     let e = 6.0;
     let c = 12.0;
@@ -924,7 +930,7 @@ fn resize_edges(ctx: &egui::Context, r: egui::Rect) {
         ),
     ];
     for (index, (direction, rect, cursor)) in regions.into_iter().enumerate() {
-        egui::Area::new(egui::Id::new(("floating_media_resize", viewport(), index)))
+        egui::Area::new(egui::Id::new(("floating_media_resize", ctx.viewport_id(), index)))
             .order(egui::Order::Tooltip)
             .fixed_pos(rect.min)
             .default_size(rect.size())
