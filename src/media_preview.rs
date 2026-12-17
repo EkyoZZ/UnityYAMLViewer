@@ -4096,7 +4096,8 @@ mod tests {
         assert!(!preview.take_playlist_next());
         assert!(!preview.take_playlist_previous());
         preview.network_refresh_pending=true;
-        assert!(preview.tray_controls(true).is_none());
+        let reconnecting=preview.tray_controls(true).unwrap();
+        assert!(reconnecting.previous && reconnecting.next);
     }
 
     #[test]

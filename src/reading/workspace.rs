@@ -4285,10 +4285,13 @@ mod pagination_tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let selected = format!("http://{}/selected", listener.local_addr().unwrap());
         listener.set_nonblocking(true).unwrap();
+        let server_stop = Arc::new(AtomicBool::new(false));
+        let stop = server_stop.clone();
         let server = std::thread::spawn(move || {
             use std::io::{BufRead, BufReader, Write};
             let deadline = Instant::now() + Duration::from_secs(5);
-            while Instant::now() < deadline {
+            let mut requested_rank = false;
+            while !stop.load(Ordering::Relaxed) && Instant::now() < deadline {
                 let Ok((mut stream, _)) = listener.accept() else {
                     std::thread::sleep(Duration::from_millis(5));
                     continue;
@@ -4306,17 +4309,21 @@ mod pagination_tests {
                         break;
                     }
                 }
-                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html></html>");
+                let body = if request.starts_with("GET /rank ") {
+                    r#"{"books":[{"title":"Test Book","url":"/book/1"}]}"#
+                } else { "<html></html>" };
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n{body}");
                 if request.starts_with("GET /rank ") {
-                    return;
+                    requested_rank = true;
                 }
             }
-            panic!("saved category was not requested");
+            assert!(requested_rank, "saved category was not requested");
         });
         let source = serde_json::json!({
             "bookSourceName": "Test",
             "bookSourceUrl": selected,
-            "exploreUrl": "Latest::/new\nRanks::/rank"
+            "exploreUrl": "Latest::/new\nRanks::/rank",
+            "ruleExplore": {"bookList":"$.books[*]", "name":"$.title", "bookUrl":"$.url"}
         });
         saved.enable_sources(true);
         saved.open_source(&source, &ctx);
@@ -4359,6 +4366,7 @@ mod pagination_tests {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+        server_stop.store(true, Ordering::Relaxed);
         server.join().unwrap();
         assert_eq!(workspace.source, selected);
         assert_eq!(workspace.category, 2);

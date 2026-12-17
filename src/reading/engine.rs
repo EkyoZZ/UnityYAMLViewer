@@ -3814,8 +3814,11 @@ mod tests {
     fn homepage_is_first_without_duplicate_root_links() {
         let source = serde_json::json!({"bookSourceUrl":"https://www.example.org/path?q=x"});
         let entries = with_homepage(&source, vec![("Old home".into(), "/".into()), ("Rank".into(), "/rank".into())]);
-        assert_eq!(entries.len(), 2);
-        assert_eq!(entries[0].1, "auto:https://www.example.org/");
-        assert_eq!(entries[1].0, "Rank");
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].1, "auto:https://www.example.org/path?q=x");
+        assert_eq!(entries[1].0, "Old home");
+        assert_eq!(entries[2].0, "Rank");
+        let entries = with_homepage(&source, entries);
+        assert_eq!(entries.len(), 3, "configured homepage must not be duplicated");
     }
 }
