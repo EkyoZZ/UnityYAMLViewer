@@ -561,7 +561,7 @@ impl Session {
         let measured=(ui.cursor().top()-footer_top+3.0).max(24.0);
         if (measured-bottom).abs()>1.0 {ui.ctx().data_mut(|data|data.insert_temp(footer_id,measured));ui.ctx().request_repaint();}
     }
-    pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,fullscreen:bool){
+    pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,fullscreen:bool,keep:&mut bool){
         crate::media_preview::floating::set_source(ui.ctx(),path);
         self.refresh_tv();
         self.ctx=Some(ui.ctx().clone());
@@ -597,7 +597,7 @@ impl Session {
         let sources=if self.television(){self.tv.entry_channel.get(&self.current).map(|channel|{let channel=&self.tv.channels[*channel];let selected=channel.sources.iter().copied().find(|index|self.entries[*index].path==self.entries[self.current].path).unwrap_or(channel.sources[0]);(selected,channel.sources.iter().map(|index|(*index,self.entries[*index].path.to_string_lossy().into_owned())).collect())})}else{None};
         let previous=if self.television(){self.tv.entry_channel.get(&self.current).is_some_and(|channel|*channel>0)}else{self.current>0};
         if let Some(preview)=&mut preview { preview.set_playlist_previous_available(previous);preview.set_playlist_sources(sources); }
-        if !fullscreen{ui.horizontal_wrapped(|ui|{if network_path(&media_path){ui.heading(&self.entries[self.current].title);}else{crate::asset_viewer::file_context_menu(&ui.heading(media_path.file_name().unwrap_or_default().to_string_lossy()),&media_path);}if let Some(p)=&mut preview{if let Some(bytes)=p.file_size(){ui.small(if bytes<1048576{format!("({:.1} KiB)",bytes as f64/1024.0)}else{format!("({:.2} MiB)",bytes as f64/1048576.0)});}p.header_controls(ui,&media_path);}if preview.as_ref().filter(|p|p.playlist_duration().is_some()).map_or(audio(&media_path),|p|!p.has_video()){ui.label(tr(["顺序播放","随机播放","单曲循环"][self.state.mode as usize]));}if !network_path(&media_path){if let Some(p)=&mut preview{p.trim_entry_button(ui,&media_path);}}});}
+        if !fullscreen{ui.horizontal_wrapped(|ui|{if network_path(&media_path){ui.heading(&self.entries[self.current].title);}else{crate::asset_viewer::file_context_menu(&ui.heading(media_path.file_name().unwrap_or_default().to_string_lossy()),&media_path);}if let Some(p)=&mut preview{if let Some(bytes)=p.file_size(){ui.small(if bytes<1048576{format!("({:.1} KiB)",bytes as f64/1024.0)}else{format!("({:.2} MiB)",bytes as f64/1048576.0)});}p.header_controls(ui,&media_path);p.keep_music_switch(ui,keep);}if preview.as_ref().filter(|p|p.playlist_duration().is_some()).map_or(audio(&media_path),|p|!p.has_video()){ui.label(tr(["顺序播放","随机播放","单曲循环"][self.state.mode as usize]));}if !network_path(&media_path){if let Some(p)=&mut preview{p.trim_entry_button(ui,&media_path);}}});}
         let max_height=(bounds.height()-136.0).max(1.0);
         let min_height=240.0_f32.min(max_height);
         let ratio=if self.state.height_ratio.is_finite(){self.state.height_ratio}else{0.5};
@@ -742,7 +742,7 @@ impl Creator {
         }
         if let Some(e)=&self.error{ui.colored_label(ui.visuals().warn_fg_color,e);}
     }
-    pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,preview:&mut Preview){
+    pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,preview:&mut Preview,keep:&mut bool){
         let bounds=ui.available_rect_before_wrap();
         let video=preview.has_video();
         let mut toggle=false;
@@ -753,6 +753,7 @@ impl Creator {
                     else { format!("({:.2} MiB)", bytes as f64 / 1048576.0) });
             }
             preview.header_controls(ui, path);
+            preview.keep_music_switch(ui,keep);
             if !video {
                 preview.trim_entry_button(ui, path);
                 if ui.button(tr("播放列表")).clicked() { self.toggle_panel(ui.ctx()); }
@@ -820,6 +821,9 @@ impl Lists {
         }
         ctx.request_repaint();
     }
+    pub(crate) fn current_preview(&self,path:&Path)->Option<&Preview>{
+        self.sessions.get(path)?.preview.as_ref()
+    }
     pub(crate) fn background_audio(&mut self,ctx:&egui::Context,path:&Path) {
         let Some(session)=self.sessions.get_mut(path) else{return;};
         let Some(preview)=session.preview.as_mut().filter(|p|!p.has_video()) else{return;};
@@ -830,12 +834,12 @@ impl Lists {
         }
     }
 
-    pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,fullscreen:bool){
+    pub fn show(&mut self,ui:&mut egui::Ui,path:&Path,fullscreen:bool,keep:&mut bool){
         if !self.sessions.contains_key(path)&&!self.errors.contains_key(path){match Session::open(path){Ok(s)=>{self.sessions.insert(path.to_owned(),s);},Err(e)=>{self.errors.insert(path.to_owned(),e);}}}
-        if let Some(s)=self.sessions.get_mut(path){s.show(ui,path,fullscreen);}else if let Some(e)=self.errors.get(path){ui.colored_label(ui.visuals().warn_fg_color,e);if ui.button(tr("重试")).clicked(){self.errors.remove(path);}}
+        if let Some(s)=self.sessions.get_mut(path){s.show(ui,path,fullscreen,keep);}else if let Some(e)=self.errors.get(path){ui.colored_label(ui.visuals().warn_fg_color,e);if ui.button(tr("重试")).clicked(){self.errors.remove(path);}}
     }
-    pub fn show_creator(&mut self,ui:&mut egui::Ui,path:&Path,preview:&mut Preview){
-        let protected=self.dirty_paths();let creator=self.creators.entry(path.to_owned()).or_insert_with(||Creator::new(path));creator.protected=protected;creator.show(ui,path,preview);
+    pub fn show_creator(&mut self,ui:&mut egui::Ui,path:&Path,preview:&mut Preview,keep:&mut bool){
+        let protected=self.dirty_paths();let creator=self.creators.entry(path.to_owned()).or_insert_with(||Creator::new(path));creator.protected=protected;creator.show(ui,path,preview,keep);
     }
     pub fn pause_except(&mut self,except:&[PathBuf]){for(path,s)in &mut self.sessions{if !except.contains(path){if let Some(p)=&mut s.preview{p.suspend_tab();}s.save(path);}}}
     pub fn expire_inactive(&mut self,ctx:&egui::Context){for session in self.sessions.values_mut(){if let Some(player)=&mut session.preview{player.expire_inactive(ctx);}}}
@@ -869,7 +873,7 @@ impl Lists {
         let session=self.sessions.get(path)?;
         Some(&session.entries.get(session.current)?.path)
     }
-    pub(crate) fn lyric_preview(&mut self,path:&Path)->Option<&mut crate::media_preview::Preview>{
+    pub(crate) fn current_preview_mut(&mut self,path:&Path)->Option<&mut crate::media_preview::Preview>{
         self.sessions.get_mut(path)?.preview.as_mut()
     }
     pub fn playback_title(&self,path:&Path)->Option<String>{
@@ -906,7 +910,7 @@ mod tests {
         let _pending=session.preview.as_mut().unwrap().test_probe_pending();
         let render=|session:&mut Session,time:f64|{
             crate::egui_compat::run_headless(&ctx, egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(900.0,600.0))),time:Some(time),..Default::default()},|ctx|{
-                crate::egui_compat::CentralPanel::default().show(ctx,|ui|session.show(ui,&path,false));
+                crate::egui_compat::CentralPanel::default().show(ctx,|ui|session.show(ui,&path,false,&mut false));
             })
         };
         let _=render(&mut session,0.0);

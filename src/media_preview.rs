@@ -1594,6 +1594,12 @@ impl Preview {
     pub(crate) fn network_variants(&self) -> Option<&(Vec<NetworkFormat>,Vec<NetworkFormat>)> {
         self.info.as_ref().map(|info| &info.variants)
     }
+    pub(crate) fn keep_music_switch(&self,ui:&mut egui::Ui,keep:&mut bool) {
+        if self.has_video() { *keep=false; }
+        else if self.is_audio_presentation() && !floating::is_window(ui.ctx()) {
+            crate::theme::small_toggle_switch(ui,crate::localization::tr("保持运行"),keep);
+        }
+    }
     pub fn header_controls(&mut self,ui:&mut egui::Ui,path:&Path) {
         if !self.info.as_ref().is_some_and(|info|info.video.is_some()){return;}
         if let Some(metadata)=self.info.as_ref().and_then(|info|info.gif) {self.gif_loop.controls(ui,metadata);}

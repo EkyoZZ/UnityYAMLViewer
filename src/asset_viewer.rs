@@ -131,6 +131,25 @@ fn load_preview_pixels(path: &Path) -> Result<image::RgbaImage, String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn kept_music_survives_tab_switch_and_transfers_between_tabs(){
+        let mut assets=Assets::default();
+        let a=PathBuf::from("a.mp3");
+        let b=PathBuf::from("b.mp3");
+        assert!(assets.kept_music().is_none());
+        for path in [&a,&b]{
+            assets.media.insert(path.clone(),crate::media_preview::Preview::for_network(None,false,None));
+            assets.set_keep_music(path,true);
+            assets.pause_media();
+            assert!(assets.media[path].playback_starting());
+        }
+        assert!(!assets.media[&a].playback_starting());
+        assets.set_keep_music(&a,false);
+        assert_eq!(assets.kept_music(),Some(&b));
+        assets.forget(&b);
+        assert!(assets.kept_music().is_none());
+        assert!(!assets.media.contains_key(&b));
+    }
+    #[test]
     fn tab_switch_keeps_every_detached_player_running(){
         let mut assets=super::Assets::default();
         let a=std::path::PathBuf::from("a.mp4");let b=std::path::PathBuf::from("b.mp4");let c=std::path::PathBuf::from("c.mp4");
@@ -421,6 +440,7 @@ pub struct Assets {
     reading: crate::reading::Projects,
     material_graphs: HashMap<PathBuf, crate::material_graph::Preview>,
     media: HashMap<PathBuf, crate::media_preview::Preview>,
+    kept_music: Option<PathBuf>,
     floating_media: Vec<PathBuf>,
     network_sources: HashMap<PathBuf, NetworkTab>,
     network_downloads: HashMap<(PathBuf, String), crate::remote_file::Download>,
@@ -590,7 +610,10 @@ impl Assets {
     pub fn show_media_fullscreen(&mut self,ui:&mut egui::Ui,path:&Path) {
         crate::media_preview::floating::set_source(ui.ctx(),path);
         if self.has_network_source(path) { self.show_network(ui, path, true); return; }
-        if crate::playlist::is_playlist(path){self.playlists.show(ui,path,true);return;}
+        if crate::playlist::is_playlist(path){let mut keep=self.kept_music.as_deref()==Some(path);
+            self.playlists.show(ui,path,true,&mut keep);
+            self.set_keep_music(path,keep);
+            return;}
         if let Some(preview)=self.media.get_mut(path){preview.show(ui,path);}
     }
     pub fn invalidate_playlist(&mut self,path:&Path){self.playlists.invalidate(path);}
@@ -601,11 +624,47 @@ impl Assets {
     pub fn update_rtf_editor_theme(&self, ctx: &egui::Context) { self.rtf.update_editor_theme(ctx); }
     pub fn resolve_playlist_dirty(&mut self,path:&Path,save:bool)->bool{self.playlists.resolve_dirty(path,save)}
     pub fn playlist_in_use(&self)->Vec<PathBuf>{self.playlists.in_use()}
+    pub(crate) fn kept_music(&self)->Option<&PathBuf>{self.kept_music.as_ref()}
+
+    fn music_preview(&self,path:&Path)->Option<&crate::media_preview::Preview>{
+        self.media.get(path).or_else(||self.playlists.current_preview(path))
+    }
+    pub(crate) fn music_playing(&self,path:&Path)->bool{
+        self.kept_music.as_deref()==Some(path) && self.music_preview(path).is_some_and(|p|p.playlist_playing())
+    }
+    fn suspend_music(&mut self,path:&Path){
+        if let Some(p)=self.media.get_mut(path){p.suspend_tab();}
+        if let Some(p)=self.playlists.current_preview_mut(path){p.suspend_tab();}
+    }
+    fn set_keep_music(&mut self,path:&Path,keep:bool){
+        if self.kept_music.as_deref()==Some(path) {
+            if !keep {self.kept_music=None;}
+        } else if keep {
+            if let Some(old)=self.kept_music.replace(path.to_owned()) {
+                if !self.floating_media.contains(&old) {
+                    self.suspend_music(&old);
+                }
+            }
+        }
+    }
+    pub(crate) fn tick_music(&mut self,ctx:&egui::Context,active:Option<&Path>,floating:&[PathBuf]){
+        let Some(key)=self.kept_music.clone() else{return;};
+        if self.music_preview(&key).is_some_and(|p|p.has_video()){
+            self.kept_music=None;
+            if active!=Some(&key) && !floating.contains(&key){self.suspend_music(&key);}
+            return;
+        }
+        if active==Some(&key) || floating.contains(&key){return;}
+        self.background_audio(ctx,&key);
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+    }
     pub fn pause_media(&mut self) {self.pause_media_except(None);}
     pub fn pause_media_except(&mut self,preserve:Option<&Path>) {
         self.reading.pause_narration();
-        self.playlists.pause_except(&self.floating_media);
-        for (path,tab) in &mut self.media {if preserve!=Some(path.as_path())&&!self.floating_media.contains(path){tab.suspend_tab();}}
+        let mut exempt=self.floating_media.clone();
+        exempt.extend(self.kept_music.iter().cloned());
+        self.playlists.pause_except(&exempt);
+        for (path,tab) in &mut self.media {if preserve!=Some(path.as_path())&&!exempt.contains(path){tab.suspend_tab();}}
     }
     pub fn stop_all_media(&mut self) {self.floating_media.clear();for player in self.media.values_mut(){player.deactivate();}self.playlists.stop_all();}
     pub(crate) fn desktop_lyrics(&mut self,ctx:&egui::Context) {
@@ -636,7 +695,7 @@ impl Assets {
                 Some(tracks)
             });
         }
-        let preview=if crate::playlist::is_playlist(&key){self.playlists.lyric_preview(&key)}else{self.media.get_mut(&key)};
+        let preview=if crate::playlist::is_playlist(&key){self.playlists.current_preview_mut(&key)}else{self.media.get_mut(&key)};
         if let Some(p)=preview {
             if p.has_video(){bar::close(ctx);}else{bar::show(ctx,Some(p),&title,&mut transport);}
         } else if self.playlists.contains(&key)||self.network_sources.contains_key(&key){
@@ -696,7 +755,7 @@ impl Assets {
             }
         }
     }
-    pub fn forget(&mut self, path: &Path) { self.tvbox.forget(path); self.reading.forget(path); self.atlas_projects.forget(path); if !self.tile_projects.get(path).is_some_and(|p|p.active()){self.tile_projects.remove(path);} if extension(path)=="rtf"{self.rtf.invalidate(path);} if extension(path)=="md" {self.markdown.invalidate();} self.prefetch_skipped.remove(path);if self.image_prefetch.as_ref().is_some_and(|(loading,_)|loading==path){self.image_prefetch=None;} self.browser.forget(path); self.material_graphs.remove(path); self.playlists.forget(path); self.media.remove(path);if !self.images.get(path).is_some_and(|t|t.graphic_editor.active()){self.images.remove(path);}if self.displayed_image.as_deref()==Some(path){self.displayed_image=None;} self.spine.remove(path); self.models.remove(path); self.svgs.remove(path); self.pdfs.remove(path);self.spreadsheets.remove(path); }
+    pub fn forget(&mut self, path: &Path) { self.set_keep_music(path,false); self.tvbox.forget(path); self.reading.forget(path); self.atlas_projects.forget(path); if !self.tile_projects.get(path).is_some_and(|p|p.active()){self.tile_projects.remove(path);} if extension(path)=="rtf"{self.rtf.invalidate(path);} if extension(path)=="md" {self.markdown.invalidate();} self.prefetch_skipped.remove(path);if self.image_prefetch.as_ref().is_some_and(|(loading,_)|loading==path){self.image_prefetch=None;} self.browser.forget(path); self.material_graphs.remove(path); self.playlists.forget(path); self.media.remove(path);if !self.images.get(path).is_some_and(|t|t.graphic_editor.active()){self.images.remove(path);}if self.displayed_image.as_deref()==Some(path){self.displayed_image=None;} self.spine.remove(path); self.models.remove(path); self.svgs.remove(path); self.pdfs.remove(path);self.spreadsheets.remove(path); }
     pub fn pause_material_graphs(&mut self){for preview in self.material_graphs.values_mut(){preview.deactivate();}}
     pub fn show_material_graph(&mut self,ui:&mut egui::Ui,path:&Path,text:&str){
         for (other,preview) in &mut self.material_graphs {if other!=path{preview.deactivate();}}
@@ -790,7 +849,9 @@ impl Assets {
 
     pub fn show_network(&mut self, ui: &mut egui::Ui, key: &Path, fullscreen: bool) {
         if crate::media_preview::floating::tab_placeholder(ui,key){return;}
-        self.update_network(&ui.ctx().clone(),Some(ui),key,fullscreen);
+        let mut keep=self.kept_music.as_deref()==Some(key);
+        self.update_network(&ui.ctx().clone(),Some(ui),key,fullscreen,&mut keep);
+        self.set_keep_music(key,keep);
     }
 
     #[cfg(windows)]
@@ -811,7 +872,7 @@ impl Assets {
     pub(crate) fn background_audio(&mut self,ctx:&egui::Context,key:&Path) {
         if self.has_network_source(key) {
             if self.media.get(key).is_some_and(|p|!p.has_video()) {
-                self.update_network(ctx,None,key,false);
+                self.update_network(ctx,None,key,false,&mut false);
             }
         } else if crate::playlist::is_playlist(key) {
             self.playlists.background_audio(ctx,key);
@@ -820,7 +881,7 @@ impl Assets {
         }
     }
 
-    fn update_network(&mut self,ctx:&egui::Context,mut ui:Option<&mut egui::Ui>,key:&Path,fullscreen:bool) {
+    fn update_network(&mut self,ctx:&egui::Context,mut ui:Option<&mut egui::Ui>,key:&Path,fullscreen:bool,keep:&mut bool) {
         use crate::localization::tr;
         let Some(tab) = self.network_sources.get_mut(key) else { return; };
         if let Some(player)=&tab.tvbox_player{
@@ -943,6 +1004,7 @@ impl Assets {
                     let mut selected="lyrics".to_owned();
                     crate::theme::small_selector(ui,&mut selected,[("lyrics","歌词")]);
                 }
+                preview.keep_music_switch(ui,keep);
                 preview.header_controls(ui, &path);
                 let song_list = preview.audio_only_codec().is_some()
                     && tab.tvbox_player.as_ref().is_some_and(|player| {
@@ -1064,10 +1126,15 @@ impl Assets {
             self.displayed_image=None;
         }
         self.update_image_cache(ui.ctx(),path);
-        if crate::playlist::is_playlist(path){self.playlists.show(ui,path,false);return;}
+        if crate::playlist::is_playlist(path){let mut keep=self.kept_music.as_deref()==Some(path);
+            self.playlists.show(ui,path,false,&mut keep);
+            self.set_keep_music(path,keep);
+            return;}
         if crate::media_preview::is_media(path) {
             let preview=self.media.entry(path.to_owned()).or_insert_with(|| crate::media_preview::Preview::new(path));
-            self.playlists.show_creator(ui,path,preview);
+            let mut keep=self.kept_music.as_deref()==Some(path);
+            self.playlists.show_creator(ui,path,preview,&mut keep);
+            self.set_keep_music(path,keep);
             return;
         }
         if !crate::model_preview::is_model(path) && !is_text(path) && !is_browsable_image(path) && !is_office_document(path) && !matches!(extension(path).as_str(), "csv" | "tsv" | "psv"){file_context_menu(&ui.heading(path.file_name().unwrap_or_default().to_string_lossy()),path);}

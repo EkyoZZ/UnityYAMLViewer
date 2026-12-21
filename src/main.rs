@@ -350,7 +350,8 @@ impl ViewerApp {
         if !self.tray.hidden() && actions.is_empty(){return;}
         let floating=media_preview::floating::owners(ctx);
         let mut target=None;
-        for path in self.path.iter().chain(floating.iter()) {
+        let kept=self.assets.kept_music().cloned();
+        for path in self.path.iter().chain(kept.iter()).chain(floating.iter()) {
             if let Some(controls)=self.assets.tray_controls(path) {
                 if target.is_none() || controls.playing {target=Some((path,controls));}
                 if controls.playing {break;}
@@ -364,6 +365,12 @@ impl ViewerApp {
     }
 
     fn displayed_tab_title(&self, path: &std::path::Path) -> String {
+        let title=self.plain_tab_title(path);
+        if (self.folder_browser.gallery_active() || self.path.as_deref()!=Some(path)) && self.assets.music_playing(path) {
+            format!("♫ {title}")
+        } else {title}
+    }
+    fn plain_tab_title(&self,path:&std::path::Path)->String {
         if let Some(title) = self.stream_titles.get(path) { return title.clone(); }
         if self.assets.has_network_source(path) {
             return self.assets.stream_title(path).map(str::to_owned).unwrap_or_else(|| network_video::url_title(path));
@@ -1733,12 +1740,14 @@ impl eframe::App for ViewerApp {
         media_preview::desktop_lyrics::recover_displays(ctx);
         #[cfg(windows)]
         self.poll_tray(ctx,_frame);
+        let active=self.path.as_deref().filter(|_|!self.folder_browser.gallery_active());
+        let mut paths=media_preview::floating::owners(ctx);
+        self.assets.tick_music(ctx,active,&paths);
         // Glow skips App::ui when the root and all its children are hidden.
         // Visible child viewports already drive their own player in the UI pass.
         if !ctx.input(|i|i.viewport().visible()==Some(false)
             && i.raw.viewports.values().all(|v|v.visible()==Some(false))) {return;}
-        let mut paths=media_preview::floating::owners(ctx);
-        if let Some(path)=self.path.as_ref() && !paths.contains(path){paths.push(path.clone());}
+        if let Some(path)=self.path.as_ref() && active.is_some() && !paths.contains(path){paths.push(path.clone());}
         for path in paths {
             if self.assets.has_network_source(&path)||playlist::is_playlist(&path)||media_preview::is_media(&path) {
                 self.assets.background_audio(ctx,&path);
