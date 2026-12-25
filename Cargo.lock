@@ -4444,6 +4444,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rusty_spine"
+version = "0.8.0"
+dependencies = [
+ "mint",
+]
+
+[[package]]
 name = "rustybuzz"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5425,7 +5432,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unity_yaml_viewer"
-version = "1.4.9"
+version = "1.5.0"
 dependencies = [
  "ab_glyph",
  "arboard",
@@ -5450,7 +5457,8 @@ dependencies = [
  "rfd",
  "rodio",
  "rustls",
- "rusty_spine",
+ "rusty_spine 0.3.1",
+ "rusty_spine 0.8.0",
  "scraper",
  "semver",
  "serde",

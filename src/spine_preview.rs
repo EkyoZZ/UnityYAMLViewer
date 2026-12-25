@@ -1,7 +1,7 @@
-//! Spine 3.8 resource preview. Runtime objects stay on the UI thread.
+//! Spine 3.8 and 4.2 resource preview.
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::Arc, time::Instant};
 use eframe::egui::{self, Color32};
-use spine38::{Atlas, SkeletonBinary, SkeletonJson, AnimationStateData, controller::SkeletonController};
+mod runtime;
 
 pub(crate) fn is_data_asset(text:&str) -> bool {
     crate::static_preview::field(text,"skeletonJSON").is_some() && text.lines().any(|line|line=="  atlasAssets:")
@@ -27,6 +27,8 @@ fn callbacks() {
     INIT.call_once(|| {
         spine38::extension::set_create_texture_cb(|page,path|page.renderer_object().set(texture_file_path(path)));
         spine38::extension::set_dispose_texture_cb(|page|unsafe {page.renderer_object().dispose::<PathBuf>()});
+        spine42::extension::set_create_texture_cb(|page,path|page.renderer_object().set(texture_file_path(path)));
+        spine42::extension::set_dispose_texture_cb(|page|unsafe {page.renderer_object().dispose::<PathBuf>()});
     });
 }
 
@@ -52,34 +54,26 @@ pub(crate) fn bake(component: &str, catalog: &HashMap<String,PathBuf>, cancelled
     let atlas_reference=source.split_once("  atlasAssets:").and_then(|(_,tail)|tail.lines().find(|line|line.trim_start().starts_with("- {"))).ok_or("缺少 atlasAssets")?;
     let atlas_asset=read_text(&resolve(atlas_reference.trim().trim_start_matches('-').trim())?)?;
     let atlas_file=resolve(field(&atlas_asset,"atlasFile").ok_or("缺少 atlasFile")?)?;
-    callbacks();
     if std::fs::metadata(&skeleton).map_err(|e|e.to_string())?.len()>16*1024*1024 {return Err("骨骼文件超过 16 MiB".into());}
     let bytes=std::fs::read(&skeleton).map_err(|e|e.to_string())?;
-    let json=bytes.iter().copied().find(|b|!b.is_ascii_whitespace())==Some(b'{');
-    let version=version(&bytes,json)?;
-    if !version.starts_with("3.8.") {return Err(format!("仅支持 Spine 3.8，资源为 {version}"));}
-    let atlas=Arc::new(Atlas::new_from_file(&atlas_file).map_err(|e|e.to_string())?);
+    let scale=number(&source,"scale",0.01) as f32;
+    if !scale.is_finite() || scale<=0.0 {return Err("SkeletonDataAsset scale 无效".into());}
+    let runtime::Loaded {mut controller, pages, ..} = runtime::load(&bytes, &atlas_file, scale)?;
     let mut images=HashMap::new();let mut total=0usize;
     let atlas_materials:Vec<_>=atlas_asset.split_once("  materials:").map(|(_,s)|s.lines().skip(1).take_while(|l|l.trim_start().starts_with('-')).filter_map(|l|resolve(l.trim().trim_start_matches('-').trim()).ok()).collect()).unwrap_or_default();
     let mut page_slots=HashMap::new();
     for (slot,material) in atlas_materials.iter().enumerate() {let text=read_text(material)?;if let Some(tail)=text.split_once("- _MainTex:").map(|(_,s)|s){if let Some(reference)=tail.lines().find_map(|l|l.trim().strip_prefix("m_Texture:")){if let Ok(path)=resolve(reference.trim()){if page_slots.insert(path.clone(),slot).is_some(){page_slots.insert(path,usize::MAX);}}}}}
-    for page in atlas.pages() {
+    for path in pages {
         if !crate::static_preview::checkpoint(cancelled,paused) {return Err("预览已取消".into());}
-        let path=unsafe {page.renderer_object().get::<PathBuf>().cloned()}.ok_or("缺少贴图路径")?;
         let mut reader=image::ImageReader::open(&path).map_err(|e|e.to_string())?.with_guessed_format().map_err(|e|e.to_string())?;
         let mut limits=image::Limits::default();limits.max_image_width=Some(8192);limits.max_image_height=Some(8192);limits.max_alloc=Some(256*1024*1024);reader.limits(limits);
         let image=reader.decode().map_err(|e|e.to_string())?.into_rgba8();
         total+=image.as_raw().len();if total>256*1024*1024 {return Err("Spine 贴图超过 256 MiB".into());}
         images.insert(path,image);
     }
-    let scale=number(&source,"scale",0.01) as f32;
-    if !scale.is_finite() || scale<=0.0 {return Err("SkeletonDataAsset scale 无效".into());}
-    let data=if json {let mut loader=SkeletonJson::new(atlas);loader.set_scale(scale);loader.read_skeleton_data(&bytes)} else {let mut loader=SkeletonBinary::new(atlas);loader.set_scale(scale);loader.read_skeleton_data(&bytes)}.map_err(|e|e.to_string())?;
-    let data=Arc::new(data);let state=Arc::new(AnimationStateData::new(data.clone()));
-    let mut controller=SkeletonController::new(data,state);
     let skin=field(component,"initialSkinName").unwrap_or("").trim_matches('"').trim_matches('\'');
-    if !skin.is_empty() {controller.skeleton.set_skin_by_name(skin).map_err(|e|e.to_string())?;}
-    controller.skeleton.set_to_setup_pose();controller.update(0.0);
+    if !skin.is_empty() {controller.set_skin_by_name(skin).map_err(|e|e.to_string())?;}
+    controller.reset();controller.update(0.0);
     let meshes=controller.renderables();
     let points:Vec<_>=meshes.iter().flat_map(|m|m.vertices.iter().copied()).collect();
     if points.is_empty() || points.iter().flatten().any(|v|!v.is_finite()) {return Err("Spine 初始姿势没有可绘制网格".into());}
@@ -91,9 +85,8 @@ pub(crate) fn bake(component: &str, catalog: &HashMap<String,PathBuf>, cancelled
     let mut image=egui::ColorImage::new(size, vec![Color32::TRANSPARENT;size[0]*size[1]]);
     let mut approximate=false;let mut gpu=Vec::new();let mut gpu_valid=true;let mut gpu_vertices=0usize;
     for mesh in meshes {
-        approximate |= mesh.blend_mode!=spine38::BlendMode::Normal || mesh.dark_color.r!=0.0 || mesh.dark_color.g!=0.0 || mesh.dark_color.b!=0.0;
-        let Some(pointer)=mesh.attachment_renderer_object else {continue};
-        let path=unsafe {&*pointer.cast::<PathBuf>()};
+        approximate |= mesh.special;
+        let Some(path)=mesh.path.as_ref() else {continue};
         let Some(texture)=images.get(path) else {continue};
         let c=mesh.color;
         gpu_vertices+=mesh.vertices.len();
@@ -200,14 +193,27 @@ fn binary_string<'a>(bytes: &'a [u8], cursor: &mut usize) -> Result<&'a str,Stri
     Err("骨骼文件头长度错误".into())
 }
 
-fn version(bytes: &[u8], json: bool) -> Result<String,String> {
-    if json {
-        let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e|e.to_string())?;
-        return value["skeleton"]["spine"].as_str().map(str::to_owned).ok_or("JSON 缺少 skeleton.spine".into());
+fn binary_header(bytes: &[u8]) -> Result<(&str, usize),String> {
+    // 4.x stores an eight-byte hash, 3.8 uses a length-prefixed string.
+    let mut modern = 8;
+    if let Ok(value) = binary_string(bytes, &mut modern) {
+        if value.starts_with("4.") && value.split('.').count() == 3
+            && value.split('.').all(|part| part.parse::<u32>().is_ok()) {
+            return Ok((value, modern));
+        }
     }
     let mut cursor = 0;
     binary_string(bytes, &mut cursor)?;
-    Ok(binary_string(bytes, &mut cursor)?.to_owned())
+    let value = binary_string(bytes, &mut cursor)?;
+    if value.starts_with("4.") || value.is_empty() {
+        return Err("Spine 骨骼文件头无效".into());
+    }
+    Ok((value, cursor))
+}
+
+fn json_version(bytes: &[u8]) -> Result<String,String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).map_err(|e|e.to_string())?;
+    value["skeleton"]["spine"].as_str().map(str::to_owned).ok_or("JSON 缺少 skeleton.spine".into())
 }
 
 fn atlas_path(path: &Path) -> Result<PathBuf,String> {
@@ -226,7 +232,7 @@ pub struct Preview {
     gpu_error:Arc<std::sync::Mutex<Option<String>>>,
     gpu_status:Option<String>,
     pose_fallback: bool,
-    controller: SkeletonController,
+    controller: runtime::Controller,
     textures: HashMap<PathBuf, egui::TextureHandle>,
     texture_pixels: HashMap<PathBuf, image::RgbaImage>,
     premultiplied_alpha: bool,
@@ -262,7 +268,7 @@ impl Preview {
         let atlas_source=std::fs::read_to_string(atlas_asset).map_err(|e|e.to_string())?;
         let atlas=resolve(field(&atlas_source,"atlasFile").ok_or("缺少 atlasFile")?)?;
         let mut preview=Self::load_with_atlas(ctx,&skeleton,Some(atlas))?;
-        if let Some(skin)=ctx.data(|d|d.get_temp::<String>(egui::Id::new(("spine_skin",path)))).filter(|s|!s.is_empty()) {if let Some(index)=preview.skins.iter().position(|s|s==&skin){preview.skin=index;preview.controller.skeleton.set_skin_by_name(&skin).map_err(|e|e.to_string())?;preview.pose();preview.fit_bounds();}}
+        if let Some(skin)=ctx.data(|d|d.get_temp::<String>(egui::Id::new(("spine_skin",path)))).filter(|s|!s.is_empty()) {if let Some(index)=preview.skins.iter().position(|s|s==&skin){preview.skin=index;preview.controller.set_skin_by_name(&skin).map_err(|e|e.to_string())?;preview.pose();preview.fit_bounds();}}
         let material_refs:Vec<_>=atlas_source.split_once("  materials:").map(|(_,s)|s.lines().skip(1).take_while(|l|l.trim_start().starts_with('-')).collect()).unwrap_or_default();
         let mut page_slots=HashMap::new();
         for (slot,reference) in material_refs.iter().enumerate() {if let Ok(material)=resolve(reference.trim().trim_start_matches('-').trim()) {let content=std::fs::read_to_string(material).unwrap_or_default();if let Some(tail)=content.split_once("- _MainTex:").map(|(_,s)|s){if let Some(reference)=tail.lines().find_map(|l|l.trim().strip_prefix("m_Texture:")){if let Ok(texture)=resolve(reference.trim()){if page_slots.insert(texture.clone(),slot).is_some(){page_slots.insert(texture,usize::MAX);}}}}}}
@@ -270,8 +276,8 @@ impl Preview {
         let result=(||->Result<_,String>{
             let renderables=preview.controller.renderables();let mut parts=Vec::new();
             for mesh in renderables {
-                if mesh.blend_mode!=spine38::BlendMode::Normal || mesh.dark_color.r!=0.0 || mesh.dark_color.g!=0.0 || mesh.dark_color.b!=0.0 {return Err("Spine special blend / two-color tint uses ordinary preview".into());}
-                let pointer=mesh.attachment_renderer_object.ok_or("Missing Spine atlas page")?;let path=unsafe {&*pointer.cast::<PathBuf>()};
+                if mesh.special {return Err("Spine special blend / two-color tint uses ordinary preview".into());}
+                let path=mesh.path.as_ref().ok_or("Missing Spine atlas page")?;
                 let slot=*page_slots.get(path).filter(|slot|**slot!=usize::MAX).ok_or("Spine atlas material mapping unavailable or ambiguous")?;let c=mesh.color;
                 let vertices=mesh.vertices.iter().zip(&mesh.uvs).map(|(p,uv)|crate::render_system::scene::Vertex{uv2:[0.0;2],position:[p[0],p[1],0.0],uv:*uv,color:[c.r,c.g,c.b,c.a],normal:[0.0,0.0,-1.0],tangent:[1.0,0.0,0.0,1.0]}).collect::<Vec<_>>();
                 parts.push(GpuPart{path:path.clone(),slot,vertices:Arc::from(vertices),indices:Arc::from(mesh.indices.iter().map(|i|*i as u32).collect::<Vec<_>>())});
@@ -300,41 +306,30 @@ impl Preview {
         Self::load_with_atlas(ctx,path,None)
     }
     fn load_with_atlas(ctx: &egui::Context,path:&Path,atlas_file:Option<PathBuf>) -> Result<Self,String> {
-        callbacks();
         if std::fs::metadata(path).map_err(|e|e.to_string())?.len() > 16*1024*1024 { return Err("骨骼文件超过 16 MiB 预览限制".into()); }
         let bytes = std::fs::read(path).map_err(|e|e.to_string())?;
-        let json = bytes.iter().copied().find(|b| !b.is_ascii_whitespace()) == Some(b'{');
-        let version = version(&bytes,json)?;
-        if !version.starts_with("3.8.") { return Err(format!("仅支持 Spine 3.8，当前资源：{version}")); }
         let atlas_file = match atlas_file {Some(path)=>path,None=>atlas_path(path)?};
-        let atlas = Arc::new(Atlas::new_from_file(&atlas_file).map_err(|e|e.to_string())?);
+        let runtime::Loaded {mut controller, pages, animations, skins, premultiplied} = runtime::load(&bytes, &atlas_file, 1.0)?;
         let mut textures = HashMap::new();
         let mut texture_pixels = HashMap::new();
         let mut total = 0usize;
-        for page in atlas.pages() {
-            // All page objects are allocated by the callbacks above and owned by this atlas.
-            let texture_path = unsafe { page.renderer_object().get::<PathBuf>().cloned() }.ok_or("图集贴图路径缺失")?;
+        for texture_path in pages {
             let reader = image::ImageReader::open(&texture_path).map_err(|e|e.to_string())?.with_guessed_format().map_err(|e|e.to_string())?;
             let (w,h) = reader.into_dimensions().map_err(|e|e.to_string())?;
             if w > 8192 || h > 8192 { return Err("贴图尺寸超过 8192".into()); }
             total += w as usize*h as usize*4;
             if total > 256*1024*1024 { return Err("Spine 贴图超过 256 MiB 缓存限制".into()); }
             let image = image::open(&texture_path).map_err(|e|e.to_string())?.into_rgba8();
-            let pixels = image.pixels().map(|p|texture_preview_color(p.0, true)).collect();
+            let pixels = image.pixels().map(|p|texture_preview_color(p.0, premultiplied)).collect();
             textures.insert(texture_path.clone(),ctx.load_texture(texture_path.display().to_string(),egui::ColorImage::new([w as usize,h as usize], pixels),egui::TextureOptions::LINEAR));
             texture_pixels.insert(texture_path, image);
         }
-        let data = Arc::new(if json { SkeletonJson::new(atlas).read_skeleton_data(&bytes) } else { SkeletonBinary::new(atlas).read_skeleton_data(&bytes) }.map_err(|e|e.to_string())?);
-        let animations = data.animations().map(|a|(a.name().to_owned(),a.duration())).collect();
-        let skins: Vec<String> = data.skins().map(|s|s.name().to_owned()).collect();
-        let state = Arc::new(AnimationStateData::new(data.clone()));
-        let mut controller = SkeletonController::new(data,state);
         if let Some(name)=skins.first() {
-            controller.skeleton.set_skin_by_name(name).map_err(|e|e.to_string())?;
-            controller.skeleton.set_to_setup_pose();
+            controller.set_skin_by_name(name).map_err(|e|e.to_string())?;
+            controller.reset();
             controller.update(0.0);
         }
-        let mut preview = Self {pose_fallback:false,gpu_resources:HashMap::new(),gpu_error:Arc::new(std::sync::Mutex::new(None)),gpu_status:Some("Spine material context unavailable; ordinary preview".into()),controller,textures,texture_pixels,premultiplied_alpha:true,animations,skins,animation:0,base_track:0,tracks:Vec::new(),skin:0,dynamic:true,playing:false,looping:true,speed:1.0,time:0.0,last:Instant::now(),bounds:egui::Rect::NOTHING,zoom:1.0,pan:egui::Vec2::ZERO,background:String::new(),background_rgb:[0;3],show_guides:false,error:None };
+        let mut preview = Self {pose_fallback:false,gpu_resources:HashMap::new(),gpu_error:Arc::new(std::sync::Mutex::new(None)),gpu_status:Some("Spine material context unavailable; ordinary preview".into()),controller,textures,texture_pixels,premultiplied_alpha:premultiplied,animations,skins,animation:0,base_track:0,tracks:Vec::new(),skin:0,dynamic:true,playing:false,looping:true,speed:1.0,time:0.0,last:Instant::now(),bounds:egui::Rect::NOTHING,zoom:1.0,pan:egui::Vec2::ZERO,background:String::new(),background_rgb:[0;3],show_guides:false,error:None };
         preview.playing = !preview.animations.is_empty();
         preview.pose();
         preview.fit_bounds();
@@ -342,20 +337,17 @@ impl Preview {
     }
 
     fn pose(&mut self) {
-        self.controller.animation_state.clear_tracks();
-        self.controller.skeleton.set_to_setup_pose();
+        self.controller.reset();
         if self.dynamic {
             if let Some((name,_)) = self.animations.get(self.animation) {
-                match self.controller.animation_state.set_animation_by_name(self.base_track,name,self.looping) {
-                    Ok(mut entry) => { entry.set_mix_duration(0.0); entry.set_track_time(self.time); },
-                    Err(e) => self.error = Some(e.to_string()),
+                if let Err(e) = self.controller.animate(self.base_track, name, self.looping, self.time) {
+                    self.error = Some(e);
                 }
             }
             for (track,animation) in &self.tracks {
                 if let Some((name,_))=self.animations.get(*animation) {
-                    match self.controller.animation_state.set_animation_by_name(*track,name,self.looping) {
-                        Ok(mut entry)=>{entry.set_mix_duration(0.0);entry.set_track_time(self.time);},
-                        Err(e)=>self.error=Some(e.to_string()),
+                    if let Err(e) = self.controller.animate(*track, name, self.looping, self.time) {
+                        self.error = Some(e);
                     }
                 }
             }
@@ -406,7 +398,7 @@ impl Preview {
                 egui::ComboBox::from_id_salt("spine_skin").selected_text(self.skins.get(self.skin).map_or("无皮肤",String::as_str)).show_ui(ui,|ui| {
                     for (index,name) in self.skins.iter().enumerate() {
                         if ui.selectable_value(&mut self.skin,index,name).changed() {
-                            if let Err(e)=self.controller.skeleton.set_skin_by_name(name) {self.error=Some(e.to_string());}
+                            if let Err(e)=self.controller.set_skin_by_name(name) {self.error=Some(e.to_string());}
                             changed=true;
                         }
                     }
@@ -451,7 +443,23 @@ impl Preview {
             egui::ScrollArea::vertical().id_salt("spine_tracks").max_height((track_height-12.0).max(1.0)).show(ui,|ui| {
                 ui.add_enabled_ui(!self.animations.is_empty(),|ui| {
                     ui.visuals_mut().override_text_color=Some(Color32::WHITE);
-                    let dropdown_width=(panel.width()-110.0).max(40.0);
+                    // Measure after DragValue, whose actual width can exceed its requested size.
+                    let animation_picker = |ui: &mut egui::Ui, animation: &mut usize| {
+                        let button = 24.0_f32.max(ui.spacing().interact_size.y);
+                        let width = (ui.available_width() - ui.spacing().item_spacing.x - button - 8.0).max(1.0);
+                        let mut selected = false;
+                        ui.allocate_ui(egui::vec2(width, 24.0), |ui| {
+                            egui::ComboBox::from_id_salt("track_animation")
+                                .width(width).height(180.0).truncate()
+                                .selected_text(self.animations.get(*animation).map_or("无动画", |a| a.0.as_str()))
+                                .show_ui(ui, |ui| {
+                                    for (index, (name, _)) in self.animations.iter().enumerate() {
+                                        selected |= ui.selectable_value(animation, index, name).changed();
+                                    }
+                                });
+                        });
+                        selected
+                    };
                     let occupied:Vec<_>=self.tracks.iter().map(|t|t.0).collect();
                     ui.horizontal(|ui| {
                         ui.label("轨道");
@@ -459,9 +467,7 @@ impl Preview {
                         if ui.add_sized([28.0,24.0],egui::DragValue::new(&mut self.base_track).range(0..=31).speed(0.1)).on_hover_text("轨道编号（0～31，不可重复）").changed() {
                             if occupied.contains(&self.base_track) {self.base_track=previous;} else {changed=true;}
                         }
-                        egui::ComboBox::from_id_salt("track_zero").width(dropdown_width).height(180.0).truncate().selected_text(self.animations.get(self.animation).map_or("无动画",|a|a.0.as_str())).show_ui(ui,|ui| {
-                            for (index,(name,_)) in self.animations.iter().enumerate() {changed|=ui.selectable_value(&mut self.animation,index,name).changed();}
-                        });
+                        changed |= animation_picker(ui, &mut self.animation);
                         let next=self.tracks.iter().map(|t|t.0).max().unwrap_or(self.base_track).max(self.base_track)+1;
                         if ui.add_enabled(next<32,egui::Button::new("＋").min_size(egui::vec2(24.0,24.0))).on_hover_text("添加轨道").clicked() {self.tracks.push((next,0));changed=true;}
                     });
@@ -473,9 +479,7 @@ impl Preview {
                             if ui.add_sized([28.0,24.0],egui::DragValue::new(track).range(0..=31).speed(0.1)).on_hover_text("轨道编号（0～31，不可重复）").changed() {
                                 if *track==self.base_track || occupied.iter().any(|i|*i==*track && *i!=previous) {*track=previous;} else {changed=true;}
                             }
-                            egui::ComboBox::from_id_salt("track_animation").width(dropdown_width).height(180.0).truncate().selected_text(self.animations.get(*animation).map_or("无动画",|a|a.0.as_str())).show_ui(ui,|ui| {
-                                for (index,(name,_)) in self.animations.iter().enumerate() {changed|=ui.selectable_value(animation,index,name).changed();}
-                            });
+                            changed |= animation_picker(ui, animation);
                             if ui.add(egui::Button::new("－").min_size(egui::vec2(24.0,24.0))).on_hover_text("删除这条轨道").clicked() {remove=Some(*track);}
                         }));
                     }
@@ -504,7 +508,7 @@ impl Preview {
         if self.dynamic && self.playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(16)); }
         if let Some(error)=&self.error { painter.text(canvas.left_top()+egui::vec2(8.0,8.0),egui::Align2::LEFT_TOP,error,egui::FontId::proportional(13.0),Color32::RED); }
         let renderables = self.controller.renderables();
-        if renderables.iter().any(|r|r.blend_mode != spine38::BlendMode::Normal || r.dark_color.r != 0.0 || r.dark_color.g != 0.0 || r.dark_color.b != 0.0) { painter.text(canvas.left_top()+egui::vec2(8.0,28.0),egui::Align2::LEFT_TOP,"特殊混合和双色染色为近似显示",egui::FontId::proportional(13.0),Color32::YELLOW); }
+        if renderables.iter().any(|r|r.special) { painter.text(canvas.left_top()+egui::vec2(8.0,28.0),egui::Align2::LEFT_TOP,"特殊混合和双色染色为近似显示",egui::FontId::proportional(13.0),Color32::YELLOW); }
         let over_controls=ui.input(|i|i.pointer.hover_pos()).is_some_and(|p|panel.contains(p) || badge.contains(p));
         if response.dragged() && !over_controls { self.pan += response.drag_delta(); }
         if response.hovered() && !over_controls { self.zoom=(self.zoom*(ui.input(|i|i.smooth_scroll_delta.y)*0.002).exp()).clamp(0.01,100.0); }
@@ -519,9 +523,7 @@ impl Preview {
         }
         let gpu_background=shapes.clone();
         for renderable in renderables {
-            let Some(pointer)=renderable.attachment_renderer_object else {continue};
-            // Runtime returns the page renderer object allocated above; atlas outlives meshes.
-            let path=unsafe {&*pointer.cast::<PathBuf>()};
+            let Some(path)=renderable.path.as_ref() else {continue};
             let Some(texture)=self.textures.get(path) else {continue};
             let mut mesh=egui::Mesh::with_texture(texture.id());
             let color=renderable.color;
@@ -538,8 +540,8 @@ impl Preview {
             let renderables=self.controller.renderables();let mut draws=Vec::new();let mut supported=true;let mut count=0usize;
             for mesh in renderables {
                 count+=mesh.vertices.len();
-                if count>1_000_000 || mesh.blend_mode!=spine38::BlendMode::Normal || mesh.dark_color.r!=0.0 || mesh.dark_color.g!=0.0 || mesh.dark_color.b!=0.0 {supported=false;break;}
-                let Some(pointer)=mesh.attachment_renderer_object else {supported=false;break;};let path=unsafe {&*pointer.cast::<PathBuf>()};
+                if count>1_000_000 || mesh.special {supported=false;break;}
+                let Some(path)=mesh.path.as_ref() else {supported=false;break;};
                 let Some((material,texture))=self.gpu_resources.get(path) else {supported=false;break;};
                 if mesh.vertices.len()!=mesh.uvs.len() || mesh.indices.iter().any(|i|*i as usize>=mesh.vertices.len()) {supported=false;break;}
                 let c=mesh.color;let color=if material.state.source==crate::render_system::scene::BlendFactor::One {[c.r*c.a,c.g*c.a,c.b*c.a,c.a]}else{[c.r,c.g,c.b,c.a]};
@@ -570,6 +572,52 @@ mod tests {
     use super::*;
 
     #[test]
+    fn detects_spine42_fixed_hash_and_json() {
+        for hash in [[0; 8], [0xff; 8]] {
+            let mut bytes = hash.to_vec();
+            bytes.extend_from_slice(b"\x074.2.00");
+            assert_eq!(binary_header(&bytes).unwrap().0, "4.2.00");
+            bytes.pop();
+            assert!(binary_header(&bytes).is_err());
+        }
+        assert_eq!(json_version(br#"{"skeleton":{"spine":"4.2.77"}}"#).unwrap(), "4.2.77");
+        assert!(matches!(runtime::load(br#"{"skeleton":{"spine":"4.1.00"}}"#, Path::new("missing"), 1.0),
+            Err(message) if message.contains("4.1.00")));
+    }
+
+    #[test]
+    #[ignore = "requires SPINE38_FILE and SPINE42_FILE with adjacent atlases and textures"]
+    fn preview_both_runtime_samples() {
+        let ctx = egui::Context::default();
+        let open = |key| {
+            let path = PathBuf::from(std::env::var_os(key).expect("sample path"));
+            Preview::load(&ctx, &path).unwrap()
+        };
+        let mut modern = open("SPINE42_FILE");
+        let mut legacy = open("SPINE38_FILE");
+        assert!(matches!(modern.controller, runtime::Controller::V42(_)));
+        assert!(matches!(legacy.controller, runtime::Controller::V38(_)));
+        for preview in [&mut modern, &mut legacy] {
+            assert!(preview.bounds.is_finite());
+            for index in 0..preview.animations.len().max(1) {
+                preview.animation = index;
+                preview.pose();
+                assert!(preview.error.is_none());
+                preview.controller.update(1.0 / 30.0);
+                let meshes = preview.controller.renderables();
+                assert!(!meshes.is_empty());
+                for mesh in meshes {
+                    assert!(preview.textures.contains_key(mesh.path.as_ref().unwrap()));
+                    assert_eq!(mesh.vertices.len(), mesh.uvs.len());
+                    assert!(mesh.vertices.iter().flatten().all(|x| x.is_finite()));
+                    assert!(mesh.indices.iter().all(|&i| (i as usize) < mesh.vertices.len()));
+                }
+            }
+            eprintln!("animations={:?}, skins={:?}, pma={}", preview.animations, preview.skins, preview.premultiplied_alpha);
+        }
+    }
+
+    #[test]
     fn premultiplied_texture_preserves_rgb_instead_of_multiplying_twice() {
         let pixel = [64, 32, 16, 128];
         let pma = texture_preview_color(pixel, true);
@@ -585,16 +633,16 @@ mod tests {
         bytes.extend(std::iter::repeat_n(b'a',130));
         bytes.push(7);
         bytes.extend_from_slice(b"3.8.95");
-        assert_eq!(version(&bytes,false).unwrap(),"3.8.95");
-        assert!(version(&bytes[..bytes.len()-1],false).is_err());
-        assert!(version(&[255,255,255,255,255],false).is_err());
+        assert_eq!(binary_header(&bytes).unwrap().0,"3.8.95");
+        assert!(binary_header(&bytes[..bytes.len()-1]).is_err());
+        assert!(binary_header(&[255,255,255,255,255]).is_err());
     }
 
     #[test]
     fn reads_json_version_and_rejects_unrelated_json() {
-        assert_eq!(version(br#"{"skeleton":{"spine":"3.8.95"}}"#,true).unwrap(),"3.8.95");
-        assert!(version(br#"{"skeleton":{}}"#,true).is_err());
-        assert!(version(br#"{"settings":true}"#,true).is_err());
+        assert_eq!(json_version(br#"{"skeleton":{"spine":"3.8.95"}}"#).unwrap(),"3.8.95");
+        assert!(json_version(br#"{"skeleton":{}}"#).is_err());
+        assert!(json_version(br#"{"settings":true}"#).is_err());
     }
 }
 

@@ -545,7 +545,7 @@ impl Trim {
                             ui.label(format!("{}: {}", tr("区间时长"), crate::media_preview::time(self.end - self.start)));
                         });
                     } else {
-                        ui.horizontal_top(|ui| {
+                        ui.allocate_ui(egui::vec2(ui.available_width(), crate::media_edit_queue::HEADER_HEIGHT), |ui| {
                             let button_width = (ui.painter().layout_no_wrap(tr("导出").to_owned(), egui::FontId::proportional(16.0), egui::Color32::WHITE).size().x + 20.0).max(72.0);
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                 let enabled = self.pending.is_none() && !edit_busy && !settings_open &&

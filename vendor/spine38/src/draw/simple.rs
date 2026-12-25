@@ -61,8 +61,6 @@ impl SimpleDrawer {
         mut clipper: Option<&mut SkeletonClipping>,
     ) -> Vec<SimpleRenderable> {
         let mut renderables = vec![];
-        let mut world_vertices = vec![];
-        world_vertices.resize(1000, 0.);
         for slot_index in 0..skeleton.slots_count() {
             let Some(slot) = skeleton.draw_order_at_index(slot_index) else {
                 continue;
@@ -80,6 +78,16 @@ impl SimpleDrawer {
             let mut color;
 
             if let Some(mesh_attachment) = slot.attachment().and_then(|a| a.as_mesh()) {
+                // Spine counts scalar coordinates, two per vertex at stride 2.
+                let coordinates = mesh_attachment.world_vertices_length();
+                if coordinates <= 0 || coordinates % 2 != 0 {
+                    if let Some(clipper) = clipper.as_deref_mut() {
+                        clipper.clip_end(&slot);
+                    }
+                    continue;
+                }
+                vertices.resize(coordinates as usize / 2, [0., 0.]);
+                uvs.resize(vertices.len(), [0., 0.]);
                 unsafe {
                     spMeshAttachment_updateUVs(mesh_attachment.c_ptr());
                 };
@@ -89,21 +97,11 @@ impl SimpleDrawer {
                     mesh_attachment.compute_world_vertices(
                         &slot,
                         0,
-                        mesh_attachment.world_vertices_length(),
-                        &mut world_vertices,
+                        coordinates,
+                        vertices.as_flattened_mut(),
                         0,
                         2,
                     );
-                }
-
-                vertices.reserve(mesh_attachment.world_vertices_length() as usize);
-                uvs.reserve(mesh_attachment.world_vertices_length() as usize);
-                uvs.resize(mesh_attachment.world_vertices_length() as usize, [0., 0.]);
-                for i in 0..mesh_attachment.world_vertices_length() {
-                    vertices.push([
-                        world_vertices[i as usize * 2],
-                        world_vertices[i as usize * 2 + 1],
-                    ]);
                 }
 
                 // UVs need to be copied from the indices. I'm not entirely sure why, but it can lead to crashes otherwise.
@@ -159,8 +157,7 @@ impl SimpleDrawer {
             } else if let Some(region_attachment) = slot.attachment().and_then(|a| a.as_region()) {
                 color = region_attachment.color();
 
-                let mut world_vertices = vec![];
-                world_vertices.resize(1000, 0.);
+                let mut world_vertices = [0.; 8];
                 unsafe {
                     region_attachment.compute_world_vertices(
                         &slot.bone(),

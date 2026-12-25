@@ -9,7 +9,7 @@ pub const FORMAT_GROUPS: &[(&str, &str)] = &[
     ("图片", ".png .jpg .jpeg .tga .bmp .webp .svg .gif .psd .psb .ico"),
     ("PDF", ".pdf"),
     ("模型", ".fbx .obj"),
-    ("Spine 3.8", ".skel .skel.bytes .json .json.txt"),
+    ("Spine 3.8 / 4.2", ".skel .skel.bytes .json .json.txt"),
     ("音频", ".mp3 .wav .ogg .oga .flac .aac .m4a .wma .opus .aiff .aif"),
     ("视频", ".mp4 .m4v .mkv .webm .mov .avi .wmv .flv .mpeg .mpg .ts .mts .m2ts .3gp"),
     ("文本 / 代码", ".cs .txt .md .json .xml .shader .hlsl .cginc .compute .glsl .uxml .uss .asmdef .asmref .meta .csv .tsv .psv .log .ini .toml .js .ts .lua .py .pyw .c .cpp .h .hpp .rs .java .html .css .sh .ps1 .bat .cmd"),
@@ -419,7 +419,7 @@ mod tests {
     }
     #[test]
     fn compound_suffixes_use_windows_final_extension() {
-        let spine = group_extensions("Spine 3.8");
+        let spine = group_extensions("Spine 3.8 / 4.2");
         assert!(spine.contains(&".bytes".into()));
         assert!(spine.contains(&".txt".into()));
         assert!(!spine.contains(&".skel.bytes".into()));
@@ -435,7 +435,7 @@ mod tests {
         let code = group_extensions("文本 / 代码");
         assert!(group_extensions("视频").contains(&".ts".into()));
         assert!(code.contains(&".ts".into()));
-        assert!(group_extensions("Spine 3.8").contains(&".json".into()));
+        assert!(group_extensions("Spine 3.8 / 4.2").contains(&".json".into()));
         assert!(code.contains(&".json".into()));
     }
 }

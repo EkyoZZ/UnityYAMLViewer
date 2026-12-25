@@ -886,7 +886,7 @@ impl ViewerApp {
                 "yaml",
                 "yml",
             ],
-        ).add_filter("Spine 3.8", &["skel", "bytes", "json", "txt"])
+        ).add_filter("Spine 3.8 / 4.2", &["skel", "bytes", "json", "txt"])
         .add_filter("PDF", &["pdf"])
         .add_filter("Office / OpenDocument", &["doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf"])
         .add_filter(crate::localization::tr("图片"), &["png", "jpg", "jpeg", "tga", "bmp", "webp", "svg", "gif", "psd", "psb", "ico"])

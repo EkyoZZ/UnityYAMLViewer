@@ -1,5 +1,7 @@
 # 更新日志
 
+- [1.5.0：Spine 4.2 预览与音乐后台播放](docs/versions/1.5.0.md) · [发布材料](docs/releases/1.5.0.md)（未发布）
+
 - [1.4.9：系统托盘、桌面歌词与阅读兼容优化](docs/versions/1.4.9.md) · [发布材料](docs/releases/1.4.9.md)（已发布）
 
 - [1.4.8：小说阅读、离线朗读与影音缓存](docs/versions/1.4.8.md)

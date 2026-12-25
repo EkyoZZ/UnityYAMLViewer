@@ -88,7 +88,7 @@ Node.js 从官方发行包下载并核对 SHA-256，保留许可文件；远程�
 
 - 二维场景与 Prefab 共用基础粒子实时预览，提供播放、暂停和固定种子重播；View Billboard 使用 Renderer 材质在 GPU 绘制，支持持续发射 / Burst、初始属性、大小 / 颜色 / Z 旋转生命周期变化及部分基础形状。
 
-- 场景与独立 Spine 3.8 预览可按原始网格 / 图集和材质执行受限 GPU Shader；场景入口携带 Renderer 材质与初始皮肤，独立动画更新网格，直接打开 SkeletonDataAsset 使用图集默认材质。
+- 场景与独立 Spine 3.8 / 4.2 预览可按原始网格 / 图集和材质执行受限 GPU Shader；场景入口携带 Renderer 材质与初始皮肤，独立动画更新网格，直接打开 SkeletonDataAsset 使用图集默认材质。
 
 - 场景内有效空 Mesh 正常跳过绘制，不误报资源缺失；与零顶点矛盾的缓冲数据仍提示错误。
 
@@ -97,7 +97,8 @@ Node.js 从官方发行包下载并核对 SHA-256，保留许可文件；远程�
 - 场景 / Prefab 静态 2D 与 3D 预览：Sprite、Tilemap、常见 UI、模型及 Spine 静态合成；支持同文件 fileID 引用的未压缩文本三角 Mesh（线拓扑暂不支持）；支持嵌套 Prefab 展开和常见覆盖，按层索引实例引用并共享同源模板（模板 / 展开文本各 512 MiB，每层最多 50 万文档）；展开状态下场景点选嵌套 Prefab 会展开祖先、滚动并高亮对应节点；引用节点属性只读；展开限制详情可一键复制。
 - GPU 场景预览首次渲染完成后，鼠标离开画面或程序失去焦点时冻结最后一帧，返回后恢复；冻结画面在窗口缩放时保持比例。
 - GPU 场景预览首次渲染完成后，鼠标离开画面或程序失去焦点时冻结最后一帧，返回后恢复；冻结画面在窗口缩放时保持比例。
-- Spine 3.8 独立骨骼预览：动画、皮肤、多轨播放、速度、时间轴、缩放和平移。
+- 独立骨骼预览自动识别 Spine 3.8 和 4.2：动画、皮肤、多轨播放、速度、时间轴、缩放和平移。
+- 将导出的 `girl.skel` 与 `girl.atlas` 放在同一目录，按图集中的路径保留贴图，再打开骨骼文件。也可打开 `.skel.bytes`、`.json` 或 `.json.txt`，图集可用同名的 `.atlas.txt`。若透明边缘发黑或发亮，可切换「预乘 Alpha」检查效果。
 - FBX 关键帧优化可在误差阈值内减少恒定／保持值曲线的冗余键，无法安全线性化的跳变保留；只读密集时间轴缓存分组并合并屏幕像素上的重复绘制，原始键与数值保留。
 - 在文件菜单最下方打开“Clip批量优化”，可直接拖入多个目录和 .anim／FBX 文件，也可在模型“动作”区点击“批量优化”加入已加载动作。左侧各目录独立成树，不补共同父级，目录排在单独文件前；文件名后后台预读显示关键帧总量和文件大小（KB／MB 等），窄列表可拉宽或横向滚动，悬停可查看完整信息。勾选递归后才处理子目录。当前处理文件自动展开、高亮并定位，手动单选其他文件不改变处理任务。
 - 右侧显示当前文件、已完成／总数、失败数、总耗时和持续追加的减键及大小结果；文件名为蓝色，优化前红色、优化后绿色，大小自动使用 KB／MB 等单位。可关闭“跟随最新进度”阅读已有记录。单选文件后下方显示源文件只读时间轴，标题、文件名与动作下拉同行；此处没有模型预览，不显示播放控件，支持手动定位、缩放与关键帧／曲线查看。FBX 可切换 Take／拆分 Clip，本 GUI 内单独或批量原位保存后，相关模型预览的当前动作与时间轴会自动重载，保留动作选择、播放位置和播放／暂停状态；旧优化草稿及左右对比失效，需重新生成。另存不会改动原动作，GUI 外 CLI 保存不自动通知此窗口。后台确认整个文件无可预览关键帧后，列表灰显保留；当前 Clip 为空时显示提示并保留其他动作的切换。默认原位替换，确认后执行；勾选“输出到其他目录”后点 `...` 选择目录，下一行显示地址，未设置时红字提示并禁止开始。另存保留源文件，副本文件名加序号且不覆盖同名文件，副本元文件让 Unity 重新生成 GUID。
@@ -306,7 +307,7 @@ The project now supports **property editing**: change recognized values through 
 
 - 2D scenes and Prefabs share basic real-time particle previews with play, pause and repeatable seeded replay. View billboards use Renderer materials on the GPU, with continuous emission / bursts, initial properties, size / color / Z rotation over lifetime and selected basic shapes.
 
-- Scene and standalone Spine 3.8 previews can execute limited GPU shaders using original meshes, atlas pages and materials. Scene navigation carries Renderer materials and the initial skin; standalone animation updates geometry, while directly opening a SkeletonDataAsset uses atlas materials.
+- Scene and standalone Spine 3.8 and 4.2 previews can execute limited GPU shaders using original meshes, atlas pages and materials. Scene navigation carries Renderer materials and the initial skin; standalone animation updates geometry, while directly opening a SkeletonDataAsset uses atlas materials.
 
 - Valid empty scene-local Meshes are skipped without missing-resource warnings; buffers inconsistent with zero vertices still report errors.
 
@@ -314,7 +315,8 @@ The project now supports **property editing**: change recognized values through 
 
 - Static 2D / 3D scene and Prefab previews with Sprites, Tilemaps, common UI, models and Spine poses; support uncompressed text triangle Meshes referenced by local fileID (line topology is unsupported); nested Prefab expansion and common overrides, with per-level reference indexing and shared source templates (512 MiB each for templates and expanded text, up to 500,000 documents per level); picking a nested Prefab in the scene while expansion is enabled reveals, scrolls to and highlights its Hierarchy node; referenced nodes are read-only; expansion diagnostics can be copied with one click.
 - GPU scene previews complete their first render, then freeze when the pointer leaves the canvas or the app loses focus; returning resumes updates. Frozen images retain their aspect ratio on resize.
-- Standalone Spine 3.8 previews with animation, skins, multiple tracks, playback speed, timeline, zoom and pan.
+- Standalone previews automatically detect Spine 3.8 and 4.2 and support animation, skins, multiple tracks, playback speed, timeline, zoom and pan.
+- Place the exported `girl.skel` next to `girl.atlas`, keep textures at the paths specified in the atlas, then open the skeleton. You can also open `.skel.bytes`, `.json` or `.json.txt` files and use a matching `.atlas.txt` file. If transparent edges look dark or bright, try toggling premultiplied alpha.
 - FBX key optimization reduces redundant constant/hold keys within the tolerance while retaining discontinuities that cannot be safely linearized. Dense read-only timelines cache groups and merge duplicate marker drawing within a screen pixel, preserving source keys and values.
 - Open **Batch Clip optimization** at the bottom of the File menu, drag in multiple directories and .anim/FBX files, or add loaded actions through **Batch optimization** in the model Actions area. Each chosen directory is an independent tree root, without inferred common ancestors; directories precede standalone files. Keyframe totals and file sizes (KB/MB and other appropriate units) are read in the background and shown after filenames. Widen the pane, scroll horizontally or hover to read the full details. Enable recursive scanning to process subdirectories. The current file is expanded, highlighted and located automatically; manually selecting another file does not change the job.
 - The right pane shows the current file, completed/total and failed counts, elapsed time, and appends keyframe/size results as files finish. Filenames are blue, before values red and after values green; sizes use KB/MB and other suitable units. Disable **Follow latest progress** to read earlier entries. Selecting a file opens its source read-only timeline below, with its title, filename and Clip selector on one row. This panel has no model preview or playback controls; it supports manual positioning, zooming and keyframe/curve inspection. It supports FBX Take/split-Clip selection and automatic reload after in-place GUI saves, including single and batch optimization. The model preview retains its selected action, time and playing/paused state; obsolete drafts and comparisons are invalidated. Export leaves source actions unchanged, and saves in a separate CLI process do not notify this window. Files confirmed to have no previewable keys are dimmed but retained; an empty Clip shows a message and keeps other Clip choices available. In-place replacement is the default and requires confirmation. Check **Export to another directory**, click `...`, and read the chosen path on the next line; an unset path shows a red warning and disables Start. Export preserves sources, prefixes output names with processing order, never overwrites existing files and allows Unity to regenerate copied metadata GUIDs.
@@ -1803,9 +1805,11 @@ Some HLS services place a PNG header before real TS segments or label playlists 
 
 ## 歌单与音乐悬窗 / Playlists and the floating music player
 
+- 在音乐页签开启「保持运行」，切换或新建页签后音乐继续播放。♫ 标出正在后台播放的页签。一次只能保留一个，改在另一页签开启会暂停原后台页签。关闭或重载页签后需重新开启。
 - 在歌单播放器选择「缓存本曲」或「缓存整个歌单」。在 TVBox 设置中调整「批量缓存线程数」（默认 4，可选 1–8）。用「打开缓存目录」查看同一歌单的歌曲和歌词。清理缓存前请另存需要保留的文件。
 - 中断后重新缓存同一歌单会跳过已完成的歌曲，未完成的歌曲从头下载。自动重试两次仍失败时，可在当前播放会话中点击「重试」。失败不影响已完成的歌曲。
 - 悬窗音量滑块可直接调整当前歌曲的音量。点击扬声器可静音，再次点击恢复音量。
+- Enable **Keep playing** on a music tab to continue playback when switching or opening tabs. ♫ marks the tab playing in the background. Enabling this option on another tab pauses the previous one. Closing or reloading the tab resets the option.
 - Cache the current track or the whole playlist. In TVBox settings, select 1–8 simultaneous downloads (default 4). Open the cache folder to find songs and lyrics grouped by playlist. Copy files you want to keep before clearing the cache.
 - Restarting a playlist skips completed tracks and downloads incomplete tracks from the beginning. After two automatic retries, use Retry in the current playback session. Completed tracks are kept.
 - The floating volume slider adjusts the current track. Click the speaker to mute or restore the volume.
