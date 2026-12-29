@@ -1,3 +1,7 @@
+# 1.5.0 视频小窗等比缩放测试版（2026-12-29）
+
+- target/release/unity_yaml_viewer.exe 已更新，56,741,888 字节。SHA-256 复核通过，记录见 target/floating-video-release-verification.json。Release 编译 2 分 22 秒，未运行自动化测试。用户实测确认视频小窗等比缩放正常，音乐悬浮窗未受影响。
+
 # 1.5.0 本地 HEIC 封面测试版（2026-12-28）
 
 - 固定路径 `target/release/unity_yaml_viewer.exe` 已更新，56,644,608 字节，SHA-256 `4668DBD33860FC2C33E62D58D7DD30CB13F44DDC198401B90245C3C0DCBA625E`。核验记录见 `target/heic-poster-release-verification.json`。8 项 poster 测试通过，实际站点待验证。未改动历史发布附件。

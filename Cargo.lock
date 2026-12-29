@@ -5461,7 +5461,7 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "unity_yaml_viewer"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "ab_glyph",
  "arboard",

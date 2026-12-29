@@ -704,7 +704,13 @@ pub(crate) fn show(
         update_mouse_passthrough(child,bounds,&native_title,audio_only);
         if !is_fullscreen(child) {
             // Keep resize hit regions above transport controls, including both bottom corners.
-            resize_edges(child, bounds);
+            let video = video_size.filter(|v| !audio_only && v.is_finite() && v.x > 0. && v.y > 0.);
+            if let Some(v) = video {
+                let minimum = placement.size.min(egui::vec2(300., 200.));
+                resize_regions(child, bounds, Some((v.x / v.y, minimum)));
+            } else {
+                resize_edges(child, bounds);
+            }
             #[cfg(not(windows))]
             {
             let layer=egui::LayerId::new(
@@ -872,7 +878,59 @@ fn blur_tint(color:egui::Color32,opacity:f32)->[u8;4]{
 }
 
 pub(super) fn resize_edges(ctx: &egui::Context, r: egui::Rect) {
+    resize_regions(ctx, r, None);
+}
+
+fn constrained_size(size: egui::Vec2, ratio: f32, minimum: egui::Vec2, axis: egui::Vec2) -> egui::Vec2 {
+    let margin = egui::Vec2::splat(if cfg!(windows) { 0. } else { 24. });
+    let unit = egui::vec2(ratio, 1.);
+    // Project corner drags onto the aspect diagonal. Edges use only their own axis.
+    let active = unit * axis.abs();
+    let height = (size - margin).dot(active) / active.length_sq();
+    let min = (minimum - margin) / unit;
+    unit * height.max(min.x).max(min.y).max(1.) + margin
+}
+
+#[derive(Clone, Copy)]
+struct VideoDrag {
+    start: egui::Rect,
+    press: egui::Pos2,
+    axis: egui::Vec2,
+}
+
+fn resize_regions(ctx: &egui::Context, r: egui::Rect, video: Option<(f32, egui::Vec2)>) {
     use egui::ResizeDirection::*;
+    let drag_id = scoped("video_resize_drag");
+    let window = video.and_then(|_| ctx.input(|i| {
+        let v = i.viewport();
+        if v.fullscreen == Some(true) || v.minimized == Some(true) || v.maximized == Some(true) {
+            return None;
+        }
+        Some((v.outer_rect?.min, v.inner_rect?))
+    }));
+    if let (Some((ratio, minimum)), Some((origin, inner))) = (video, window) {
+        let drag = ctx.data(|d| d.get_temp::<VideoDrag>(drag_id));
+        let (down, pointer) = ctx.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos()));
+        if drag.is_some() && !down {
+            ctx.data_mut(|d| d.remove::<VideoDrag>(drag_id));
+        }
+        if let (Some(VideoDrag { start, press, axis }), Some(pointer)) = (drag, pointer) {
+            // Screen coordinates keep the opposite edge fixed when moving the origin.
+            let delta = inner.min + pointer.to_vec2() - press;
+            let size = constrained_size(start.size() + delta * axis, ratio, minimum, axis);
+            let position = start.min + (start.size() - size) * (-axis).max(egui::Vec2::ZERO);
+            if position != origin {
+                ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(position));
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+        } else {
+            // Restore geometry and late video metadata can both change the aspect.
+            let size = constrained_size(inner.size(), ratio, minimum, egui::Vec2::splat(1.));
+            if (size - inner.size()).length() * ctx.pixels_per_point() > 1. {
+                ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
+            }
+        }
+    }
     let e = 6.0;
     let c = 12.0;
     let regions = [
@@ -942,7 +1000,21 @@ pub(super) fn resize_edges(ctx: &egui::Context, r: egui::Rect) {
                 if response.is_pointer_button_down_on()
                     && ui.input(|input| input.pointer.button_pressed(egui::PointerButton::Primary))
                 {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
+                    if video.is_none() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
+                    } else if let (Some((origin, inner)), Some(pointer)) = (window, response.interact_pointer_pos()) {
+                        let axis = match direction {
+                            NorthWest => (-1., -1.), North => (0., -1.), NorthEast => (1., -1.),
+                            West => (-1., 0.), East => (1., 0.),
+                            SouthWest => (-1., 1.), South => (0., 1.), SouthEast => (1., 1.),
+                        };
+                        let drag = VideoDrag {
+                            start: egui::Rect::from_min_size(origin, inner.size()),
+                            press: inner.min + pointer.to_vec2(),
+                            axis: egui::vec2(axis.0, axis.1),
+                        };
+                        ctx.data_mut(|d| d.insert_temp(drag_id, drag));
+                    }
                 }
             });
     }
@@ -950,6 +1022,20 @@ pub(super) fn resize_edges(ctx: &egui::Context, r: egui::Rect) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn video_resize_preserves_content_ratio_and_minimum() {
+        let margin = if cfg!(windows) { 0. } else { 24. };
+        for ratio in [16./9., 9./16., 4./3.] {
+            for axis in [egui::vec2(-1., 0.), egui::vec2(0., 1.), egui::vec2(1., -1.)] {
+                for size in [egui::vec2(800., 700.), egui::Vec2::ZERO] {
+                    let result = super::constrained_size(size, ratio, egui::vec2(300., 200.), axis);
+                    assert!(result.x >= 299.99 && result.y >= 199.99);
+                    assert!(((result.x - margin) / (result.y - margin) - ratio).abs() < 0.001);
+                }
+            }
+        }
+    }
+
     #[test]
     fn legacy_window_preferences_enable_glass_without_changing_whole_window_opacity(){
         let settings:super::WindowSettings=serde_json::from_str(r#"{"opacity":75,"topmost":true}"#).unwrap();
