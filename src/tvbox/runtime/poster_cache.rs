@@ -6,6 +6,22 @@ const MAX_DISK: u64 = 64 * 1024 * 1024;
 const TTL: Duration = Duration::from_secs(7 * 24 * 3600);
 
 fn decode(data: Vec<u8>) -> Result<image::RgbaImage, String> {
+    // Signed URLs may have a misleading extension. Inspect the ISO BMFF file type box.
+    if data.get(4..8) == Some(b"ftyp") {
+        let info = heifer::read_info(&data).map_err(|e| e.to_string())?;
+        if info.width > 8192 || info.height > 8192 {
+            return Err("HEIF poster exceeds dimension limits".into());
+        }
+        let mut options = heifer::PreviewOptions::new(280, 420);
+        options.max_canvas_pixels = 8192 * 8192;
+        options.decode = heifer::Options::new()
+            .with_max_threads(1)
+            .with_max_pixels(8192 * 8192)
+            .with_max_memory_bytes(64 * 1024 * 1024);
+        let preview = heifer::decode_preview_rgba8(&data, &options).map_err(|e| e.to_string())?;
+        return image::RgbaImage::from_raw(preview.width, preview.height, preview.data)
+            .ok_or_else(|| "Invalid HEIF poster dimensions".into());
+    }
     let mut reader = image::ImageReader::new(std::io::Cursor::new(data))
         .with_guessed_format()
         .map_err(|e| e.to_string())?;
@@ -106,6 +122,18 @@ pub(super) fn load(url: &str) -> Result<eframe::egui::ColorImage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heic_poster_scales_to_fit_and_rejects_truncation() {
+        // Single 320 x 160 red frame encoded with x265.
+        let bytes = include_bytes!("poster_red.heic");
+        let poster = decode(bytes.to_vec()).unwrap();
+        assert_eq!(poster.dimensions(), (280, 140));
+        let [r, g, b, a] = poster.get_pixel(140, 70).0;
+        assert!(r > 230 && g < 25 && b < 25 && a == 255);
+        assert!(decode(bytes[..24].to_vec()).is_err());
+    }
+
     #[test]
     fn valid_thumbnail_cache_works_without_network_and_corruption_is_ignored() {
         let root = std::env::temp_dir().join(format!(

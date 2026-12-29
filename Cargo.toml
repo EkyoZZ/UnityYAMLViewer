@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 log = "0.4"
+heifer = { version = "1.11.0", default-features = false, features = ["heic"] }
 rodio = { version = "0.20", default-features = false }
 ufbx = "0.11.5"
 spine38 = { package = "rusty_spine", path = "vendor/spine38" }
